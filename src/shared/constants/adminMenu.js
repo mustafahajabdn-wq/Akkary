@@ -59,6 +59,12 @@ export function buildAdminProfileMenu(user, counts = {}) {
       count: formatCount(counts.activeListingsCount)
     },
     {
+      icon: "🗑️",
+      label: "حذف إعلانات اليوم",
+      action: "adminDeleteToday",
+      show: isFullAdmin && isAdminRole(role)
+    },
+    {
       icon: "🗺️",
       label: "المدن والمناطق",
       action: "adminRestrictedAreas",
