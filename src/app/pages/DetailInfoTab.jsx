@@ -395,10 +395,27 @@ function DetailTable({ rows, DC, user, navigate }) {
   );
 }
 
-function ExtraFieldsCard({ item, DC }) {
-  const values = parseExtraFields(item?.extra_fields);
+function isAdminOnlyExtraValue(value) {
+  const normalized = String(value || "").trim();
+  return (
+    normalized === "0996147053" ||
+    normalized === "https://facebook.com/groups/501403057875847/permalink/1695504135132394/" ||
+    normalized === "عقارات للبيع في دمشق وريفها" ||
+    normalized === "501403057875847"
+  );
+}
 
-  if (!values.length) return null;
+function ExtraFieldsCard({ item, DC, user }) {
+  const values = parseExtraFields(item?.extra_fields);
+  const adminOnlyValues = values.filter(isAdminOnlyExtraValue);
+  const isAdmin = user?.role === "admin" ||
+    user?.isAdmin === true ||
+    (user?.allowedPages || []).includes("adminListings");
+  const visibleValues = isAdmin
+    ? values
+    : values.filter(value => !isAdminOnlyExtraValue(value));
+
+  if (!visibleValues.length) return null;
 
   return (
     <div style={IX.extraCard(DC)}>
@@ -406,8 +423,21 @@ function ExtraFieldsCard({ item, DC }) {
         <span style={IX.extraTitle(DC)}>⊕ معلومات إضافية</span>
       </div>
 
-      {values.map((value, i) => (
-        <div key={i} style={IX.extraRow(i, values, DC)}>
+      {isAdmin && adminOnlyValues.length > 0 && (
+        <div style={{
+          padding: "8px 14px",
+          color: "#DC2626",
+          fontSize: 12,
+          fontWeight: 900,
+          background: "#FEF2F2",
+          borderBottom: "1px solid #FECACA"
+        }}>
+          تظهر فقط للأدمن
+        </div>
+      )}
+
+      {visibleValues.map((value, i) => (
+        <div key={i} style={IX.extraRow(i, visibleValues, DC)}>
           <span style={IX.extraBullet(DC)}>▪︎</span>
           <span style={IX.extraValue(DC)}>{value}</span>
         </div>
@@ -464,7 +494,7 @@ export default function DetailInfoTab({
   return (
     <div style={IX.wrap}>
       <DetailTable rows={rows} DC={DC} user={user} navigate={navigate} />
-      <ExtraFieldsCard item={item} DC={DC} />
+      <ExtraFieldsCard item={item} DC={DC} user={user} />
       <DetailBadges item={item} />
       <SellerRatingCard item={item} DC={DC} />
 
