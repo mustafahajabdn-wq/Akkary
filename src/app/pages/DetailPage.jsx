@@ -1223,6 +1223,11 @@ function DetailPage({
               const facebookContact = resolveFacebookContact(item);
               if (!facebookContact?.url) return null;
 
+              const isAdminViewer = user?.role === "admin" || user?.isAdmin === true;
+              const isFacebookGroupPost =
+                /(?:https?:\/\/)?(?:www\.)?facebook\.com\/groups\/[^/]+\/(?:permalink|posts)\//i.test(facebookContact.url);
+              if (!isAdminViewer && isFacebookGroupPost) return null;
+
               return (
                 <button
                   onClick={() => window.open(facebookContact.url, "_blank", "noopener,noreferrer")}
