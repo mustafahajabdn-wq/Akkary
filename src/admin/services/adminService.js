@@ -784,8 +784,12 @@ export async function fetchTodayAdminListings() {
   return rows;
 }
 
-export async function deleteTodayAdminListings() {
-  const rows = await fetchTodayAdminListings();
+export async function deleteTodayAdminListings(expectedIds = []) {
+  const allowedIds = new Set((Array.isArray(expectedIds) ? expectedIds : []).map(String));
+  if (!allowedIds.size) return { deleted: 0, total: 0 };
+
+  // Recheck today's creation window and only delete IDs shown in the preview.
+  const rows = (await fetchTodayAdminListings()).filter(row => allowedIds.has(String(row.id)));
   let deleted = 0;
 
   for (const row of rows) {
