@@ -292,6 +292,12 @@ function renderValue(label, value, ctx = {}) {
 }
 
 function buildDetailRows(item) {
+  const sellerAccountName = String(item?.sellerName || item?.seller || "").trim().toLowerCase();
+  const isBlabladarAccount = sellerAccountName === "blabladar";
+  const advertiserLabel = isBlabladarAccount
+    ? "غير محدد"
+    : item?.accountType === "office" ? "وسيط" : "مالك";
+
   const rows = [
     ["السعر", Number(item?.price || 0).toLocaleString("en") + " " + (item?.currency === "USD" ? "USD" : "ل.س")],
     ["رقم الإعلان", "#" + String(item?.id).padStart(10, "0")],
@@ -300,7 +306,7 @@ function buildDetailRows(item) {
     ["الحي", item?.district || null],
     ["القرية", item?.village || null],
     ["نوع الملكية / الطابو", item?.ownership || null],
-    ["المعلن", item?.accountType === "office" ? "وسيط" : "مالك"],
+    ["المعلن", advertiserLabel],
     ["المساحة الصافية", item?.net_area ? item?.net_area + " م²" : item?.total_area ? item?.total_area + " م²" : null],
     ["المساحة الكلية", item?.total_area ? item?.total_area + " م²" : null],
     ["مساحة الأرض", item?.land_area ? item?.land_area + " م²" : null],
