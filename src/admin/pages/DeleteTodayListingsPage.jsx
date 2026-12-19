@@ -41,7 +41,7 @@ export default function DeleteTodayListingsPage({ setPage, DC, user }) {
     load();
   }, [load]);
 
-  if (user?.role !== "admin") {
+  if (user?.role !== "admin" && user?.isAdmin !== true) {
     return <Navigate to="/admin/dashboard" replace />;
   }
 
