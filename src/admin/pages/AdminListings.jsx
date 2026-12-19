@@ -398,7 +398,7 @@ export default function AdminListings({
           />
         </div>
 
-        {(user?.role === "admin" || user?.isAdmin === true || canAccessAdminPage(user, "adminDeleteToday")) ? (
+        {(user?.role === "admin" || user?.isAdmin === true) ? (
           <div style={{ padding: "0 10px 10px", display: "flex", justifyContent: "stretch" }}>
             <button
               type="button"
