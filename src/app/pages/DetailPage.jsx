@@ -1186,7 +1186,7 @@ function DetailPage({
 
               const contactUrl =
                 extraFields?.comment_url ||
-                (/^\\d+$/.test(messengerId)
+                (/^\d+$/.test(messengerId)
                   ? `https://www.facebook.com/${messengerId}`
                   : `https://m.me/${messengerId}`);
 
