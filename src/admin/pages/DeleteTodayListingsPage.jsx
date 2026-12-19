@@ -12,6 +12,7 @@ function formatDate(value) {
   return new Date(value).toLocaleString("ar-SY", {
     dateStyle: "medium",
     timeStyle: "short",
+    timeZone: "Asia/Damascus",
   });
 }
 
@@ -83,7 +84,7 @@ export default function DeleteTodayListingsPage({ setPage, DC, user }) {
         </div>
         <div style={S.relZ1}>
           <div style={S.title20White}>🗑️ حذف إعلانات اليوم</div>
-          <div style={S.whiteMeta12}>الحذف يقتصر على تاريخ اليوم المحلي</div>
+          <div style={S.whiteMeta12}>الحذف يقتصر على تاريخ اليوم وفق توقيت سوريا</div>
         </div>
       </div>
 
@@ -92,7 +93,7 @@ export default function DeleteTodayListingsPage({ setPage, DC, user }) {
           {loading ? "جارٍ فحص الإعلانات..." : `عدد إعلانات اليوم: ${rows.length}`}
         </div>
         <p style={{ fontSize: 12, lineHeight: 1.8, color: DC?.text2 || "#64748B", margin: "8px 0 14px" }}>
-          يعتمد الفحص على وقت إنشاء الإعلان created_at من بداية اليوم حتى بداية اليوم التالي، وليس على تاريخ آخر تعديل.
+          يعتمد الفحص على وقت إنشاء الإعلان created_at من بداية اليوم في توقيت سوريا حتى بداية اليوم التالي، وليس على تاريخ آخر تعديل.
           الإعلانات القديمة لن تدخل ضمن عملية الحذف.
         </p>
 
