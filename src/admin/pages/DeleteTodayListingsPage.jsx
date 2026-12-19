@@ -41,7 +41,7 @@ export default function DeleteTodayListingsPage({ setPage, DC, user }) {
     load();
   }, [load]);
 
-  if (!canAccessAdminPage(user, "adminDeleteToday")) {
+  if (user?.role !== "admin") {
     return <Navigate to="/admin/dashboard" replace />;
   }
 
