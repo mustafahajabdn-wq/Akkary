@@ -14,6 +14,7 @@ import {
 } from "../services/adminService.js";
 import { enrichAdminListingsEngagement } from "../services/engagementStatsService.js";
 import { S } from "../../shared/styles/primitives.js";
+import { canAccessAdminPage } from "../../shared/constants/access.js";
 
 const PAGE_STEP = 20;
 
@@ -301,6 +302,28 @@ export default function AdminListings({
       </div>
 
       <div style={styles.sticky}>
+        {canAccessAdminPage(user, "adminDeleteToday") ? (
+          <div style={{ padding: "9px 12px 0" }}>
+            <button
+              type="button"
+              onClick={() => setPage("adminDeleteToday")}
+              style={{
+                width: "100%",
+                border: "1px solid #FECACA",
+                borderRadius: 11,
+                padding: "10px 12px",
+                background: "#FEF2F2",
+                color: "#B91C1C",
+                fontFamily: "inherit",
+                fontSize: 13,
+                fontWeight: 900,
+                cursor: "pointer",
+              }}
+            >
+              🗑️ حذف جميع إعلانات اليوم
+            </button>
+          </div>
+        ) : null}
         <div style={styles.tabs}>
           {[
             ["all", "📋", "الكل", "#334155", "#F1F5F9"],
