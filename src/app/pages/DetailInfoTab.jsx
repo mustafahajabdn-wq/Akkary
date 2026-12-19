@@ -358,18 +358,20 @@ function parseExtraFields(extraFields) {
     }
   }
 
-  if (typeof data !== "object" || Array.isArray(data)) return [];
+  if (!data || typeof data !== "object") return [];
 
   const values = [];
 
-  const flatten = obj => {
-    for (const [, value] of Object.entries(obj)) {
+  const flatten = (obj, parentKey = "") => {
+    for (const [key, value] of Object.entries(obj)) {
       if (!hasValue(value)) continue;
 
-      if (typeof value === "object" && !Array.isArray(value)) {
-        flatten(value);
+      const fullKey = parentKey ? parentKey + "." + key : key;
+
+      if (value && typeof value === "object") {
+        flatten(value, fullKey);
       } else {
-        values.push(String(value).trim());
+        values.push({ key: fullKey, value: String(value).trim() });
       }
     }
   };
@@ -395,28 +397,33 @@ function DetailTable({ rows, DC, user, navigate }) {
   );
 }
 
-function isAdminOnlyExtraValue(value) {
-  const normalized = String(value || "").trim();
-  const isPrivateFacebookGroupLink =
-    /^https?:\/\/(?:www\.)?facebook\.com\/groups\/501403057875847\/permalink\/\d+\/?(?:[?#].*)?$/i.test(normalized);
+function isAdminOnlyExtraField(field) {
+  const key = String(field?.key || "").toLowerCase();
+  const value = String(field?.value || "").trim();
+  const normalizedValue = value.toLowerCase();
 
-  return (
-    normalized === "0996147053" ||
-    isPrivateFacebookGroupLink ||
-    normalized === "عقارات للبيع في دمشق وريفها" ||
-    normalized === "501403057875847"
-  );
+  const socialOrContactKey =
+    /(facebook|messenger|instagram|social|group|permalink|comment|profile|whatsapp|phone|mobile|contact|فيسبوك|ماسنجر|مجموعة|جروب|رابط|تعليق|منشور|بروفايل|هاتف|جوال|تواصل|واتساب)/i.test(key);
+
+  const facebookOrGroupValue =
+    /(?:https?:\/\/)?(?:www\.)?(?:facebook\.com|fb\.com)\//i.test(value) ||
+    /501403057875847/.test(value) ||
+    normalizedValue === "عقارات للبيع في دمشق وريفها";
+
+  const knownPrivatePhone = value === "0996147053";
+
+  return socialOrContactKey || facebookOrGroupValue || knownPrivatePhone;
 }
 
 function ExtraFieldsCard({ item, DC, user }) {
   const values = parseExtraFields(item?.extra_fields);
-  const adminOnlyValues = values.filter(isAdminOnlyExtraValue);
+  const adminOnlyValues = values.filter(isAdminOnlyExtraField);
   const isAdmin = user?.role === "admin" ||
     user?.isAdmin === true ||
     (user?.allowedPages || []).includes("adminListings");
   const visibleValues = isAdmin
     ? values
-    : values.filter(value => !isAdminOnlyExtraValue(value));
+    : values.filter(field => !isAdminOnlyExtraField(field));
 
   if (!visibleValues.length) return null;
 
@@ -439,10 +446,10 @@ function ExtraFieldsCard({ item, DC, user }) {
         </div>
       )}
 
-      {visibleValues.map((value, i) => (
-        <div key={i} style={IX.extraRow(i, visibleValues, DC)}>
+      {visibleValues.map((field, i) => (
+        <div key={field.key + "-" + i} style={IX.extraRow(i, visibleValues, DC)}>
           <span style={IX.extraBullet(DC)}>▪︎</span>
-          <span style={IX.extraValue(DC)}>{value}</span>
+          <span style={IX.extraValue(DC)}>{field.value}</span>
         </div>
       ))}
     </div>
