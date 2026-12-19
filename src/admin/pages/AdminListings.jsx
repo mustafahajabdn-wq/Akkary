@@ -388,27 +388,7 @@ export default function AdminListings({
             );
           })}
 
-          {(user?.role === "admin" || user?.isAdmin === true || canAccessAdminPage(user, "adminDeleteToday")) ? (
-            <button
-              type="button"
-              onClick={() => setPage("adminDeleteToday")}
-              style={{
-                padding: "6px 10px",
-                border: "1px solid #FECACA",
-                borderRadius: 20,
-                background: "#FEF2F2",
-                color: "#B91C1C",
-                fontSize: 11,
-                fontWeight: 900,
-                cursor: "pointer",
-                fontFamily: "inherit",
-                whiteSpace: "nowrap",
-                flexShrink: 0,
-              }}
-            >
-              🗑️ حذف إعلانات اليوم
-            </button>
-          ) : null}
+
 
           <input
             value={search}
@@ -417,6 +397,30 @@ export default function AdminListings({
             style={styles.search}
           />
         </div>
+
+        {(user?.role === "admin" || user?.isAdmin === true || canAccessAdminPage(user, "adminDeleteToday")) ? (
+          <div style={{ padding: "0 10px 10px", display: "flex", justifyContent: "stretch" }}>
+            <button
+              type="button"
+              onClick={() => setPage("adminDeleteToday")}
+              style={{
+                width: "100%",
+                minHeight: 42,
+                border: "1px solid #FECACA",
+                borderRadius: 11,
+                padding: "10px 14px",
+                background: "#FEF2F2",
+                color: "#B91C1C",
+                fontFamily: "inherit",
+                fontSize: 13,
+                fontWeight: 900,
+                cursor: "pointer",
+              }}
+            >
+              🗑️ حذف جميع إعلانات اليوم
+            </button>
+          </div>
+        ) : null}
       </div>
 
       <div style={styles.list}>
