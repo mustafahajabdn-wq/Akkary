@@ -173,6 +173,8 @@ const IMPORT_META_FIELDS = new Set(["import_key", "image_files", "whatsapp", "wh
 
 // حقول مباشرة في جدول listings وقد لا تظهر أحيانًا في جلب أعمدة القاعدة، لذلك نضمن عدم ترحيلها إلى extra_fields.
 const DIRECT_IMPORT_DB_COLUMNS = new Set(["phone2"]);
+// حقول فيسبوك تُحفظ دائماً داخل extra_fields حتى لو ظهرت كأعمدة في مخطط قاعدة البيانات.
+const FORCED_EXTRA_FIELDS = new Set(["comment_id", "post_url", "comment_url"]);
 const LISTING_IMAGES_BUCKET = "listing-images";
 const SAFE_STORAGE_PATH = /^[\w./-]+$/;
 const SCHEDULE_MODE_OPTIONS = [
@@ -319,6 +321,9 @@ const JSON_TEMPLATE = JSON.stringify({
   location_detail: null,
   video_url: null,
   external_url: null,
+  comment_id: null,
+  post_url: null,
+  comment_url: null,
   expires_at: null
 }, null, 2);
 function validateListing(l, index) {
@@ -371,7 +376,7 @@ function buildInsert(l, dbCols = new Set()) {
     Object.entries(l).filter(([k, v]) =>
       k !== "extra_fields" &&
       !IMPORT_META_FIELDS.has(k) &&
-      !effectiveDbCols.has(k) &&
+      (FORCED_EXTRA_FIELDS.has(k) || !effectiveDbCols.has(k)) &&
       v !== null &&
       v !== undefined &&
       v !== ""
@@ -386,7 +391,7 @@ function buildInsert(l, dbCols = new Set()) {
   const SKIP_INSERT = new Set(["id", "user_id", "views", "whatsapp_clicks", "phone_clicks", "content_hash", "content_flag", "content_score", "sort_order", "qa_enabled", "area"]);
   const row = {};
   for (const col of effectiveDbCols) {
-    if (SKIP_INSERT.has(col)) continue;
+    if (SKIP_INSERT.has(col) || FORCED_EXTRA_FIELDS.has(col)) continue;
     const v = l[col];
 
     // لا ترسل created_at فارغًا؛ اترك Supabase يضع الوقت الحالي تلقائيًا.
@@ -1613,7 +1618,7 @@ export default function ImporterPage({
             try {
               parsedObj = JSON.parse(jsonText);
             } catch {}
-            const BASIC = new Set(["title", "type", "category", "city", "district", "village", "phone", "phone2", "price", "currency", "description", "ownership", "lat", "lng", "map_lat", "map_lng", "location_accuracy", "geo_source", "created_at", "video_url", "external_url", "messenger_id", "location_detail"]);
+            const BASIC = new Set(["title", "type", "category", "city", "district", "village", "phone", "phone2", "price", "currency", "description", "ownership", "lat", "lng", "map_lat", "map_lng", "location_accuracy", "geo_source", "created_at", "video_url", "external_url", "messenger_id", "location_detail", "comment_id", "post_url", "comment_url"]);
             const dynKeys = new Set(dynFields.map(f => f.field_key));
             const allKeys = dbColumns.length ? dbColumns : [...dynKeys];
             return <>
@@ -1882,7 +1887,7 @@ export default function ImporterPage({
             })}
               </div>
               <div style={sx.s34(DC)}>
-                <strong>اختياري:</strong> description, price, currency, district, village, total_area, rooms, baths, floor, total_floors, ownership, furnished, finishing, condition, heating, elevator, parking, compound, pool, solar, facing_dir, lat, lng, map_lat, map_lng, location_accuracy, geo_source, created_at, video_url, external_url, expires_at
+                <strong>اختياري:</strong> description, price, currency, district, village, total_area, rooms, baths, floor, total_floors, ownership, furnished, finishing, condition, heating, elevator, parking, compound, pool, solar, facing_dir, lat, lng, map_lat, map_lng, location_accuracy, geo_source, created_at, video_url, external_url, comment_id, post_url, comment_url, expires_at
               </div>
             </div>
 
