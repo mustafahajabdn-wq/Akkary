@@ -763,6 +763,39 @@ export async function fetchAdminListings(filters) {
   }));
 }
 
+// يعيد كل الإعلانات التي أُنشئت ضمن اليوم المحلي الحالي فقط، مع ترقيم الصفحات.
+export async function fetchTodayAdminListings() {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 1);
+
+  const base = `/rest/v1/listings?created_at=gte.${encodeURIComponent(start.toISOString())}&created_at=lt.${encodeURIComponent(end.toISOString())}&select=id,title,created_at&order=created_at.desc`;
+  const rows = [];
+  const pageSize = 1000;
+
+  for (let offset = 0; ; offset += pageSize) {
+    const page = await adminGet(`${base}&limit=${pageSize}&offset=${offset}`, []);
+    if (!Array.isArray(page) || page.length === 0) break;
+    rows.push(...page);
+    if (page.length < pageSize) break;
+  }
+
+  return rows;
+}
+
+export async function deleteTodayAdminListings() {
+  const rows = await fetchTodayAdminListings();
+  let deleted = 0;
+
+  for (const row of rows) {
+    await deleteAdminListingCascade(row.id);
+    deleted += 1;
+  }
+
+  return { deleted, total: rows.length };
+}
+
 export function toggleAdminListingHidden(listing) {
   const status = listing.status === "hidden" ? "active" : "hidden";
 
