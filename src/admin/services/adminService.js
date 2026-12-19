@@ -770,7 +770,7 @@ export async function fetchTodayAdminListings() {
   const end = new Date(start);
   end.setDate(end.getDate() + 1);
 
-  const base = `/rest/v1/listings?created_at=gte.${encodeURIComponent(start.toISOString())}&created_at=lt.${encodeURIComponent(end.toISOString())}&select=id,title,created_at&order=created_at.desc`;
+  const base = `/rest/v1/listings?and=(created_at.gte.${encodeURIComponent(start.toISOString())},created_at.lt.${encodeURIComponent(end.toISOString())})&select=id,title,created_at&order=created_at.desc`;
   const rows = [];
   const pageSize = 1000;
 
