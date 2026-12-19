@@ -554,18 +554,6 @@ function FilterBar({
   // -----------------------------------------------------------------
   const topPills = [
     [
-      "type",
-      activeType !== "الكل" ? (typeArabicOrNull(activeType) || activeType) : "النوع",
-      activeType !== "الكل",
-      () => setActiveType("الكل")
-    ],
-    [
-      "category",
-      filters.category && filters.category !== "الكل" ? filters.category : "الفئة",
-      !!(filters.category && filters.category !== "الكل"),
-      () => setFilters(f => ({ ...f, category: "الكل" }))
-    ],
-    [
       "city",
       activeCity !== "الكل"
         ? activeDistrict !== "الكل"
@@ -576,6 +564,18 @@ function FilterBar({
         : "المدينة",
       activeCity !== "الكل",
       resetCityChain
+    ],
+    [
+      "type",
+      activeType !== "الكل" ? (typeArabicOrNull(activeType) || activeType) : "النوع",
+      activeType !== "الكل",
+      () => setActiveType("الكل")
+    ],
+    [
+      "category",
+      filters.category && filters.category !== "الكل" ? filters.category : "الفئة",
+      !!(filters.category && filters.category !== "الكل"),
+      () => setFilters(f => ({ ...f, category: "الكل" }))
     ],
     [
       "price", pricePillLabel, hasPriceFilter,
