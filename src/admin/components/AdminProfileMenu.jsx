@@ -4,6 +4,7 @@ import { buildAdminProfileMenu } from "../../shared/constants/adminMenu.js";
 import { fetchAdminDashboardCounts } from "../services/adminMenuStatsService.js";
 import { S } from "../../shared/styles/primitives.js";
 import { ADMIN_ROLES as ADMIN_ROLES_LIST } from "../../shared/constants/access.js";
+import { loadRolePermissions } from "../../shared/services/appConfigService.js";
 
 const ADMIN_ROLES = new Set(ADMIN_ROLES_LIST);
 
@@ -86,6 +87,19 @@ const styles = {
 
 export default function AdminProfileMenu({ user, DC = C, setPage }) {
   const [counts, setCounts] = useState({});
+  const [rolePages, setRolePages] = useState([]);
+
+  useEffect(() => {
+    let alive = true;
+    if (!user?.role || user.role === "admin" || !ADMIN_ROLES.has(user.role)) {
+      setRolePages([]);
+      return () => { alive = false; };
+    }
+    loadRolePermissions(user.role, { refresh: true })
+      .then(pages => { if (alive) setRolePages(Array.isArray(pages) ? pages : []); })
+      .catch(error => { console.error("loadRolePermissions for admin menu failed:", error); if (alive) setRolePages([]); });
+    return () => { alive = false; };
+  }, [user?.role]);
 
   useEffect(() => {
     if (!ADMIN_ROLES.has(user?.role)) return;
@@ -111,7 +125,8 @@ export default function AdminProfileMenu({ user, DC = C, setPage }) {
     };
   }, [user?.role]);
 
-  const adminMenu = buildAdminProfileMenu(user, counts);
+  const menuUser = user?.role === "admin" ? user : { ...user, allowedPages: rolePages };
+  const adminMenu = buildAdminProfileMenu(menuUser, counts);
 
   if (!adminMenu.length) return null;
 
