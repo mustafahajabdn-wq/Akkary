@@ -32,5 +32,6 @@ export function canAccessAdminPage(user, pageName) {
   if (!hasAdminShellAccess(user)) return false;
   const role = getUserRole(user);
   if (role === "admin") return true;
+  if (user?.isAdmin === true && pageName === "adminDeleteToday") return true;
   return getAllowedAdminPages(user).includes(pageName);
 }
