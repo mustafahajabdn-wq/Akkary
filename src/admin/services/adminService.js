@@ -764,11 +764,52 @@ export async function fetchAdminListings(filters) {
 }
 
 // يعيد كل الإعلانات التي أُنشئت ضمن اليوم المحلي الحالي فقط، مع ترقيم الصفحات.
+function getDamascusDayBounds(now = new Date()) {
+  const timeZone = "Asia/Damascus";
+  const dateParts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const dateValues = Object.fromEntries(dateParts.map(part => [part.type, part.value]));
+  const year = Number(dateValues.year);
+  const month = Number(dateValues.month);
+  const day = Number(dateValues.day);
+
+  const toUtc = (y, m, d) => {
+    const guess = Date.UTC(y, m - 1, d);
+    const localParts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(new Date(guess));
+    const values = Object.fromEntries(localParts.map(part => [part.type, part.value]));
+    const representedAsUtc = Date.UTC(
+      Number(values.year),
+      Number(values.month) - 1,
+      Number(values.day),
+      Number(values.hour),
+      Number(values.minute),
+      Number(values.second)
+    );
+    return new Date(guess - (representedAsUtc - guess));
+  };
+
+  const nextDay = new Date(Date.UTC(year, month - 1, day + 1));
+  return {
+    start: toUtc(year, month, day),
+    end: toUtc(nextDay.getUTCFullYear(), nextDay.getUTCMonth() + 1, nextDay.getUTCDate()),
+  };
+}
+
 export async function fetchTodayAdminListings() {
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 1);
+  const { start, end } = getDamascusDayBounds();
 
   const base = `/rest/v1/listings?and=(created_at.gte.${encodeURIComponent(start.toISOString())},created_at.lt.${encodeURIComponent(end.toISOString())})&select=id,title,created_at&order=created_at.desc`;
   const rows = [];
