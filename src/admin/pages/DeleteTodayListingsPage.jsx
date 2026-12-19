@@ -22,10 +22,6 @@ export default function DeleteTodayListingsPage({ setPage, DC, user }) {
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
 
-  if (user?.role !== "admin") {
-    return <Navigate to="/admin/dashboard" replace />;
-  }
-
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -42,6 +38,10 @@ export default function DeleteTodayListingsPage({ setPage, DC, user }) {
   useEffect(() => {
     load();
   }, [load]);
+
+  if (user?.role !== "admin") {
+    return <Navigate to="/admin/dashboard" replace />;
+  }
 
   async function handleDelete() {
     if (!rows.length || deleting) return;
