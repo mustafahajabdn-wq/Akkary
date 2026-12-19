@@ -62,7 +62,7 @@ export function buildAdminProfileMenu(user, counts = {}) {
       icon: "🗑️",
       label: "حذف إعلانات اليوم",
       action: "adminDeleteToday",
-      show: isFullAdmin || user?.isAdmin === true
+      show: canAccess("adminDeleteToday") || user?.isAdmin === true
     },
     {
       icon: "🗺️",
