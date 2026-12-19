@@ -1173,22 +1173,28 @@ function DetailPage({
             const messengerTab = item.phone2 ? 2 : 1;
 
             if (hasMid && activePhone === messengerTab) {
-              let mid = item.messenger_id.trim();
+              const messengerId = String(item.messenger_id || "").trim();
+              let extraFields = item?.extra_fields || {};
 
-              try {
-                if (mid.includes("facebook.com")) {
-                  const url = new URL(mid);
-
-                  if (url.searchParams.get("id")) {
-                    mid = url.searchParams.get("id");
-                  } else {
-                    mid = url.pathname.replace("/", "").split("?")[0];
-                  }
+              if (typeof extraFields === "string") {
+                try {
+                  extraFields = JSON.parse(extraFields);
+                } catch {
+                  extraFields = {};
                 }
-              } catch {}
+              }
+
+              const contactUrl =
+                extraFields?.comment_url ||
+                (/^\\d+$/.test(messengerId)
+                  ? `https://www.facebook.com/${messengerId}`
+                  : `https://m.me/${messengerId}`);
 
               return (
-                <button onClick={() => window.open(`https://m.me/${mid}`, "_blank")} style={DS.messengerButton}>
+                <button
+                  onClick={() => window.open(contactUrl, "_blank", "noopener,noreferrer")}
+                  style={DS.messengerButton}
+                >
                   <span>📘</span>
                   <span style={DS.phoneLabel}>Messenger</span>
                 </button>
