@@ -296,6 +296,29 @@ export default function AdminListings({
         </div>
         <div style={S.relZ1}>
           <div style={S.title20White}>🏠 كل الإعلانات</div>
+          {user?.role === "admin" || user?.isAdmin === true ? (
+            <button
+              type="button"
+              onClick={() => setPage("adminDeleteToday")}
+              style={{
+                display: "block",
+                width: "100%",
+                margin: "10px 0",
+                minHeight: 40,
+                border: "1px solid rgba(255,255,255,0.65)",
+                borderRadius: 11,
+                padding: "9px 14px",
+                background: "#FEF2F2",
+                color: "#B91C1C",
+                fontFamily: "inherit",
+                fontSize: 13,
+                fontWeight: 900,
+                cursor: "pointer",
+              }}
+            >
+              🗑️ حذف جميع إعلانات اليوم
+            </button>
+          ) : null}
           <div style={S.whiteMeta12}>{formatNumber(filtered.length)} إعلان</div>
 
         </div>
@@ -398,29 +421,6 @@ export default function AdminListings({
           />
         </div>
 
-        {user?.role === "admin" ? (
-          <div style={{ padding: "0 10px 10px", display: "flex", justifyContent: "stretch" }}>
-            <button
-              type="button"
-              onClick={() => setPage("adminDeleteToday")}
-              style={{
-                width: "100%",
-                minHeight: 42,
-                border: "1px solid #FECACA",
-                borderRadius: 11,
-                padding: "10px 14px",
-                background: "#FEF2F2",
-                color: "#B91C1C",
-                fontFamily: "inherit",
-                fontSize: 13,
-                fontWeight: 900,
-                cursor: "pointer",
-              }}
-            >
-              🗑️ حذف جميع إعلانات اليوم
-            </button>
-          </div>
-        ) : null}
       </div>
 
       <div style={styles.list}>
