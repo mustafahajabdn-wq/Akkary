@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { fetchRolePermissions, saveRolePermissions } from "../services/adminService.js";
 import { IslamicPattern, Wave } from "../../shared/components/icons.jsx";
 import { S } from "../../shared/styles/primitives.js";
+import { invalidateAppSettingsCache } from "../../shared/services/appConfigService.js";
 
 // كل الصفحات القابلة للتحكم
 const PAGES = [{
@@ -113,6 +114,7 @@ export default function AdminRolesPage({
   async function save() {
     const val = JSON.stringify(perms);
     await saveRolePermissions(val);
+    invalidateAppSettingsCache();
     try {
       localStorage.setItem("aqari_role_permissions_updated_at", String(Date.now()));
     } catch {}
