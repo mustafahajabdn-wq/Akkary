@@ -302,7 +302,11 @@ export default function AdminListings({
       </div>
 
       <div style={styles.sticky}>
-        {canAccessAdminPage(user, "adminDeleteToday") ? (
+        (
+          user?.role === "admin" ||
+          user?.isAdmin === true ||
+          canAccessAdminPage(user, "adminDeleteToday")
+        ) ? (
           <div style={{ padding: "9px 12px 0" }}>
             <button
               type="button"
