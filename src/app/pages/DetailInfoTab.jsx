@@ -397,9 +397,12 @@ function DetailTable({ rows, DC, user, navigate }) {
 
 function isAdminOnlyExtraValue(value) {
   const normalized = String(value || "").trim();
+  const isPrivateFacebookGroupLink =
+    /^https?:\/\/(?:www\.)?facebook\.com\/groups\/501403057875847\/permalink\/\d+\/?(?:[?#].*)?$/i.test(normalized);
+
   return (
     normalized === "0996147053" ||
-    normalized === "https://facebook.com/groups/501403057875847/permalink/1695504135132394/" ||
+    isPrivateFacebookGroupLink ||
     normalized === "عقارات للبيع في دمشق وريفها" ||
     normalized === "501403057875847"
   );
