@@ -3,6 +3,7 @@ import { Navigate } from "react-router-dom";
 import { C } from "../../shared/constants/colors.js";
 import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import { S } from "../../shared/styles/primitives.js";
+import { canAccessAdminPage } from "../../shared/constants/access.js";
 import {
   deleteTodayAdminListings,
   fetchTodayAdminListings,
@@ -40,7 +41,7 @@ export default function DeleteTodayListingsPage({ setPage, DC, user }) {
     load();
   }, [load]);
 
-  if (user?.role !== "admin") {
+  if (!canAccessAdminPage(user, "adminDeleteToday")) {
     return <Navigate to="/admin/dashboard" replace />;
   }
 
