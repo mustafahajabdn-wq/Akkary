@@ -20,6 +20,53 @@ import { DS, getDetailStyles } from "./DetailPage.styles.js";
 import DetailInfoTab from "./DetailInfoTab.jsx";
 
 
+function resolveFacebookContact(item) {
+  let extra = item?.extra_fields || {};
+  if (typeof extra === "string") {
+    try { extra = JSON.parse(extra); } catch { extra = {}; }
+  }
+
+  const candidates = [
+    { type: "messenger", url: extra?.messenger_url || extra?.facebook_messenger_url },
+    { type: "comment", url: extra?.comment_url },
+    { type: "post", url: extra?.post_url },
+    { type: "profile", url: extra?.profile_url || extra?.facebook_profile_url }
+  ];
+
+  for (const candidate of candidates) {
+    const url = String(candidate.url || "").trim();
+    if (url) return { ...candidate, url };
+  }
+
+  const id = String(item?.messenger_id || "").trim();
+  if (!id) return null;
+
+  if (/^https?:\/\//i.test(id)) {
+    let type = "profile";
+    try {
+      const parsed = new URL(id);
+      if (parsed.hostname.includes("m.me") || parsed.hostname.includes("messenger.com") ||
+          /\/messages\//i.test(parsed.pathname)) type = "messenger";
+      else if (/\/posts\/|\/permalink\.php|\/videos\//i.test(parsed.pathname)) type = "post";
+    } catch {}
+    return { type, url: id };
+  }
+
+  // Numeric Facebook IDs identify profiles; a username in messenger_id is treated as a Messenger recipient.
+  return /^\d+$/.test(id)
+    ? { type: "profile", url: `https://www.facebook.com/${id}` }
+    : { type: "messenger", url: `https://m.me/${encodeURIComponent(id)}` };
+}
+
+function facebookContactLabel(type) {
+  return ({
+    messenger: "مراسلة عبر Messenger",
+    profile: "عرض بروفايل Facebook",
+    comment: "عرض التعليق على Facebook",
+    post: "عرض المنشور على Facebook"
+  })[type] || "فتح على Facebook";
+}
+
 function toWhatsAppNumber(value) {
   let n = String(value || "").trim();
 
@@ -1173,30 +1220,17 @@ function DetailPage({
             const messengerTab = item.phone2 ? 2 : 1;
 
             if (hasMid && activePhone === messengerTab) {
-              const messengerId = String(item.messenger_id || "").trim();
-              let extraFields = item?.extra_fields || {};
-
-              if (typeof extraFields === "string") {
-                try {
-                  extraFields = JSON.parse(extraFields);
-                } catch {
-                  extraFields = {};
-                }
-              }
-
-              const contactUrl =
-                extraFields?.comment_url ||
-                (/^\d+$/.test(messengerId)
-                  ? `https://www.facebook.com/${messengerId}`
-                  : `https://m.me/${messengerId}`);
+              const facebookContact = resolveFacebookContact(item);
+              if (!facebookContact?.url) return null;
 
               return (
                 <button
-                  onClick={() => window.open(contactUrl, "_blank", "noopener,noreferrer")}
+                  onClick={() => window.open(facebookContact.url, "_blank", "noopener,noreferrer")}
                   style={DS.messengerButton}
+                  title={facebookContact.url}
                 >
                   <span>📘</span>
-                  <span style={DS.phoneLabel}>Messenger</span>
+                  <span style={DS.phoneLabel}>{facebookContactLabel(facebookContact.type)}</span>
                 </button>
               );
             }
