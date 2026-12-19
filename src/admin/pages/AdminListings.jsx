@@ -298,26 +298,6 @@ export default function AdminListings({
           <div style={S.title20White}>🏠 كل الإعلانات</div>
           <div style={S.whiteMeta12}>{formatNumber(filtered.length)} إعلان</div>
 
-          {(user?.role === "admin" || user?.isAdmin === true || canAccessAdminPage(user, "adminDeleteToday")) ? (
-            <button
-              type="button"
-              onClick={() => setPage("adminDeleteToday")}
-              style={{
-                marginTop: 12,
-                border: "1px solid rgba(255,255,255,0.65)",
-                borderRadius: 11,
-                padding: "9px 14px",
-                background: "#FEF2F2",
-                color: "#B91C1C",
-                fontFamily: "inherit",
-                fontSize: 13,
-                fontWeight: 900,
-                cursor: "pointer",
-              }}
-            >
-              🗑️ حذف جميع إعلانات اليوم
-            </button>
-          ) : null}
         </div>
         <Wave />
       </div>
@@ -407,6 +387,28 @@ export default function AdminListings({
               </button>
             );
           })}
+
+          {(user?.role === "admin" || user?.isAdmin === true || canAccessAdminPage(user, "adminDeleteToday")) ? (
+            <button
+              type="button"
+              onClick={() => setPage("adminDeleteToday")}
+              style={{
+                padding: "6px 10px",
+                border: "1px solid #FECACA",
+                borderRadius: 20,
+                background: "#FEF2F2",
+                color: "#B91C1C",
+                fontSize: 11,
+                fontWeight: 900,
+                cursor: "pointer",
+                fontFamily: "inherit",
+                whiteSpace: "nowrap",
+                flexShrink: 0,
+              }}
+            >
+              🗑️ حذف إعلانات اليوم
+            </button>
+          ) : null}
 
           <input
             value={search}
