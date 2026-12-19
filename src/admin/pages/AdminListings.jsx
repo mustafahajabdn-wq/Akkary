@@ -297,25 +297,16 @@ export default function AdminListings({
         <div style={S.relZ1}>
           <div style={S.title20White}>🏠 كل الإعلانات</div>
           <div style={S.whiteMeta12}>{formatNumber(filtered.length)} إعلان</div>
-        </div>
-        <Wave />
-      </div>
 
-      <div style={styles.sticky}>
-        (
-          user?.role === "admin" ||
-          user?.isAdmin === true ||
-          canAccessAdminPage(user, "adminDeleteToday")
-        ) ? (
-          <div style={{ padding: "9px 12px 0" }}>
+          {(user?.role === "admin" || user?.isAdmin === true || canAccessAdminPage(user, "adminDeleteToday")) ? (
             <button
               type="button"
               onClick={() => setPage("adminDeleteToday")}
               style={{
-                width: "100%",
-                border: "1px solid #FECACA",
+                marginTop: 12,
+                border: "1px solid rgba(255,255,255,0.65)",
                 borderRadius: 11,
-                padding: "10px 12px",
+                padding: "9px 14px",
                 background: "#FEF2F2",
                 color: "#B91C1C",
                 fontFamily: "inherit",
@@ -326,8 +317,12 @@ export default function AdminListings({
             >
               🗑️ حذف جميع إعلانات اليوم
             </button>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
+        <Wave />
+      </div>
+
+      <div style={styles.sticky}>
         <div style={styles.tabs}>
           {[
             ["all", "📋", "الكل", "#334155", "#F1F5F9"],
