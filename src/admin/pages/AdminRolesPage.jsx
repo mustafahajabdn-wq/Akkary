@@ -16,6 +16,9 @@ const PAGES = [{
   key: "adminListings",
   label: "🏠 كل الإعلانات"
 }, {
+  key: "adminDeleteToday",
+  label: "🗑️ حذف إعلانات اليوم"
+}, {
   key: "adminReports",
   label: "🚩 البلاغات"
 }, {
