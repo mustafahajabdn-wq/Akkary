@@ -3,7 +3,8 @@
 export const adminPageRoutes = [
   { path: "dashboard", pageName: "adminDashboard", component: "AdminDashboard" },
   { path: "users", pageName: "adminUsers", component: "AdminUsers" },
-  { path: "listings", pageName: "adminListings", component: "AdminListings" },\n  { path: "delete-today", pageName: "adminDeleteToday", component: "DeleteTodayListingsPage" },
+  { path: "listings", pageName: "adminListings", component: "AdminListings" },
+  { path: "delete-today", pageName: "adminDeleteToday", component: "DeleteTodayListingsPage" },
   { path: "restricted-areas", pageName: "adminListings", component: "RestrictedAreasPage" },
   { path: "reports", pageName: "adminReports", component: "AdminReports" },
   { path: "broadcast", pageName: "adminBroadcast", component: "AdminBroadcast" },
