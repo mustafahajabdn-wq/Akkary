@@ -33,7 +33,7 @@
     "vite-plugin-pwa": "0.20.5"
   },
   "engines": {
-    "node": "20.x"
+    "node": "26.x"
   },
   "packageManager": "npm@10.8.2"
 }
