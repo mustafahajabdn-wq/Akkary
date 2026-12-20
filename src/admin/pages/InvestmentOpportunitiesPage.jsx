@@ -151,11 +151,21 @@ function opportunityReasons(item) {
   return reasons;
 }
 function ListingMini({ item }) {
-  return <div style={{ border: "1px solid #E2E8F0", borderRadius: 12, padding: 12, minWidth: 0, background: "#fff" }}>
+  const createdAt = item.created_at ? new Date(item.created_at) : null;
+  const listingDate = createdAt && !Number.isNaN(createdAt.getTime())
+    ? createdAt.toLocaleDateString("ar-SY", { year: "numeric", month: "2-digit", day: "2-digit" })
+    : "غير متوفر";
+  return <a href={`/listing/${encodeURIComponent(item.id)}`} style={{
+    display: "block", border: "1px solid #E2E8F0", borderRadius: 12, padding: 12,
+    minWidth: 0, background: "#fff", color: "inherit", textDecoration: "none",
+    cursor: "pointer"
+  }} aria-label={`فتح الإعلان رقم ${item.id}: ${listingLabel(item)}`}>
     <div style={{ fontSize: 13, fontWeight: 900, color: "#172B20", lineHeight: 1.6 }}>{listingLabel(item)}</div>
     <div style={{ fontSize: 11, color: "#64748B", marginTop: 5 }}>{listingLocation(item)} · {item.category || item.type || "التصنيف غير محدد"}</div>
     <div style={{ fontSize: 10, color: "#94A3B8", marginTop: 5 }}>رقم الإعلان: {item.id}{item.price ? " · السعر: " + item.price + " " + (item.currency || "") : ""}{areaOf(item) ? " · المساحة: " + areaOf(item) : ""}</div>
-  </div>;
+    <div style={{ fontSize: 10, color: "#64748B", marginTop: 5 }}>📅 تاريخ الإعلان: {listingDate}</div>
+    <div style={{ fontSize: 10, color: "#166534", marginTop: 7, fontWeight: 800 }}>اضغط لفتح الإعلان ←</div>
+  </a>;
 }
 
 export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
