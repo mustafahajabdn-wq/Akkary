@@ -59,6 +59,12 @@ export function buildAdminProfileMenu(user, counts = {}) {
       count: formatCount(counts.activeListingsCount)
     },
     {
+      icon: "💡",
+      label: "الفرص الاستثمارية والمطابقات",
+      action: "adminInvestmentOpportunities",
+      show: isFullAdmin
+    },
+    {
       icon: "🗑️",
       label: "حذف إعلانات اليوم",
       action: "adminDeleteToday",

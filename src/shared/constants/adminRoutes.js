@@ -8,6 +8,7 @@ export const adminRoutePaths = {
   adminUsers: "/admin/users",
   adminListings: "/admin/listings",
   adminDeleteToday: "/admin/delete-today",
+  adminInvestmentOpportunities: "/admin/investment-opportunities",
   adminRestrictedAreas: "/admin/restricted-areas",
   adminReports: "/admin/reports",
   adminBroadcast: "/admin/broadcast",

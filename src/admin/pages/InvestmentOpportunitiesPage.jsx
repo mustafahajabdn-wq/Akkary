@@ -1,0 +1,375 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Navigate } from "react-router-dom";
+import { adminGet, adminPost } from "../services/adminApi.js";
+import { BackButton } from "../../shared/components/common/BackButton.jsx";
+import { C } from "../../shared/constants/colors.js";
+import { S } from "../../shared/styles/primitives.js";
+
+const PAGE_SIZE = 1000;
+const REVIEW_PREFIX = "investment_review_";
+const STOP_WORDS = new Set(["في", "من", "على", "الى", "إلى", "عن", "مع", "لل", "ال", "مطلوب", "ابحث", "عن", "عقار", "عقارات", "عندي", "لدينا"]);
+const DEMAND_WORDS = ["مطلوب", "طلب شراء", "طلب استئجار", "ابحث عن", "نبحث عن", "للبحث عن", "شراء عقار", "استئجار", "مطلوب شراء", "مطلوب للايجار"];
+const SUPPLY_WORDS = ["للبيع", "للإيجار", "للايجار", "معروض", "متوفر", "للبيع", "للتأجير"];
+const ASSET_WORDS = ["أرض", "ارض", "مزرعة", "مستودع", "هنغار", "مصنع", "محل", "تجاري", "فندق", "مشروع", "بناء", "مبنى", "معمل", "مكتب", "مخزن", "ورشة"];
+
+function norm(value) {
+  return String(value ?? "").toLowerCase().replace(/[\u064B-\u065F\u0670]/g, "")
+    .replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
+    .replace(/ؤ/g, "و").replace(/ئ/g, "ي")
+    .replace(/[^\u0600-\u06FFa-z0-9.]+/g, " ").trim();
+}
+function words(value) {
+  return norm(value).split(/\s+/).filter(word => word.length > 1 && !STOP_WORDS.has(word));
+}
+function textOf(item) {
+  return norm([item.title, item.category, item.type, item.city, item.district].filter(Boolean).join(" "));
+}
+function includesAny(text, list) {
+  return list.some(word => text.includes(norm(word)));
+}
+function safeObject(value) {
+  if (value && typeof value === "object" && !Array.isArray(value)) return value;
+  if (typeof value === "string") {
+    try { const parsed = JSON.parse(value); return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {}; }
+    catch { return {}; }
+  }
+  return {};
+}
+function numeric(value) {
+  if (value == null || value === "") return null;
+  const raw = String(value).replace(/[٬,،]/g, "").replace(/[^0-9.]/g, "");
+  const number = Number(raw);
+  return Number.isFinite(number) && number > 0 ? number : null;
+}
+function amountOf(item) {
+  return numeric(item.price ?? safeObject(item.extra_fields).price ?? safeObject(item.extra_fields).budget);
+}
+function areaOf(item) {
+  const extra = safeObject(item.extra_fields);
+  return numeric(item.total_area ?? item.area ?? item.land_area ?? extra.total_area ?? extra.area ?? extra.land_area ?? extra.space);
+}
+function intentOf(item) {
+  const type = norm(item.type);
+  if (["want_buy", "want_rent", "مطلوب شراء", "مطلوب ايجار", "مطلوب للايجار"].includes(type)) return "demand";
+  if (["sell", "rent", "lease", "للبيع", "للايجار", "تاجير"].includes(type)) return "supply";
+  const text = textOf(item);
+  if (includesAny(text, DEMAND_WORDS)) return "demand";
+  if (includesAny(text, SUPPLY_WORDS)) return "supply";
+  return "unknown";
+}
+function transactionOf(item) {
+  const type = norm(item.type);
+  if (["want_rent", "rent", "lease", "للايجار", "تاجير"].includes(type)) return "rent";
+  if (["want_buy", "sell", "للبيع"].includes(type)) return "sale";
+  const text = textOf(item);
+  if (includesAny(text, ["ايجار", "استئجار", "للايجار", "للتأجير", "تاجير"])) return "rent";
+  if (includesAny(text, ["للبيع", "بيع", "شراء"])) return "sale";
+  return "unknown";
+}
+function categoryTokens(item) {
+  return new Set(words([item.category, item.type, item.title].join(" ")).filter(w => w.length > 2));
+}
+function listingLabel(item) {
+  return item.title || item.category || item.type || "إعلان بدون عنوان";
+}
+function listingLocation(item) {
+  return [item.city, item.district].filter(Boolean).join(" · ") || "الموقع غير محدد";
+}
+function listingKey(kind, ids) {
+  const clean = ids.map(String).sort((a, b) => a.localeCompare(b, "en"));
+  return REVIEW_PREFIX + kind + "_" + clean.join("_");
+}
+function matchScore(demand, supply) {
+  const reasons = [];
+  let score = 0;
+  const warnings = [];
+  const cityA = norm(demand.city);
+  const cityB = norm(supply.city);
+  const districtA = norm(demand.district);
+  const districtB = norm(supply.district);
+
+  if (cityA && cityB) {
+    if (cityA !== cityB) return null;
+    score += 30;
+    reasons.push("المدينة متطابقة");
+  } else warnings.push("المدينة غير مكتملة في أحد الإعلانين");
+
+  if (districtA && districtB) {
+    if (districtA === districtB) { score += 15; reasons.push("المنطقة/الحي متطابق"); }
+    else warnings.push("المنطقة مختلفة؛ يلزم التأكد من نطاق الطلب");
+  }
+
+  const categoryA = categoryTokens(demand);
+  const categoryB = categoryTokens(supply);
+  const overlap = [...categoryA].filter(token => categoryB.has(token));
+  const union = new Set([...categoryA, ...categoryB]);
+  const categoryRatio = union.size ? overlap.length / union.size : 0;
+  if (categoryRatio >= 0.45) {
+    score += Math.round(25 * categoryRatio);
+    reasons.push("تقارب نوع العقار: " + overlap.slice(0, 4).join("، "));
+  } else if (categoryA.size && categoryB.size) {
+    warnings.push("نوع العقار غير متطابق بما يكفي");
+  }
+
+  const demandArea = areaOf(demand);
+  const supplyArea = areaOf(supply);
+  if (demandArea && supplyArea) {
+    const ratio = Math.min(demandArea, supplyArea) / Math.max(demandArea, supplyArea);
+    if (ratio < 0.4) return null;
+    score += ratio >= 0.8 ? 15 : 8;
+    reasons.push("المساحة متقاربة (" + Math.round(ratio * 100) + "%)");
+  }
+
+  const demandPrice = amountOf(demand);
+  const supplyPrice = amountOf(supply);
+  if (demandPrice && supplyPrice) {
+    const ratio = Math.min(demandPrice, supplyPrice) / Math.max(demandPrice, supplyPrice);
+    if (ratio < 0.35) return null;
+    score += ratio >= 0.8 ? 15 : 7;
+    reasons.push("السعر/الميزانية متقاربان");
+    if (demand.currency && supply.currency && norm(demand.currency) !== norm(supply.currency)) warnings.push("العملتان مختلفتان");
+  }
+
+  const demandTransaction = transactionOf(demand);
+  const supplyTransaction = transactionOf(supply);
+  if (demandTransaction !== "unknown" && supplyTransaction !== "unknown") {
+    if (demandTransaction !== supplyTransaction) return null;
+    score += 15;
+    reasons.push(demandTransaction === "rent" ? "الطلب والعرض للإيجار" : "الطلب والعرض للبيع");
+  } else warnings.push("نوع العملية غير واضح في أحد الإعلانين");
+
+  if (score < 55 || !cityA || !cityB || categoryRatio < 0.25) return null;
+  return { score: Math.min(99, score), reasons, warnings };
+}
+function opportunityReasons(item) {
+  const text = textOf(item);
+  const reasons = [];
+  if (includesAny(text, ["ارض", "أرض", "مزرعة"])) reasons.push("أرض قد تناسب التطوير أو الاستثمار الزراعي");
+  if (includesAny(text, ["محل", "تجاري", "مستودع", "هنغار", "مخزن"])) reasons.push("أصل تجاري قابل لدراسة التشغيل أو التأجير");
+  if (includesAny(text, ["مصنع", "معمل", "ورشة"])) reasons.push("أصل إنتاجي قد يناسب التشغيل أو الشراكة");
+  if (includesAny(text, ["فندق", "مشروع", "بناء", "مبنى", "مكتب"])) reasons.push("عقار أو مشروع يستحق دراسة جدوى");
+  return reasons;
+}
+function ListingMini({ item }) {
+  return <div style={{ border: "1px solid #E2E8F0", borderRadius: 12, padding: 12, minWidth: 0, background: "#fff" }}>
+    <div style={{ fontSize: 13, fontWeight: 900, color: "#172B20", lineHeight: 1.6 }}>{listingLabel(item)}</div>
+    <div style={{ fontSize: 11, color: "#64748B", marginTop: 5 }}>{listingLocation(item)} · {item.category || item.type || "التصنيف غير محدد"}</div>
+    <div style={{ fontSize: 10, color: "#94A3B8", marginTop: 5 }}>رقم الإعلان: {item.id}{item.price ? " · السعر: " + item.price + " " + (item.currency || "") : ""}{areaOf(item) ? " · المساحة: " + areaOf(item) : ""}</div>
+  </div>;
+}
+
+export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
+  const [listings, setListings] = useState([]);
+  const [reviews, setReviews] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [savingKey, setSavingKey] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [tab, setTab] = useState("all");
+  const [query, setQuery] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const all = [];
+      for (let offset = 0; ; offset += PAGE_SIZE) {
+        const rows = await adminGet(
+          `/rest/v1/listings?select=id,title,city,district,type,category,price,currency,extra_fields,status,admin_status,created_at&status=eq.active&admin_status=eq.approved&order=created_at.desc&limit=${PAGE_SIZE}&offset=${offset}`,
+          []
+        );
+        if (!Array.isArray(rows) || rows.length === 0) break;
+        all.push(...rows);
+        if (rows.length < PAGE_SIZE) break;
+      }
+      const reviewRows = await adminGet(
+        `/rest/v1/app_settings?select=key,value`,
+        []
+      );
+      const reviewMap = {};
+      (Array.isArray(reviewRows) ? reviewRows : []).forEach(row => {
+        if (row?.key?.startsWith(REVIEW_PREFIX) && row.value && typeof row.value === "object") reviewMap[row.key] = row.value;
+      });
+      setListings(all);
+      setReviews(reviewMap);
+    } catch (e) {
+      setError(e?.message || "تعذر تحميل بيانات الفرص والمراجعات");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  async function saveReview(kind, ids, status) {
+    const key = listingKey(kind, ids);
+    if (savingKey) return;
+    setSavingKey(key);
+    setError("");
+    setNotice("");
+    const value = {
+      kind,
+      listing_ids: ids.map(String),
+      status,
+      reviewed_at: new Date().toISOString(),
+      reviewed_by: user?.id || null,
+    };
+    try {
+      await adminPost(
+        "/rest/v1/app_settings?on_conflict=key",
+        { key, value },
+        { prefer: "resolution=merge-duplicates,return=minimal", responseType: "none" }
+      );
+      setReviews(previous => ({ ...previous, [key]: value }));
+      setNotice(status === "approved" ? "تم اعتماد الفرصة وحفظ القرار." : "تم استبعاد النتيجة وحفظ القرار.");
+    } catch (e) {
+      setError(e?.message || "تعذر حفظ قرار المراجعة");
+    } finally {
+      setSavingKey("");
+    }
+  }
+
+  const analysis = useMemo(() => {
+    const demands = listings.filter(item => intentOf(item) === "demand");
+    const supplies = listings.filter(item => intentOf(item) === "supply");
+    const pairs = [];
+    const seen = new Set();
+    for (const demand of demands) {
+      for (const supply of supplies) {
+        if (String(demand.id) === String(supply.id)) continue;
+        const result = matchScore(demand, supply);
+        if (!result) continue;
+        const key = listingKey("match", [demand.id, supply.id]);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        pairs.push({ kind: "match", key, demand, supply, ...result });
+      }
+    }
+    pairs.sort((a, b) => b.score - a.score);
+    const opportunities = listings
+      .filter(item => intentOf(item) !== "demand" && opportunityReasons(item).length > 0)
+      .map(item => ({ kind: "opportunity", key: listingKey("opportunity", [item.id]), item, reasons: opportunityReasons(item) }));
+    return { pairs, opportunities, demands: demands.length, supplies: supplies.length };
+  }, [listings]);
+
+  const allRows = useMemo(() => {
+    let rows = [];
+    if (tab === "all" || tab === "matches") rows.push(...analysis.pairs);
+    if (tab === "all" || tab === "opportunities") rows.push(...analysis.opportunities);
+    if (tab === "reviewed") rows = [...analysis.pairs, ...analysis.opportunities].filter(row => reviews[row.key]?.status);
+    if (tab === "approved") rows = [...analysis.pairs, ...analysis.opportunities].filter(row => reviews[row.key]?.status === "approved");
+    if (tab === "rejected") rows = [...analysis.pairs, ...analysis.opportunities].filter(row => reviews[row.key]?.status === "rejected");
+    if (["all", "matches", "opportunities"].includes(tab)) rows = rows.filter(row => reviews[row.key]?.status !== "rejected");
+    const needle = norm(query);
+    return rows.filter(row => {
+      if (!needle) return true;
+      const source = row.kind === "match"
+        ? [listingLabel(row.demand), listingLabel(row.supply), row.demand.city, row.supply.city].join(" ")
+        : [listingLabel(row.item), row.item.city, row.item.district].join(" ");
+      return norm(source).includes(needle);
+    });
+  }, [analysis, tab, query, reviews]);
+
+  const reviewedCount = Object.values(reviews).filter(value => value?.status).length;
+  const approvedCount = Object.values(reviews).filter(value => value?.status === "approved").length;
+  const rejectedCount = Object.values(reviews).filter(value => value?.status === "rejected").length;
+  const buttonStyle = active => ({
+    border: active ? "1px solid #1F6B46" : "1px solid #DDE8E1",
+    background: active ? "#E8F4F0" : "#fff",
+    color: active ? "#155B3A" : "#64748B",
+    borderRadius: 20, padding: "8px 11px", fontFamily: "inherit",
+    fontSize: 10.5, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap"
+  });
+  const actionStyle = (kind, disabled) => ({
+    border: "none", borderRadius: 9, padding: "9px 12px", fontFamily: "inherit",
+    fontSize: 11, fontWeight: 900, cursor: disabled ? "wait" : "pointer",
+    background: kind === "approve" ? "#166534" : "#FEE2E2",
+    color: kind === "approve" ? "#fff" : "#991B1B",
+    opacity: disabled ? .6 : 1
+  });
+
+  if (user?.role !== "admin") return <Navigate to="/admin/dashboard" replace />;
+
+  function ReviewActions({ row }) {
+    const review = reviews[row.key];
+    const isSaving = savingKey === row.key;
+    return <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 7, marginTop: 10 }}>
+      <button type="button" disabled={!!savingKey} onClick={() => saveReview(row.kind, row.kind === "match" ? [row.demand.id, row.supply.id] : [row.item.id], "approved")} style={actionStyle("approve", !!savingKey)}>
+        {isSaving ? "جارٍ الحفظ..." : review?.status === "approved" ? "✓ معتمدة — تحديث القرار" : "✓ اعتماد الفرصة"}
+      </button>
+      <button type="button" disabled={!!savingKey} onClick={() => saveReview(row.kind, row.kind === "match" ? [row.demand.id, row.supply.id] : [row.item.id], "rejected")} style={actionStyle("reject", !!savingKey)}>
+        {review?.status === "rejected" ? "تم الاستبعاد — تحديث القرار" : "استبعاد كمطابقة خاطئة"}
+      </button>
+      {review?.status && <span style={{ fontSize: 10, color: review.status === "approved" ? "#166534" : "#991B1B", fontWeight: 800 }}>
+        {review.status === "approved" ? "قرار محفوظ: معتمدة" : "قرار محفوظ: مستبعدة"} · {review.reviewed_at ? new Date(review.reviewed_at).toLocaleDateString("ar-SY") : ""}
+      </span>}
+    </div>;
+  }
+
+  return <div style={S.pageShell(DC)}>
+    <div style={S.primaryHero(C.primary)}>
+      <div style={{ position: "absolute", top: 14, right: 14 }}><BackButton onPress={() => setPage("adminDashboard")} /></div>
+      <div style={{ position: "relative", zIndex: 1, paddingTop: 14 }}>
+        <div style={{ fontSize: 11, color: "rgba(255,255,255,.72)", fontWeight: 800 }}>تحليل الإعلانات واكتشاف الفرص</div>
+        <div style={{ fontSize: 21, color: "#fff", fontWeight: 900, marginTop: 5 }}>💡 الفرص الاستثمارية والمطابقات</div>
+        <div style={{ fontSize: 11, color: "rgba(255,255,255,.78)", marginTop: 7 }}>مطابقات أدق مع سجل دائم لقرارات الإدارة</div>
+      </div>
+    </div>
+    <div style={{ padding: 14, paddingBottom: 80 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 8, marginBottom: 12 }}>
+        {[
+          ["إعلانات مفحوصة", listings.length],
+          ["مطابقات مرشحة", analysis.pairs.length],
+          ["فرص مستقلة", analysis.opportunities.length],
+          ["معتمدة", approvedCount],
+          ["مستبعدة", rejectedCount],
+          ["تمت مراجعتها", reviewedCount]
+        ].map(([label, value]) => <div key={label} style={{ background: "#fff", border: "1px solid #DDE8E1", borderRadius: 12, padding: 10 }}>
+          <div style={{ color: "#64748B", fontSize: 10, fontWeight: 700 }}>{label}</div>
+          <div style={{ color: "#173B29", fontSize: 19, fontWeight: 900, marginTop: 4 }}>{loading ? "…" : value}</div>
+        </div>)}
+      </div>
+      <div style={{ background: "#F8FAFC", border: "1px solid #E2E8F0", borderRadius: 12, padding: 11, marginBottom: 12, fontSize: 11, color: "#475569", lineHeight: 1.8 }}>
+        تُقارن النتائج بحسب نوع العملية والمدينة والمنطقة والتصنيف والمساحة والسعر عند توفرها. درجة التوافق تقيس تشابه البيانات فقط ولا تعني ضمان نجاح الصفقة. الاعتماد والاستبعاد يحفظان قرار الإدارة ولا يغيران الإعلان الأصلي.
+      </div>
+      {notice && <div role="status" style={{ background: "#F0FDF4", color: "#166534", borderRadius: 10, padding: 10, fontSize: 11, marginBottom: 10 }}>{notice}</div>}
+      {error && <div role="alert" style={{ background: "#FEF2F2", color: "#991B1B", borderRadius: 10, padding: 10, fontSize: 11, marginBottom: 10 }}>{error}</div>}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+        {[
+          ["all", "الكل"], ["matches", "المطابقات"], ["opportunities", "الفرص المستقلة"],
+          ["reviewed", "تمت مراجعتها"], ["approved", "معتمدة"], ["rejected", "مستبعدة"]
+        ].map(([value, label]) => <button key={value} type="button" style={buttonStyle(tab === value)} onClick={() => setTab(value)}>{label}</button>)}
+      </div>
+      <div style={{ display: "flex", gap: 7, marginBottom: 12 }}>
+        <input value={query} onChange={event => setQuery(event.target.value)} placeholder="ابحث بالعنوان أو المدينة..." style={{ flex: 1, minWidth: 0, boxSizing: "border-box", padding: 11, border: "1px solid #DDE8E1", borderRadius: 11, fontFamily: "inherit", fontSize: 12 }} />
+        <button type="button" onClick={load} disabled={loading} style={buttonStyle(false)}>تحديث</button>
+      </div>
+      {loading ? <div style={{ textAlign: "center", padding: 30, color: "#64748B" }}>⏳ جارٍ تحليل الإعلانات وتحميل قرارات الإدارة...</div>
+        : allRows.length === 0 ? <div style={{ textAlign: "center", padding: 28, color: "#64748B", fontSize: 12 }}>لا توجد نتائج في هذا القسم حالياً.</div>
+        : <div style={{ display: "grid", gap: 10 }}>
+          {allRows.map(row => {
+            const review = reviews[row.key];
+            const isMatch = row.kind === "match";
+            return <div key={row.key} style={{ background: "#fff", border: "1px solid #DDE8E1", borderRadius: 14, padding: 12 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", marginBottom: 9 }}>
+                <strong style={{ color: "#173B29", fontSize: 12 }}>{isMatch ? "🔗 مطابقة طلب مع عرض" : "🌱 فرصة استثمارية محتملة"}</strong>
+                <span style={{ background: review?.status === "approved" ? "#DCFCE7" : review?.status === "rejected" ? "#FEE2E2" : "#F1F5F9", color: review?.status === "approved" ? "#166534" : review?.status === "rejected" ? "#991B1B" : "#475569", borderRadius: 20, padding: "4px 8px", fontSize: 10, fontWeight: 900 }}>
+                  {review?.status === "approved" ? "معتمدة" : review?.status === "rejected" ? "مستبعدة" : isMatch ? row.score + "% توافق" : "بانتظار المراجعة"}
+                </span>
+              </div>
+              {isMatch ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 8 }}>
+                <div><div style={{ fontSize: 10, color: "#64748B", marginBottom: 5 }}>الطلب</div><ListingMini item={row.demand} /></div>
+                <div><div style={{ fontSize: 10, color: "#64748B", marginBottom: 5 }}>العرض</div><ListingMini item={row.supply} /></div>
+              </div> : <ListingMini item={row.item} />}
+              <div style={{ marginTop: 8, fontSize: 10, color: "#475569", lineHeight: 1.8 }}>أسباب الترشيح: {row.reasons.join(" · ")}</div>
+              {row.warnings?.length > 0 && <div style={{ marginTop: 5, fontSize: 10, color: "#92400E", lineHeight: 1.7 }}>تنبيهات: {row.warnings.join(" · ")}</div>}
+              <ReviewActions row={row} />
+            </div>;
+          })}
+        </div>}
+      <div style={{ marginTop: 14, fontSize: 10, color: "#94A3B8", lineHeight: 1.7 }}>
+        قرارات المراجعة تحفظ في app_settings تحت مفاتيح مستقلة لكل مطابقة أو فرصة، ويمكن الرجوع إليها بعد تحديث الصفحة. لا يتم حذف الإعلانات أو تعديل حالتها.
+      </div>
+    </div>
+  </div>;
+}

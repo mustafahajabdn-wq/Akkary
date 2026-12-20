@@ -926,6 +926,13 @@ export default function AdminDashboard({
                   <div style={sx.s16(DC)}>إدارة الحقول</div>
                 </div>
               </div>
+              <div onClick={() => setPage("adminInvestmentOpportunities")} style={{ ...sx.s14(DC), gridColumn: "1 / -1" }}>
+                <span style={S.icon24}>💡</span>
+                <div>
+                  <div style={sx.s15(DC)}>الفرص الاستثمارية والمطابقات</div>
+                  <div style={sx.s16(DC)}>اكتشاف الطلبات والعروض والفرص المحتملة</div>
+                </div>
+              </div>
               <div onClick={() => setPage("adminSQL")} style={sx.s17}>
                 <span style={S.icon24}>🖥️</span>
                 <div>
