@@ -93,26 +93,26 @@ const ASSET_TYPE_GROUPS = [
   ["hotel", ["فندق", "فنادق", "شاليه", "شاليهات", "منتجع", "منتجعات"]],
 ];
 
+function assetTypeFromText(value) {
+  const text = norm(value);
+  const matches = new Set();
+  for (const [group, terms] of ASSET_TYPE_GROUPS) {
+    if (terms.some(term => text.includes(norm(term)))) matches.add(group);
+  }
+  return matches.size === 1 ? [...matches][0] : matches.size > 1 ? "ambiguous" : null;
+}
+
 function assetTypeOf(item) {
   const extra = safeObject(item.extra_fields);
-  const explicit = norm([
+  const explicit = assetTypeFromText([
     item.category, item.property_type, item.asset_type,
     extra.category, extra.property_type, extra.asset_type,
   ].filter(Boolean).join(" "));
-  const title = norm(item.title);
-  const matches = new Set();
+  const title = assetTypeFromText(item.title);
 
-  // التصنيف الصريح له الأولوية، والعنوان يستخدم لكشف التعارض أو استكمال التصنيف.
-  for (const [group, terms] of ASSET_TYPE_GROUPS) {
-    if (terms.some(term => explicit.includes(norm(term)))) matches.add(group);
-  }
-  if (matches.size === 1) return [...matches][0];
-  if (matches.size > 1) return null;
-
-  for (const [group, terms] of ASSET_TYPE_GROUPS) {
-    if (terms.some(term => title.includes(norm(term)))) matches.add(group);
-  }
-  return matches.size === 1 ? [...matches][0] : null;
+  if (explicit === "ambiguous" || title === "ambiguous") return null;
+  if (explicit && title && explicit !== title) return null;
+  return explicit || title;
 }
 
 function matchScore(demand, supply) {
