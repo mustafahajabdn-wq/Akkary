@@ -175,7 +175,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
       const all = [];
       for (let offset = 0; ; offset += PAGE_SIZE) {
         const rows = await adminGet(
-          `/rest/v1/listings?select=id,title,city,district,type,category,price,currency,extra_fields,area,total_area,land_area,status,admin_status,created_at&status=eq.active&admin_status=eq.approved&order=created_at.desc&limit=${PAGE_SIZE}&offset=${offset}`,
+          `/rest/v1/listings?select=id,title,city,district,type,category,price,currency,extra_fields,status,admin_status,created_at&status=eq.active&admin_status=eq.approved&order=created_at.desc&limit=${PAGE_SIZE}&offset=${offset}`,
           []
         );
         if (!Array.isArray(rows) || rows.length === 0) break;
@@ -183,7 +183,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
         if (rows.length < PAGE_SIZE) break;
       }
       const reviewRows = await adminGet(
-        `/rest/v1/app_settings?select=key,value&key=like.${encodeURIComponent(REVIEW_PREFIX)}%25`,
+        `/rest/v1/app_settings?select=key,value`,
         []
       );
       const reviewMap = {};
