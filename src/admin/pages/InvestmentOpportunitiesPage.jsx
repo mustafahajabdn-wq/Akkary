@@ -259,6 +259,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
     if (tab === "reviewed") rows = [...analysis.pairs, ...analysis.opportunities].filter(row => reviews[row.key]?.status);
     if (tab === "approved") rows = [...analysis.pairs, ...analysis.opportunities].filter(row => reviews[row.key]?.status === "approved");
     if (tab === "rejected") rows = [...analysis.pairs, ...analysis.opportunities].filter(row => reviews[row.key]?.status === "rejected");
+    if (["all", "matches", "opportunities"].includes(tab)) rows = rows.filter(row => reviews[row.key]?.status !== "rejected");
     const needle = norm(query);
     return rows.filter(row => {
       if (!needle) return true;
