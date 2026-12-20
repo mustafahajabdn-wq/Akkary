@@ -79,7 +79,47 @@ function listingKey(kind, ids) {
   const clean = ids.map(String).sort((a, b) => a.localeCompare(b, "en"));
   return REVIEW_PREFIX + kind + "_" + clean.join("_");
 }
+// تصنيف نوع الأصل العقاري بشكل مستقل عن نوع العملية (بيع/إيجار).
+// لا ننشئ مطابقة تلقائية إذا كان النوع مجهولاً أو ملتبساً.
+const ASSET_TYPE_GROUPS = [
+  ["residential", ["منزل", "منازل", "بيت", "بيوت", "دار", "شقة", "شقق", "فيلا", "فلل", "قصر", "استديو", "استوديو", "سكني", "سكن"]],
+  ["shop", ["محل", "محلات", "متجر", "متاجر", "دكان", "دكاكين", "تجاري", "معرض", "معارض"]],
+  ["office", ["مكتب", "مكاتب", "عيادة", "عيادات", "مقر اداري"]],
+  ["warehouse", ["مستودع", "مستودعات", "مخزن", "مخازن", "هنغار", "هناغر"]],
+  ["land", ["ارض", "اراضي", "قطعة ارض", "ارض زراعية", "ارض سكنية"]],
+  ["farm", ["مزرعة", "مزارع", "استراحة زراعية"]],
+  ["industrial", ["مصنع", "مصانع", "معمل", "معامل", "ورشة", "ورش", "صناعي"]],
+  ["building", ["بناء", "مبنى", "عمارة", "ابراج", "برج"]],
+  ["hotel", ["فندق", "فنادق", "شاليه", "شاليهات", "منتجع", "منتجعات"]],
+];
+
+function assetTypeOf(item) {
+  const extra = safeObject(item.extra_fields);
+  const explicit = norm([
+    item.category, item.property_type, item.asset_type,
+    extra.category, extra.property_type, extra.asset_type,
+  ].filter(Boolean).join(" "));
+  const title = norm(item.title);
+  const matches = new Set();
+
+  // التصنيف الصريح له الأولوية، والعنوان يستخدم لكشف التعارض أو استكمال التصنيف.
+  for (const [group, terms] of ASSET_TYPE_GROUPS) {
+    if (terms.some(term => explicit.includes(norm(term)))) matches.add(group);
+  }
+  if (matches.size === 1) return [...matches][0];
+  if (matches.size > 1) return null;
+
+  for (const [group, terms] of ASSET_TYPE_GROUPS) {
+    if (terms.some(term => title.includes(norm(term)))) matches.add(group);
+  }
+  return matches.size === 1 ? [...matches][0] : null;
+}
+
 function matchScore(demand, supply) {
+  const assetA = assetTypeOf(demand);
+  const assetB = assetTypeOf(supply);
+  if (!assetA || !assetB || assetA !== assetB) return null;
+
   const reasons = [];
   let score = 0;
   const warnings = [];
