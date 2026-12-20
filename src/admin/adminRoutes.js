@@ -5,7 +5,7 @@ export const adminPageRoutes = [
   { path: "users", pageName: "adminUsers", component: "AdminUsers" },
   { path: "listings", pageName: "adminListings", component: "AdminListings" },
   { path: "delete-today", pageName: "adminDeleteToday", component: "DeleteTodayListingsPage" },
-  { path: "investment-opportunities", pageName: "adminListings", component: "InvestmentOpportunitiesPage" },
+  { path: "investment-opportunities", pageName: "adminInvestmentOpportunities", component: "InvestmentOpportunitiesPage" },
   { path: "restricted-areas", pageName: "adminListings", component: "RestrictedAreasPage" },
   { path: "reports", pageName: "adminReports", component: "AdminReports" },
   { path: "broadcast", pageName: "adminBroadcast", component: "AdminBroadcast" },
