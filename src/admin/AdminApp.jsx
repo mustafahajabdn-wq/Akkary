@@ -22,6 +22,7 @@ import ImporterPage from "./pages/ImporterPage.jsx";
 import PendingPage from "./pages/PendingPage.jsx";
 import RestrictedAreasPageRoute from "./pages/RestrictedAreasPageRoute.jsx";
 import DeleteTodayListingsPage from "./pages/DeleteTodayListingsPage.jsx";
+import InvestmentOpportunitiesPage from "./pages/InvestmentOpportunitiesPage.jsx";
 
 const ADMIN_COMPONENTS = {
   AdminDashboard,
@@ -42,6 +43,7 @@ const ADMIN_COMPONENTS = {
   PendingPage,
   RestrictedAreasPage: RestrictedAreasPageRoute,
   DeleteTodayListingsPage,
+  InvestmentOpportunitiesPage,
 };
 
 function buildAdminElement(route, props) {
