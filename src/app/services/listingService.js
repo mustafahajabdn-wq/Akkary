@@ -400,7 +400,7 @@ export async function incrementWhatsappClicks(listingId) {
 }
 
 export async function countActiveListingsByPhone(phone) {
-  const digits = String(phone || "").replace(/\\D/g, "");
+  const digits = String(phone || "").replace(/\D/g, "");
   if (!digits) return 0;
 
   const variants = new Set([digits]);
