@@ -619,6 +619,14 @@ function LoginPage({ setPage, setUser, DC = C }) {
     }
   }, [authMethods.google, termsAccepted]);
 
+  const normalizeSyrianPhone = value => {
+    let digits = String(value ?? "").replace(/\D/g, "");
+    if (digits.startsWith("00963")) digits = digits.slice(5);
+    else if (digits.startsWith("963")) digits = digits.slice(3);
+    if (digits.startsWith("0")) digits = digits.slice(1);
+    return "+963" + digits;
+  };
+
   const sendPhoneOtp = useCallback(async () => {
     if (!authMethods.phone) {
       setError("تسجيل الدخول بالهاتف غير متاح حالياً");
@@ -634,7 +642,12 @@ function LoginPage({ setPage, setUser, DC = C }) {
     setError("");
 
     try {
-      await sendOtpViaService("+963" + phone.replace(/\D/g, ""));
+      const normalizedPhone = normalizeSyrianPhone(phone);
+      if (!/^\+9639\d{8}$/.test(normalizedPhone)) {
+        setError("أدخل رقم موبايل سوري صحيح مثل 0964719988");
+        return;
+      }
+      await sendOtpViaService(normalizedPhone);
       setStep(2);
     } catch (err) {
       setError(err?.message || "تعذر إرسال رمز التحقق، حاول مجدداً");
@@ -655,7 +668,7 @@ function LoginPage({ setPage, setUser, DC = C }) {
     setError("");
 
     try {
-      const normalizedPhone = "+963" + phone.replace(/\D/g, "");
+      const normalizedPhone = normalizeSyrianPhone(phone);
       const data = await verifyOtpViaService(normalizedPhone, entered);
 
       if (!data?.user) throw new Error("تعذر التحقق من المستخدم");
