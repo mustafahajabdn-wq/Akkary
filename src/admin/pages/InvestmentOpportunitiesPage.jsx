@@ -285,7 +285,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
   const analysis = useMemo(() => {
     // Normalize Syrian phone formats so 09..., 9639... and 009639... count as one number.
     const phoneKey = value => {
-      let digits = String(value ?? "").replace(/\\D/g, "");
+      let digits = String(value ?? "").replace(/\D/g, "");
       if (!digits) return "";
       if (digits.startsWith("00963")) digits = "0" + digits.slice(5);
       else if (digits.startsWith("963")) digits = "0" + digits.slice(3);
