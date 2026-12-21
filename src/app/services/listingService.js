@@ -399,6 +399,42 @@ export async function incrementWhatsappClicks(listingId) {
   });
 }
 
+export async function countActiveListingsByPhone(phone) {
+  const digits = String(phone || "").replace(/\\D/g, "");
+  if (!digits) return 0;
+
+  const variants = new Set([digits]);
+  if (digits.startsWith("0")) {
+    variants.add("963" + digits.slice(1));
+    variants.add("00963" + digits.slice(1));
+  } else if (digits.startsWith("963")) {
+    variants.add("0" + digits.slice(3));
+    variants.add("00963" + digits.slice(3));
+  } else if (digits.length === 9 && digits.startsWith("9")) {
+    variants.add("0" + digits);
+    variants.add("963" + digits);
+  }
+
+  const values = [...variants].filter(Boolean).join(",");
+  const sb = getSupabase();
+  if (!sb) return 0;
+
+  const { count, error } = await sb
+    .from("listings")
+    .select("id", { count: "exact", head: true })
+    .eq("status", "active")
+    .eq("admin_status", "approved")
+    .lte("created_at", new Date().toISOString())
+    .or(`phone.in.(${values}),phone2.in.(${values})`);
+
+  if (error) {
+    console.warn("[listingService] countActiveListingsByPhone", error);
+    return 0;
+  }
+
+  return count || 0;
+}
+
 export async function fetchApprovedActiveListingsCount() {
   const sb = getSupabase();
 
