@@ -216,6 +216,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [tab, setTab] = useState("all");
+  const [matchGrouping, setMatchGrouping] = useState("demand");
   const [query, setQuery] = useState("");
 
   const load = useCallback(async () => {
@@ -303,22 +304,36 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
   }, [listings]);
 
   const allRows = useMemo(() => {
+    const visiblePairs = analysis.pairs.filter(row => reviews[row.key]?.status !== "rejected");
+    const groupsMap = new Map();
+    visiblePairs.forEach(pair => {
+      const anchor = matchGrouping === "demand" ? pair.demand : pair.supply;
+      const related = matchGrouping === "demand" ? pair.supply : pair.demand;
+      const groupKey = String(anchor.id);
+      if (!groupsMap.has(groupKey)) groupsMap.set(groupKey, {
+        kind: "match_group", key: "match_group_" + matchGrouping + "_" + groupKey,
+        grouping: matchGrouping, anchor, pairs: []
+      });
+      groupsMap.get(groupKey).pairs.push({ ...pair, related });
+    });
+    const matchGroups = [...groupsMap.values()].sort((a, b) => b.pairs.length - a.pairs.length);
     let rows = [];
-    if (tab === "all" || tab === "matches") rows.push(...analysis.pairs);
-    if (tab === "all" || tab === "opportunities") rows.push(...analysis.opportunities);
+    if (tab === "all" || tab === "matches") rows.push(...matchGroups);
+    if (tab === "all" || tab === "opportunities") rows.push(...analysis.opportunities.filter(row => reviews[row.key]?.status !== "rejected"));
     if (tab === "reviewed") rows = [...analysis.pairs, ...analysis.opportunities].filter(row => reviews[row.key]?.status);
     if (tab === "approved") rows = [...analysis.pairs, ...analysis.opportunities].filter(row => reviews[row.key]?.status === "approved");
     if (tab === "rejected") rows = [...analysis.pairs, ...analysis.opportunities].filter(row => reviews[row.key]?.status === "rejected");
-    if (["all", "matches", "opportunities"].includes(tab)) rows = rows.filter(row => reviews[row.key]?.status !== "rejected");
     const needle = norm(query);
     return rows.filter(row => {
       if (!needle) return true;
-      const source = row.kind === "match"
-        ? [listingLabel(row.demand), listingLabel(row.supply), row.demand.city, row.supply.city].join(" ")
-        : [listingLabel(row.item), row.item.city, row.item.district].join(" ");
+      const source = row.kind === "match_group"
+        ? [listingLabel(row.anchor), ...row.pairs.flatMap(pair => [listingLabel(pair.related), pair.demand.city, pair.supply.city])].join(" ")
+        : row.kind === "match"
+          ? [listingLabel(row.demand), listingLabel(row.supply), row.demand.city, row.supply.city].join(" ")
+          : [listingLabel(row.item), row.item.city, row.item.district].join(" ");
       return norm(source).includes(needle);
     });
-  }, [analysis, tab, query, reviews]);
+  }, [analysis, tab, query, reviews, matchGrouping]);
 
   const reviewedCount = Object.values(reviews).filter(value => value?.status).length;
   const approvedCount = Object.values(reviews).filter(value => value?.status === "approved").length;
@@ -390,6 +405,11 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
           ["reviewed", "تمت مراجعتها"], ["approved", "معتمدة"], ["rejected", "مستبعدة"]
         ].map(([value, label]) => <button key={value} type="button" style={buttonStyle(tab === value)} onClick={() => setTab(value)}>{label}</button>)}
       </div>
+      {(tab === "all" || tab === "matches") && <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginBottom: 12, padding: 9, background: "#F8FAFC", borderRadius: 10 }}>
+        <span style={{ fontSize: 10, color: "#64748B", fontWeight: 800 }}>تجميع المطابقات حسب:</span>
+        <button type="button" style={buttonStyle(matchGrouping === "demand")} onClick={() => setMatchGrouping("demand")}>الطلب ← العروض المناسبة</button>
+        <button type="button" style={buttonStyle(matchGrouping === "supply")} onClick={() => setMatchGrouping("supply")}>العرض ← الطلبات المناسبة</button>
+      </div>
       <div style={{ display: "flex", gap: 7, marginBottom: 12 }}>
         <input value={query} onChange={event => setQuery(event.target.value)} placeholder="ابحث بالعنوان أو المدينة..." style={{ flex: 1, minWidth: 0, boxSizing: "border-box", padding: 11, border: "1px solid #DDE8E1", borderRadius: 11, fontFamily: "inherit", fontSize: 12 }} />
         <button type="button" onClick={load} disabled={loading} style={buttonStyle(false)}>تحديث</button>
@@ -398,22 +418,46 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
         : allRows.length === 0 ? <div style={{ textAlign: "center", padding: 28, color: "#64748B", fontSize: 12 }}>لا توجد نتائج في هذا القسم حالياً.</div>
         : <div style={{ display: "grid", gap: 10 }}>
           {allRows.map(row => {
+            const isGroup = row.kind === "match_group";
             const review = reviews[row.key];
             const isMatch = row.kind === "match";
             return <div key={row.key} style={{ background: "#fff", border: "1px solid #DDE8E1", borderRadius: 14, padding: 12 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", marginBottom: 9 }}>
-                <strong style={{ color: "#173B29", fontSize: 12 }}>{isMatch ? "🔗 مطابقة طلب مع عرض" : "🌱 فرصة استثمارية محتملة"}</strong>
-                <span style={{ background: review?.status === "approved" ? "#DCFCE7" : review?.status === "rejected" ? "#FEE2E2" : "#F1F5F9", color: review?.status === "approved" ? "#166534" : review?.status === "rejected" ? "#991B1B" : "#475569", borderRadius: 20, padding: "4px 8px", fontSize: 10, fontWeight: 900 }}>
-                  {review?.status === "approved" ? "معتمدة" : review?.status === "rejected" ? "مستبعدة" : isMatch ? row.score + "% توافق" : "بانتظار المراجعة"}
-                </span>
-              </div>
-              {isMatch ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 8 }}>
-                <div><div style={{ fontSize: 10, color: "#64748B", marginBottom: 5 }}>الطلب</div><ListingMini item={row.demand} /></div>
-                <div><div style={{ fontSize: 10, color: "#64748B", marginBottom: 5 }}>العرض</div><ListingMini item={row.supply} /></div>
-              </div> : <ListingMini item={row.item} />}
-              <div style={{ marginTop: 8, fontSize: 10, color: "#475569", lineHeight: 1.8 }}>أسباب الترشيح: {row.reasons.join(" · ")}</div>
-              {row.warnings?.length > 0 && <div style={{ marginTop: 5, fontSize: 10, color: "#92400E", lineHeight: 1.7 }}>تنبيهات: {row.warnings.join(" · ")}</div>}
-              <ReviewActions row={row} />
+              {isGroup ? <>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", marginBottom: 9 }}>
+                  <strong style={{ color: "#173B29", fontSize: 12 }}>{row.grouping === "demand" ? "🔎 طلب واحد والعروض المناسبة له" : "🏠 عرض واحد والطلبات المناسبة له"}</strong>
+                  <span style={{ background: "#E8F4F0", color: "#155B3A", borderRadius: 20, padding: "4px 8px", fontSize: 10, fontWeight: 900 }}>{row.pairs.length} تطابقات</span>
+                </div>
+                <div style={{ marginBottom: 10 }}>
+                  <div style={{ fontSize: 10, color: "#64748B", marginBottom: 5 }}>{row.grouping === "demand" ? "الطلب الأساسي" : "العرض الأساسي"}</div>
+                  <ListingMini item={row.anchor} />
+                </div>
+                <div style={{ display: "grid", gap: 9 }}>
+                  {row.pairs.map(pair => <div key={pair.key} style={{ border: "1px solid #E2E8F0", borderRadius: 11, padding: 9 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", marginBottom: 6 }}>
+                      <strong style={{ fontSize: 10, color: "#475569" }}>{row.grouping === "demand" ? "العرض المطابق" : "الطلب المطابق"}</strong>
+                      <span style={{ fontSize: 10, fontWeight: 900, color: "#166534" }}>{pair.score}% توافق</span>
+                    </div>
+                    <ListingMini item={pair.related} />
+                    <div style={{ marginTop: 7, fontSize: 10, color: "#475569", lineHeight: 1.8 }}>أسباب الترشيح: {pair.reasons.join(" · ")}</div>
+                    {pair.warnings?.length > 0 && <div style={{ marginTop: 4, fontSize: 10, color: "#92400E", lineHeight: 1.7 }}>تنبيهات: {pair.warnings.join(" · ")}</div>}
+                    <ReviewActions row={pair} />
+                  </div>)}
+                </div>
+              </> : <>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", marginBottom: 9 }}>
+                  <strong style={{ color: "#173B29", fontSize: 12 }}>{isMatch ? "🔗 مطابقة طلب مع عرض" : "🌱 فرصة استثمارية محتملة"}</strong>
+                  <span style={{ background: review?.status === "approved" ? "#DCFCE7" : review?.status === "rejected" ? "#FEE2E2" : "#F1F5F9", color: review?.status === "approved" ? "#166534" : review?.status === "rejected" ? "#991B1B" : "#475569", borderRadius: 20, padding: "4px 8px", fontSize: 10, fontWeight: 900 }}>
+                    {review?.status === "approved" ? "معتمدة" : review?.status === "rejected" ? "مستبعدة" : isMatch ? row.score + "% توافق" : "بانتظار المراجعة"}
+                  </span>
+                </div>
+                {isMatch ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 8 }}>
+                  <div><div style={{ fontSize: 10, color: "#64748B", marginBottom: 5 }}>الطلب</div><ListingMini item={row.demand} /></div>
+                  <div><div style={{ fontSize: 10, color: "#64748B", marginBottom: 5 }}>العرض</div><ListingMini item={row.supply} /></div>
+                </div> : <ListingMini item={row.item} />}
+                <div style={{ marginTop: 8, fontSize: 10, color: "#475569", lineHeight: 1.8 }}>أسباب الترشيح: {row.reasons.join(" · ")}</div>
+                {row.warnings?.length > 0 && <div style={{ marginTop: 5, fontSize: 10, color: "#92400E", lineHeight: 1.7 }}>تنبيهات: {row.warnings.join(" · ")}</div>}
+                <ReviewActions row={row} />
+              </>}
             </div>;
           })}
         </div>}
