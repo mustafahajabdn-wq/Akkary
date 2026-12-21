@@ -3,6 +3,21 @@ import { C } from "../../shared/constants/colors.js";
 import { ImageGallery } from "../../shared/components/common/ImageGallery.jsx";
 import { incrementAdViews, fetchAdUniqueClicksCount, recordAdClick } from "../services/adService.js";
 import { S, mergeStyles } from "../../shared/styles/primitives.js";
+
+function toWhatsAppNumber(value) {
+  let n = String(value || "").trim().replace(/[^\\d+]/g, "");
+  if (n.startsWith("+")) n = n.slice(1);
+  n = n.replace(/\\D/g, "");
+  if (n.startsWith("00")) n = n.slice(2);
+  if (n.startsWith("30") && /^9\\d{8}$/.test(n.slice(2))) return "963" + n.slice(2);
+  if (n.startsWith("963")) {
+    const national = n.slice(3).replace(/^0/, "");
+    return /^9\\d{8}$/.test(national) ? "963" + national : n;
+  }
+  if (n.startsWith("09") && n.length === 10) return "963" + n.slice(1);
+  if (n.startsWith("9") && n.length === 9) return "963" + n;
+  return n;
+}
 export default function AdDetailPage({
   ad,
   setPage,
@@ -273,7 +288,7 @@ export default function AdDetailPage({
           {ad.phone2 && <a href={`tel:${ad.phone2}`} style={sx.s20(DC, C)}>
               📞 {ad.phone2}
             </a>}
-          {ad.phone && <a href={`https://wa.me/${ad.phone.replace(/[^0-9]/g, "")}`} target="_blank" rel="noreferrer" style={sx.s21}>
+          {ad.phone && <a href={`https://wa.me/${toWhatsAppNumber(ad.phone)}`} target="_blank" rel="noreferrer" style={sx.s21}>
               💬 واتساب
             </a>}
 
