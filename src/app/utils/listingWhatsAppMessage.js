@@ -47,7 +47,12 @@ function isListingWhatsAppButton(button) {
 }
 
 function extractPhone(button) {
-  return normalizeDigits(button?.textContent || "").replace(/[^\d+]/g, "");
+  // The WhatsApp button also contains a visual badge such as "3 إعلان".
+  // Remove that badge before reading the phone so its count cannot be
+  // accidentally concatenated with the seller's number.
+  const buttonText = normalizeDigits(button?.textContent || "");
+  const phoneText = buttonText.replace(/\b\d+\s*إعلان(?:ات)?\b/g, "");
+  return phoneText.replace(/[^\d+]/g, "");
 }
 
 export function installListingWhatsAppMessage() {
