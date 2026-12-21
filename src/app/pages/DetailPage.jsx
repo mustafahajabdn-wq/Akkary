@@ -75,7 +75,14 @@ function toWhatsAppNumber(value) {
   n = n.replace(/\D/g, "");
 
   if (n.startsWith("00")) n = n.slice(2);
-  if (n.startsWith("963")) return n;
+  // Some Syrian numbers were saved with an accidental +30 prefix.
+  // If the remainder is exactly a valid Syrian mobile national number, restore +963.
+  if (n.startsWith("30") && /^9\d{8}$/.test(n.slice(2))) return "963" + n.slice(2);
+  if (n.startsWith("963")) {
+    const national = n.slice(3).replace(/^0/, "");
+    if (/^9\d{8}$/.test(national)) return "963" + national;
+    return n;
+  }
   if (n.startsWith("09")) return "963" + n.slice(1);
   if (n.startsWith("9") && n.length === 9) return "963" + n;
 
