@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { C } from "../../shared/constants/colors.js";
 import { ImageGallery } from "../../shared/components/common/ImageGallery.jsx";
 import { formatListingPrice } from "../../shared/utils/listingFormatters.js";
@@ -101,6 +101,7 @@ function DetailPage({
   const sx = getDetailStyles(DC);
   const { id: urlId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [item, setItem] = React.useState(itemProp);
   const [fetchError, setFetchError] = React.useState(false);
@@ -854,7 +855,11 @@ function DetailPage({
           )}
 
           <div style={DS.heroTopBar}>
-            <button onClick={() => setPage(prevPage || "home")} style={DS.heroBackButton}>
+            <button onClick={() => {
+              const returnPath = location.state?.from;
+              if (returnPath && returnPath.startsWith("/admin/")) navigate(returnPath);
+              else setPage(prevPage || "home");
+            }} style={DS.heroBackButton}>
               →
             </button>
 
