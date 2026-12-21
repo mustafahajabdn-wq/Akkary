@@ -263,7 +263,76 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
         all.push(...rows);
         if (rows.length < PAGE_SIZE) break;
       }
+      // Restore approved decisions that predate the persisted snapshot.
+      // Fetch their source listings by ID (including inactive listings), then
+      // rebuild display rows without running a new all-pairs analysis.
+      const savedApproved = Object.entries(reviewMap)
+        .filter(([, review]) => review?.status === "approved" && Array.isArray(review.listing_ids))
+        .map(([key, review]) => ({ key, review }));
+      const knownIds = new Set(all.map(item => String(item.id)));
+      const missingIds = [...new Set(savedApproved.flatMap(({ review }) => review.listing_ids.map(String)))]
+        .filter(id => !knownIds.has(id));
+      const recoveredRows = [];
+      for (let offset = 0; offset < missingIds.length; offset += 100) {
+        const batch = missingIds.slice(offset, offset + 100);
+        if (!batch.length) continue;
+        const rows = await adminGet(
+          `/rest/v1/listings?select=id,title,city,district,type,category,price,currency,extra_fields,status,admin_status,created_at,phone,phone2&id=in.(${batch.join(",")})&limit=100`,
+          []
+        );
+        if (Array.isArray(rows)) recoveredRows.push(...rows);
+      }
+      const listingsById = new Map([...all, ...recoveredRows].map(item => [String(item.id), item]));
+      const snapshotByKey = new Map(savedSnapshot.map(row => [row.key, row]));
+      savedApproved.forEach(({ key, review }) => {
+        if (snapshotByKey.has(key)) return;
+        const ids = review.listing_ids.map(String);
+        if (review.kind === "match" && ids.length >= 2) {
+          const first = listingsById.get(ids[0]);
+          const second = listingsById.get(ids[1]);
+          if (!first || !second) return;
+          const firstIntent = intentOf(first);
+          const secondIntent = intentOf(second);
+          const demand = firstIntent === "demand" ? first : secondIntent === "demand" ? second : first;
+          const supply = demand === first ? second : first;
+          const score = matchScore(demand, supply);
+          snapshotByKey.set(key, {
+            kind: "match", key, demand, supply,
+            score: score?.score ?? null,
+            reasons: score?.reasons ?? [],
+            warnings: score?.warnings ?? ["استُعيدت هذه المطابقة من قرار اعتماد محفوظ؛ تعذر إعادة حساب درجة التوافق الحالية."]
+          });
+        } else if (review.kind === "opportunity" && ids.length >= 1) {
+          const item = listingsById.get(ids[0]);
+          if (!item) return;
+          snapshotByKey.set(key, {
+            kind: "opportunity", key, item,
+            reasons: opportunityReasons(item)
+          });
+        }
+      });
+      const restoredSnapshot = [...snapshotByKey.values()];
       setListings(all);
+      if (restoredSnapshot.length > savedSnapshot.length) {
+        const snapshotValue = {
+          rows: restoredSnapshot,
+          updated_at: new Date().toISOString()
+        };
+        try {
+          await adminPost(
+            "/rest/v1/app_settings?on_conflict=key",
+            { key: "investment_approved_snapshot_v1", value: JSON.stringify(snapshotValue) },
+            { prefer: "resolution=merge-duplicates,return=minimal", responseType: "none" }
+          );
+          setApprovedSnapshot(restoredSnapshot);
+          setNotice("تم استرجاع قرارات الاعتماد القديمة وإضافتها إلى النسخة المحفوظة.");
+        } catch (snapshotError) {
+          setApprovedSnapshot(restoredSnapshot);
+          setError(snapshotError?.message || "تم استرجاع النتائج مؤقتاً، لكن تعذر تحديث النسخة المحفوظة.");
+        }
+      } else {
+        setApprovedSnapshot(restoredSnapshot);
+      }
     } catch (e) {
       setError(e?.message || "تعذر تحميل بيانات الفرص والمراجعات");
     } finally {
