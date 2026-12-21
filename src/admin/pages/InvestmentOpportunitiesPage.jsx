@@ -587,7 +587,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", marginBottom: 9 }}>
                   <strong style={{ color: "#173B29", fontSize: 12 }}>{isMatch ? "🔗 مطابقة طلب مع عرض" : "🌱 فرصة استثمارية محتملة"}</strong>
                   <span style={{ background: review?.status === "approved" ? "#DCFCE7" : review?.status === "rejected" ? "#FEE2E2" : "#F1F5F9", color: review?.status === "approved" ? "#166534" : review?.status === "rejected" ? "#991B1B" : "#475569", borderRadius: 20, padding: "4px 8px", fontSize: 10, fontWeight: 900 }}>
-                    {review?.status === "approved" ? "معتمدة" : review?.status === "rejected" ? "مستبعدة" : isMatch ? row.score + "% توافق" : "بانتظار المراجعة"}
+                    {review?.status === "approved" ? "معتمدة" : review?.status === "rejected" ? "مستبعدة" : isMatch ? (row.score != null ? row.score + "% توافق" : "اعتماد محفوظ") : "بانتظار المراجعة"}
                   </span>
                 </div>
                 {isMatch ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 8 }}>
