@@ -409,7 +409,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
         <span style={{ fontSize: 10, color: "#64748B", fontWeight: 800 }}>تجميع المطابقات حسب:</span>
         <button type="button" style={buttonStyle(matchGrouping === "demand")} onClick={() => setMatchGrouping("demand")}>الطلب ← العروض المناسبة</button>
         <button type="button" style={buttonStyle(matchGrouping === "supply")} onClick={() => setMatchGrouping("supply")}>العرض ← الطلبات المناسبة</button>
-      </div>
+      </div>}
       <div style={{ display: "flex", gap: 7, marginBottom: 12 }}>
         <input value={query} onChange={event => setQuery(event.target.value)} placeholder="ابحث بالعنوان أو المدينة..." style={{ flex: 1, minWidth: 0, boxSizing: "border-box", padding: 11, border: "1px solid #DDE8E1", borderRadius: 11, fontFamily: "inherit", fontSize: 12 }} />
         <button type="button" onClick={load} disabled={loading} style={buttonStyle(false)}>تحديث</button>
