@@ -27,6 +27,12 @@ function textOf(item) {
 function includesAny(text, list) {
   return list.some(word => text.includes(norm(word)));
 }
+function parseJsonValue(value) {
+  if (value && typeof value === "object") return value;
+  if (typeof value !== "string" || !value.trim()) return null;
+  try { return JSON.parse(value); } catch { return null; }
+}
+
 function safeObject(value) {
   if (value && typeof value === "object" && !Array.isArray(value)) return value;
   if (typeof value === "string") {
@@ -234,10 +240,11 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
       const reviewMap = {};
       let savedSnapshot = [];
       (Array.isArray(reviewRows) ? reviewRows : []).forEach(row => {
-        if (row?.key === "investment_approved_snapshot_v1" && Array.isArray(row.value?.rows)) {
-          savedSnapshot = row.value.rows;
-        } else if (row?.key?.startsWith(REVIEW_PREFIX) && row.value && typeof row.value === "object") {
-          reviewMap[row.key] = row.value;
+        const parsedValue = parseJsonValue(row?.value);
+        if (row?.key === "investment_approved_snapshot_v1" && Array.isArray(parsedValue?.rows)) {
+          savedSnapshot = parsedValue.rows;
+        } else if (row?.key?.startsWith(REVIEW_PREFIX) && parsedValue && typeof parsedValue === "object") {
+          reviewMap[row.key] = parsedValue;
         }
       });
       setReviews(reviewMap);
@@ -283,7 +290,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
     try {
       await adminPost(
         "/rest/v1/app_settings?on_conflict=key",
-        { key, value },
+        { key, value: JSON.stringify(value) },
         { prefer: "resolution=merge-duplicates,return=minimal", responseType: "none" }
       );
       const nextSnapshot = status === "approved"
@@ -291,7 +298,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
         : approvedSnapshot.filter(saved => saved.key !== key);
       await adminPost(
         "/rest/v1/app_settings?on_conflict=key",
-        { key: "investment_approved_snapshot_v1", value: { rows: nextSnapshot, updated_at: new Date().toISOString() } },
+        { key: "investment_approved_snapshot_v1", value: JSON.stringify({ rows: nextSnapshot, updated_at: new Date().toISOString() }) },
         { prefer: "resolution=merge-duplicates,return=minimal", responseType: "none" }
       );
       setReviews(previous => ({ ...previous, [key]: value }));
