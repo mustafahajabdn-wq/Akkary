@@ -11,7 +11,7 @@ import { reportStorageKey } from "../../shared/utils/detailMap.js";
 import { resolveListingMapMeta } from "../../shared/utils/mapLocation.js";
 import { getAllGeoCoords } from "../services/geoCache.js";
 import { createPriceMarkerIcon, createApproxLabelIcon, createPulseIcon } from "../../shared/utils/mapMarkers.js";
-import { fetchListingDetail, incrementListingViews, incrementPhoneClicks, incrementWhatsappClicks } from "../services/listingService.js";
+import { fetchListingDetail, incrementListingViews, incrementPhoneClicks, incrementWhatsappClicks, countActiveListingsByPhone } from "../services/listingService.js";
 import { findOrCreateConversationForListing } from "../services/messaging.js";
 import { S } from "../../shared/styles/primitives.js";
 import { trackPropertyView, trackContactClick } from "../../shared/services/metaPixel.js";
@@ -245,6 +245,29 @@ function DetailPage({
   const [showShare, setShowShare] = useState(false);
   const [showRating, setShowRating] = useState(false);
   const [activePhone, setActivePhone] = useState(0);
+  const [phoneAdCount, setPhoneAdCount] = useState(null);
+  useEffect(() => {
+    const selectedPhone = activePhone === 1 && item?.phone2 ? item.phone2 : activePhone === 0 ? item?.phone : null;
+    if (!selectedPhone) {
+      setPhoneAdCount(null);
+      return;
+    }
+
+    let cancelled = false;
+    setPhoneAdCount(null);
+    countActiveListingsByPhone(selectedPhone)
+      .then(count => {
+        if (!cancelled) setPhoneAdCount(count);
+      })
+      .catch(() => {
+        if (!cancelled) setPhoneAdCount(null);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [item?.phone, item?.phone2, activePhone]);
+
   const [viewCount, setViewCount] = useState(0);
   const [refreshingViews, setRefreshingViews] = useState(false);
   const trackedMetaViewRef = useRef(null);
@@ -1256,6 +1279,7 @@ function DetailPage({
                   style={DS.phoneButton(DC)}
                 >
                   <span>{"📞"}</span>
+                  <span style={{ position: "absolute", top: 5, left: 5, padding: "2px 5px", borderRadius: 8, fontSize: 8, lineHeight: 1, fontWeight: 800, background: "rgba(255,255,255,0.24)", color: "white", whiteSpace: "nowrap", pointerEvents: "none" }}>{phoneAdCount === null ? "" : `${phoneAdCount} إعلان`}</span>
                   <span style={DS.phoneLabel}>{ph}</span>
                 </button>
 
