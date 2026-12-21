@@ -215,7 +215,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
   const [savingKey, setSavingKey] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [tab, setTab] = useState("all");
+  const [tab, setTab] = useState("approved");
   const [matchGrouping, setMatchGrouping] = useState("demand");
   const [expandedMatchGroups, setExpandedMatchGroups] = useState({});
   const [query, setQuery] = useState("");
