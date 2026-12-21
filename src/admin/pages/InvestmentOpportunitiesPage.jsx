@@ -305,6 +305,11 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
   }
 
   const analysis = useMemo(() => {
+    // Approved results come from the persisted snapshot; skip the expensive
+    // all-listings pair analysis entirely while this tab is active.
+    if (tab === "approved") {
+      return { pairs: [], opportunities: [], demands: 0, supplies: 0, phoneAllowed: () => true };
+    }
     // Normalize Syrian phone formats so 09..., 9639... and 009639... count as one number.
     const phoneKey = value => {
       let digits = String(value ?? "").replace(/\D/g, "");
@@ -343,7 +348,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
       .filter(item => intentOf(item) !== "demand" && opportunityReasons(item).length > 0)
       .map(item => ({ kind: "opportunity", key: listingKey("opportunity", [item.id]), item, reasons: opportunityReasons(item) }));
     return { pairs, opportunities, demands: demands.length, supplies: supplies.length, phoneAllowed };
-  }, [listings, phoneFilterEnabled, maxPhoneAds]);
+  }, [listings, phoneFilterEnabled, maxPhoneAds, tab]);
 
   const allRows = useMemo(() => {
     const visiblePairs = analysis.pairs.filter(row => reviews[row.key]?.status !== "rejected" && analysis.phoneAllowed(row.demand) && analysis.phoneAllowed(row.supply));
