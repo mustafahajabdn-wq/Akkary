@@ -211,6 +211,8 @@ function ListingMini({ item }) {
 export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
   const [listings, setListings] = useState([]);
   const [reviews, setReviews] = useState({});
+  const [approvedSnapshot, setApprovedSnapshot] = useState([]);
+  const [reviewsLoaded, setReviewsLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [savingKey, setSavingKey] = useState("");
   const [error, setError] = useState("");
@@ -226,6 +228,24 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
     setLoading(true);
     setError("");
     try {
+      // Load saved decisions and approved snapshots first, so the default tab
+      // does not wait for a full listings scan or a fresh matching pass.
+      const reviewRows = await adminGet("/rest/v1/app_settings?select=key,value", []);
+      const reviewMap = {};
+      let savedSnapshot = [];
+      (Array.isArray(reviewRows) ? reviewRows : []).forEach(row => {
+        if (row?.key === "investment_approved_snapshot_v1" && Array.isArray(row.value?.rows)) {
+          savedSnapshot = row.value.rows;
+        } else if (row?.key?.startsWith(REVIEW_PREFIX) && row.value && typeof row.value === "object") {
+          reviewMap[row.key] = row.value;
+        }
+      });
+      setReviews(reviewMap);
+      setApprovedSnapshot(savedSnapshot);
+      setReviewsLoaded(true);
+      setLoading(false);
+
+      // Other tabs refresh the live source in the background.
       const all = [];
       for (let offset = 0; ; offset += PAGE_SIZE) {
         const rows = await adminGet(
@@ -236,16 +256,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
         all.push(...rows);
         if (rows.length < PAGE_SIZE) break;
       }
-      const reviewRows = await adminGet(
-        `/rest/v1/app_settings?select=key,value`,
-        []
-      );
-      const reviewMap = {};
-      (Array.isArray(reviewRows) ? reviewRows : []).forEach(row => {
-        if (row?.key?.startsWith(REVIEW_PREFIX) && row.value && typeof row.value === "object") reviewMap[row.key] = row.value;
-      });
       setListings(all);
-      setReviews(reviewMap);
     } catch (e) {
       setError(e?.message || "تعذر تحميل بيانات الفرص والمراجعات");
     } finally {
@@ -255,14 +266,15 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
 
   useEffect(() => { load(); }, [load]);
 
-  async function saveReview(kind, ids, status) {
-    const key = listingKey(kind, ids);
+  async function saveReview(row, status) {
+    const ids = row.kind === "match" ? [row.demand.id, row.supply.id] : [row.item.id];
+    const key = row.key;
     if (savingKey) return;
     setSavingKey(key);
     setError("");
     setNotice("");
     const value = {
-      kind,
+      kind: row.kind,
       listing_ids: ids.map(String),
       status,
       reviewed_at: new Date().toISOString(),
@@ -274,10 +286,19 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
         { key, value },
         { prefer: "resolution=merge-duplicates,return=minimal", responseType: "none" }
       );
+      const nextSnapshot = status === "approved"
+        ? [...approvedSnapshot.filter(saved => saved.key !== key), JSON.parse(JSON.stringify(row))]
+        : approvedSnapshot.filter(saved => saved.key !== key);
+      await adminPost(
+        "/rest/v1/app_settings?on_conflict=key",
+        { key: "investment_approved_snapshot_v1", value: { rows: nextSnapshot, updated_at: new Date().toISOString() } },
+        { prefer: "resolution=merge-duplicates,return=minimal", responseType: "none" }
+      );
       setReviews(previous => ({ ...previous, [key]: value }));
-      setNotice(status === "approved" ? "تم اعتماد الفرصة وحفظ القرار." : "تم استبعاد النتيجة وحفظ القرار.");
+      setApprovedSnapshot(nextSnapshot);
+      setNotice(status === "approved" ? "تم اعتماد الفرصة وحفظ نتيجتها للعرض السريع." : "تم استبعاد النتيجة وحذفها من المعتمدة.");
     } catch (e) {
-      setError(e?.message || "تعذر حفظ قرار المراجعة");
+      setError(e?.message || "تعذر حفظ قرار المراجعة أو نسخة المعتمدة");
     } finally {
       setSavingKey("");
     }
@@ -342,7 +363,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
     if (tab === "all" || tab === "matches") rows.push(...matchGroups);
     if (tab === "all" || tab === "opportunities") rows.push(...analysis.opportunities.filter(row => reviews[row.key]?.status !== "rejected" && analysis.phoneAllowed(row.item)));
     if (tab === "reviewed") rows = [...analysis.pairs.filter(row => analysis.phoneAllowed(row.demand) && analysis.phoneAllowed(row.supply)), ...analysis.opportunities.filter(row => analysis.phoneAllowed(row.item))].filter(row => reviews[row.key]?.status);
-    if (tab === "approved") rows = [...analysis.pairs.filter(row => analysis.phoneAllowed(row.demand) && analysis.phoneAllowed(row.supply)), ...analysis.opportunities.filter(row => analysis.phoneAllowed(row.item))].filter(row => reviews[row.key]?.status === "approved");
+    if (tab === "approved") rows = approvedSnapshot.filter(row => reviews[row.key]?.status === "approved");
     if (tab === "rejected") rows = [...analysis.pairs.filter(row => analysis.phoneAllowed(row.demand) && analysis.phoneAllowed(row.supply)), ...analysis.opportunities.filter(row => analysis.phoneAllowed(row.item))].filter(row => reviews[row.key]?.status === "rejected");
     const needle = norm(query);
     return rows.filter(row => {
@@ -354,7 +375,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
           : [listingLabel(row.item), row.item.city, row.item.district].join(" ");
       return norm(source).includes(needle);
     });
-  }, [analysis, tab, query, reviews, matchGrouping, phoneFilterEnabled, maxPhoneAds]);
+  }, [analysis, tab, query, reviews, matchGrouping, phoneFilterEnabled, maxPhoneAds, approvedSnapshot]);
 
   const reviewedCount = Object.values(reviews).filter(value => value?.status).length;
   const approvedCount = Object.values(reviews).filter(value => value?.status === "approved").length;
@@ -380,10 +401,10 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
     const review = reviews[row.key];
     const isSaving = savingKey === row.key;
     return <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 7, marginTop: 10 }}>
-      <button type="button" disabled={!!savingKey} onClick={() => saveReview(row.kind, row.kind === "match" ? [row.demand.id, row.supply.id] : [row.item.id], "approved")} style={actionStyle("approve", !!savingKey)}>
+      <button type="button" disabled={!!savingKey} onClick={() => saveReview(row, "approved")} style={actionStyle("approve", !!savingKey)}>
         {isSaving ? "جارٍ الحفظ..." : review?.status === "approved" ? "✓ معتمدة — تحديث القرار" : "✓ اعتماد الفرصة"}
       </button>
-      <button type="button" disabled={!!savingKey} onClick={() => saveReview(row.kind, row.kind === "match" ? [row.demand.id, row.supply.id] : [row.item.id], "rejected")} style={actionStyle("reject", !!savingKey)}>
+      <button type="button" disabled={!!savingKey} onClick={() => saveReview(row, "rejected")} style={actionStyle("reject", !!savingKey)}>
         {review?.status === "rejected" ? "تم الاستبعاد — تحديث القرار" : "استبعاد كمطابقة خاطئة"}
       </button>
       {review?.status && <span style={{ fontSize: 10, color: review.status === "approved" ? "#166534" : "#991B1B", fontWeight: 800 }}>
@@ -450,7 +471,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
         <input value={query} onChange={event => setQuery(event.target.value)} placeholder="ابحث بالعنوان أو المدينة..." style={{ flex: 1, minWidth: 0, boxSizing: "border-box", padding: 11, border: "1px solid #DDE8E1", borderRadius: 11, fontFamily: "inherit", fontSize: 12 }} />
         <button type="button" onClick={load} disabled={loading} style={buttonStyle(false)}>تحديث</button>
       </div>
-      {loading ? <div style={{ textAlign: "center", padding: 30, color: "#64748B" }}>⏳ جارٍ تحليل الإعلانات وتحميل قرارات الإدارة...</div>
+      {(loading && (tab !== "approved" || !reviewsLoaded)) ? <div style={{ textAlign: "center", padding: 30, color: "#64748B" }}>⏳ جارٍ تحميل البيانات...</div>
         : allRows.length === 0 ? <div style={{ textAlign: "center", padding: 28, color: "#64748B", fontSize: 12 }}>لا توجد نتائج في هذا القسم حالياً.</div>
         : <div style={{ display: "grid", gap: 10 }}>
           {allRows.map(row => {
@@ -500,7 +521,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
           })}
         </div>}
       <div style={{ marginTop: 14, fontSize: 10, color: "#94A3B8", lineHeight: 1.7 }}>
-        قرارات المراجعة تحفظ في app_settings تحت مفاتيح مستقلة لكل مطابقة أو فرصة، ويمكن الرجوع إليها بعد تحديث الصفحة. لا يتم حذف الإعلانات أو تعديل حالتها.
+        قرارات المراجعة ونسخ الفرص المعتمدة تحفظ في app_settings. تبويب «معتمدة» يعرض النسخ المحفوظة مباشرة دون انتظار إعادة تحليل الإعلانات. لا يتم حذف الإعلانات أو تعديل حالتها.
       </div>
     </div>
   </div>;
