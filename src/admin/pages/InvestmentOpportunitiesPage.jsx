@@ -217,6 +217,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
   const [notice, setNotice] = useState("");
   const [tab, setTab] = useState("all");
   const [matchGrouping, setMatchGrouping] = useState("demand");
+  const [expandedMatchGroups, setExpandedMatchGroups] = useState({});
   const [query, setQuery] = useState("");
   const [phoneFilterEnabled, setPhoneFilterEnabled] = useState(true);
   const [maxPhoneAds, setMaxPhoneAds] = useState("1");
@@ -458,25 +459,27 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
             const isMatch = row.kind === "match";
             return <div key={row.key} style={{ background: "#fff", border: "1px solid #DDE8E1", borderRadius: 14, padding: 12 }}>
               {isGroup ? <>
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", marginBottom: 9 }}>
-                  <strong style={{ color: "#173B29", fontSize: 12 }}>{row.grouping === "demand" ? "🔎 طلب واحد والعروض المناسبة له" : "🏠 عرض واحد والطلبات المناسبة له"}</strong>
-                  <span style={{ background: "#E8F4F0", color: "#155B3A", borderRadius: 20, padding: "4px 8px", fontSize: 10, fontWeight: 900 }}>{row.pairs.length} تطابقات</span>
-                </div>
-                <div style={{ marginBottom: 10 }}>
-                  <div style={{ fontSize: 10, color: "#64748B", marginBottom: 5 }}>{row.grouping === "demand" ? "الطلب الأساسي" : "العرض الأساسي"}</div>
+                <div style={{ borderRight: "3px solid #16A34A", paddingRight: 10 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", marginBottom: 8 }}>
+                    <strong style={{ color: "#173B29", fontSize: 12 }}>{row.grouping === "demand" ? "🔎 الطلب الرئيسي" : "🏠 العرض الرئيسي"}</strong>
+                    <button type="button" onClick={() => setExpandedMatchGroups(prev => ({ ...prev, [row.key]: !prev[row.key] }))} aria-expanded={!!expandedMatchGroups[row.key]} style={{ border: "1px solid #CFE3D6", background: expandedMatchGroups[row.key] ? "#E8F4F0" : "#F8FAFC", color: "#155B3A", borderRadius: 20, padding: "5px 9px", fontSize: 10, fontWeight: 900, cursor: "pointer", whiteSpace: "nowrap" }}>
+                      {expandedMatchGroups[row.key] ? "− إخفاء" : "+ عرض"} {row.pairs.length} {row.pairs.length === 1 ? "تطابق" : "تطابقات"}
+                    </button>
+                  </div>
                   <ListingMini item={row.anchor} />
-                </div>
-                <div style={{ display: "grid", gap: 9 }}>
-                  {row.pairs.map(pair => <div key={pair.key} style={{ border: "1px solid #E2E8F0", borderRadius: 11, padding: 9 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", marginBottom: 6 }}>
-                      <strong style={{ fontSize: 10, color: "#475569" }}>{row.grouping === "demand" ? "العرض المطابق" : "الطلب المطابق"}</strong>
-                      <span style={{ fontSize: 10, fontWeight: 900, color: "#166534" }}>{pair.score}% توافق</span>
-                    </div>
-                    <ListingMini item={pair.related} />
-                    <div style={{ marginTop: 7, fontSize: 10, color: "#475569", lineHeight: 1.8 }}>أسباب الترشيح: {pair.reasons.join(" · ")}</div>
-                    {pair.warnings?.length > 0 && <div style={{ marginTop: 4, fontSize: 10, color: "#92400E", lineHeight: 1.7 }}>تنبيهات: {pair.warnings.join(" · ")}</div>}
-                    <ReviewActions row={pair} />
-                  </div>)}
+                  {expandedMatchGroups[row.key] && <div style={{ marginTop: 10, marginRight: 12, paddingRight: 13, borderRight: "2px solid #D7E8DE", display: "grid", gap: 9 }}>
+                    {row.pairs.map(pair => <div key={pair.key} style={{ position: "relative", border: "1px solid #E2E8F0", borderRadius: 11, padding: 9, background: "#FBFDFC" }}>
+                      <span style={{ position: "absolute", right: -15, top: 20, width: 13, borderTop: "2px solid #D7E8DE" }} />
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", marginBottom: 6 }}>
+                        <strong style={{ fontSize: 10, color: "#475569" }}>{row.grouping === "demand" ? "↳ العرض المطابق" : "↳ الطلب المطابق"}</strong>
+                        <span style={{ fontSize: 10, fontWeight: 900, color: "#166534" }}>{pair.score}% توافق</span>
+                      </div>
+                      <ListingMini item={pair.related} />
+                      <div style={{ marginTop: 7, fontSize: 10, color: "#475569", lineHeight: 1.8 }}>أسباب الترشيح: {pair.reasons.join(" · ")}</div>
+                      {pair.warnings?.length > 0 && <div style={{ marginTop: 4, fontSize: 10, color: "#92400E", lineHeight: 1.7 }}>تنبيهات: {pair.warnings.join(" · ")}</div>}
+                      <ReviewActions row={pair} />
+                    </div>)}
+                  </div>}
                 </div>
               </> : <>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", marginBottom: 9 }}>
