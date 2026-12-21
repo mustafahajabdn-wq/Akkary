@@ -218,6 +218,8 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
   const [tab, setTab] = useState("all");
   const [matchGrouping, setMatchGrouping] = useState("demand");
   const [query, setQuery] = useState("");
+  const [phoneFilterEnabled, setPhoneFilterEnabled] = useState(true);
+  const [maxPhoneAds, setMaxPhoneAds] = useState("1");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -226,7 +228,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
       const all = [];
       for (let offset = 0; ; offset += PAGE_SIZE) {
         const rows = await adminGet(
-          `/rest/v1/listings?select=id,title,city,district,type,category,price,currency,extra_fields,status,admin_status,created_at&status=eq.active&admin_status=eq.approved&order=created_at.desc&limit=${PAGE_SIZE}&offset=${offset}`,
+          `/rest/v1/listings?select=id,title,city,district,type,category,price,currency,extra_fields,status,admin_status,created_at,phone,phone2&status=eq.active&admin_status=eq.approved&order=created_at.desc&limit=${PAGE_SIZE}&offset=${offset}`,
           []
         );
         if (!Array.isArray(rows) || rows.length === 0) break;
@@ -281,6 +283,24 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
   }
 
   const analysis = useMemo(() => {
+    // Normalize Syrian phone formats so 09..., 9639... and 009639... count as one number.
+    const phoneKey = value => {
+      let digits = String(value ?? "").replace(/\\D/g, "");
+      if (!digits) return "";
+      if (digits.startsWith("00963")) digits = "0" + digits.slice(5);
+      else if (digits.startsWith("963")) digits = "0" + digits.slice(3);
+      return digits;
+    };
+    const phoneCounts = new Map();
+    listings.forEach(item => {
+      const keys = new Set([phoneKey(item.phone), phoneKey(item.phone2)].filter(Boolean));
+      keys.forEach(key => phoneCounts.set(key, (phoneCounts.get(key) || 0) + 1));
+    });
+    const phoneAdCount = item => {
+      const keys = [phoneKey(item.phone), phoneKey(item.phone2)].filter(Boolean);
+      return keys.length ? Math.max(...keys.map(key => phoneCounts.get(key) || 0)) : 0;
+    };
+    const phoneAllowed = item => !phoneFilterEnabled || phoneAdCount(item) <= Number(maxPhoneAds);
     const demands = listings.filter(item => intentOf(item) === "demand");
     const supplies = listings.filter(item => intentOf(item) === "supply");
     const pairs = [];
@@ -300,11 +320,11 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
     const opportunities = listings
       .filter(item => intentOf(item) !== "demand" && opportunityReasons(item).length > 0)
       .map(item => ({ kind: "opportunity", key: listingKey("opportunity", [item.id]), item, reasons: opportunityReasons(item) }));
-    return { pairs, opportunities, demands: demands.length, supplies: supplies.length };
-  }, [listings]);
+    return { pairs, opportunities, demands: demands.length, supplies: supplies.length, phoneAllowed };
+  }, [listings, phoneFilterEnabled, maxPhoneAds]);
 
   const allRows = useMemo(() => {
-    const visiblePairs = analysis.pairs.filter(row => reviews[row.key]?.status !== "rejected");
+    const visiblePairs = analysis.pairs.filter(row => reviews[row.key]?.status !== "rejected" && analysis.phoneAllowed(row.demand) && analysis.phoneAllowed(row.supply));
     const groupsMap = new Map();
     visiblePairs.forEach(pair => {
       const anchor = matchGrouping === "demand" ? pair.demand : pair.supply;
@@ -319,10 +339,10 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
     const matchGroups = [...groupsMap.values()].sort((a, b) => b.pairs.length - a.pairs.length);
     let rows = [];
     if (tab === "all" || tab === "matches") rows.push(...matchGroups);
-    if (tab === "all" || tab === "opportunities") rows.push(...analysis.opportunities.filter(row => reviews[row.key]?.status !== "rejected"));
-    if (tab === "reviewed") rows = [...analysis.pairs, ...analysis.opportunities].filter(row => reviews[row.key]?.status);
-    if (tab === "approved") rows = [...analysis.pairs, ...analysis.opportunities].filter(row => reviews[row.key]?.status === "approved");
-    if (tab === "rejected") rows = [...analysis.pairs, ...analysis.opportunities].filter(row => reviews[row.key]?.status === "rejected");
+    if (tab === "all" || tab === "opportunities") rows.push(...analysis.opportunities.filter(row => reviews[row.key]?.status !== "rejected" && analysis.phoneAllowed(row.item)));
+    if (tab === "reviewed") rows = [...analysis.pairs.filter(row => analysis.phoneAllowed(row.demand) && analysis.phoneAllowed(row.supply)), ...analysis.opportunities.filter(row => analysis.phoneAllowed(row.item))].filter(row => reviews[row.key]?.status);
+    if (tab === "approved") rows = [...analysis.pairs.filter(row => analysis.phoneAllowed(row.demand) && analysis.phoneAllowed(row.supply)), ...analysis.opportunities.filter(row => analysis.phoneAllowed(row.item))].filter(row => reviews[row.key]?.status === "approved");
+    if (tab === "rejected") rows = [...analysis.pairs.filter(row => analysis.phoneAllowed(row.demand) && analysis.phoneAllowed(row.supply)), ...analysis.opportunities.filter(row => analysis.phoneAllowed(row.item))].filter(row => reviews[row.key]?.status === "rejected");
     const needle = norm(query);
     return rows.filter(row => {
       if (!needle) return true;
@@ -333,7 +353,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
           : [listingLabel(row.item), row.item.city, row.item.district].join(" ");
       return norm(source).includes(needle);
     });
-  }, [analysis, tab, query, reviews, matchGrouping]);
+  }, [analysis, tab, query, reviews, matchGrouping, phoneFilterEnabled, maxPhoneAds]);
 
   const reviewedCount = Object.values(reviews).filter(value => value?.status).length;
   const approvedCount = Object.values(reviews).filter(value => value?.status === "approved").length;
@@ -410,6 +430,21 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
         <button type="button" style={buttonStyle(matchGrouping === "demand")} onClick={() => setMatchGrouping("demand")}>الطلب ← العروض المناسبة</button>
         <button type="button" style={buttonStyle(matchGrouping === "supply")} onClick={() => setMatchGrouping("supply")}>العرض ← الطلبات المناسبة</button>
       </div>}
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 9, marginBottom: 10, padding: 10, background: "#F0FDF4", border: "1px solid #D1E7D8", borderRadius: 11 }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 6, color: "#155B3A", fontSize: 11, fontWeight: 900, cursor: "pointer" }}>
+          <input type="checkbox" checked={phoneFilterEnabled} onChange={event => setPhoneFilterEnabled(event.target.checked)} style={{ accentColor: "#166534", width: 15, height: 15 }} />
+          استبعاد أرقام المكاتب والوسطاء
+        </label>
+        <span style={{ fontSize: 10, color: "#475569" }}>الحد الأقصى لإعلانات الرقم:</span>
+        <select value={maxPhoneAds} onChange={event => setMaxPhoneAds(event.target.value)} disabled={!phoneFilterEnabled} style={{ border: "1px solid #C8D9CE", borderRadius: 8, padding: "6px 9px", background: phoneFilterEnabled ? "#fff" : "#F1F5F9", color: "#173B29", fontFamily: "inherit", fontSize: 11, fontWeight: 800 }}>
+          <option value="1">1 إعلان</option>
+          <option value="2">2 إعلان</option>
+          <option value="3">3 إعلانات</option>
+          <option value="5">5 إعلانات</option>
+          <option value="10">10 إعلانات</option>
+        </select>
+        <span style={{ fontSize: 9, color: "#64748B" }}>يُحسب العدد من الإعلانات المنشورة والفعالة.</span>
+      </div>
       <div style={{ display: "flex", gap: 7, marginBottom: 12 }}>
         <input value={query} onChange={event => setQuery(event.target.value)} placeholder="ابحث بالعنوان أو المدينة..." style={{ flex: 1, minWidth: 0, boxSizing: "border-box", padding: 11, border: "1px solid #DDE8E1", borderRadius: 11, fontFamily: "inherit", fontSize: 12 }} />
         <button type="button" onClick={load} disabled={loading} style={buttonStyle(false)}>تحديث</button>
