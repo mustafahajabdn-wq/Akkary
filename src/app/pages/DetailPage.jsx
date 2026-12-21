@@ -1300,6 +1300,7 @@ function DetailPage({
                   style={DS.whatsappButton}
                 >
                   <span>{"💬"}</span>
+                  <span style={{ position: "absolute", top: 5, left: 5, padding: "2px 5px", borderRadius: 8, fontSize: 8, lineHeight: 1, fontWeight: 800, background: "rgba(255,255,255,0.24)", color: "white", whiteSpace: "nowrap", pointerEvents: "none" }}>{phoneAdCount === null ? "" : `${phoneAdCount} إعلان`}</span>
                   <span style={DS.phoneLabel}>{ph}</span>
                 </button>
               </>
