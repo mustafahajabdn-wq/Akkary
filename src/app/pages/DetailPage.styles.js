@@ -480,6 +480,7 @@ export const DS = {
     gap: 1
   },
   phoneButton: DC => ({
+    position: "relative",
     flex: 1,
     padding: 13,
     borderRadius: 12,
@@ -497,6 +498,7 @@ export const DS = {
     gap: 1
   }),
   whatsappButton: {
+    position: "relative",
     flex: 1,
     padding: 13,
     borderRadius: 12,
