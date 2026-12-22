@@ -17,7 +17,7 @@ const GROUPS = {
   "👁️ الزوار والإحصائيات": ["visitor_presence_enabled"],
   "📡 التتبع والتحليلات": ["meta_pixel_enabled", "meta_pixel_id", "track_page_view", "track_property_view", "track_contact_click", "track_search"],
   "💳 عرض البطاقات": ["card_show_seller_name", "card_show_price_on_contact", "card_show_time_ago"],
-  "📞 التواصل": ["support_whatsapp", "support_email", "whatsapp_offer", "whatsapp_request"],
+  "📞 التواصل": ["contact_numbers_login_required", "support_whatsapp", "support_email", "whatsapp_offer", "whatsapp_request"],
   "🌐 معلومات التطبيق": ["app_name_ar", "app_name_en", "tagline_ar", "tagline_en"]
 };
 
@@ -42,6 +42,7 @@ const SETTING_LABELS = {
   card_show_seller_name: "👤 اسم المعلن على الكارد",
   card_show_price_on_contact: "💰 السعر عند التواصل",
   card_show_time_ago: "⏱️ وقت الإعلان على الكارد",
+  contact_numbers_login_required: "🔒 إظهار أرقام المعلنين للأعضاء المسجلين فقط",
   support_whatsapp: "📞 واتساب الدعم",
   support_email: "📧 إيميل الدعم",
   whatsapp_offer: "💬 واتساب نشر إعلان",
@@ -57,6 +58,7 @@ const SETTING_LABELS = {
 };
 
 const SETTING_OPTIONS = {
+  contact_numbers_login_required: ["true", "false"],
   ads_enabled: ["true", "false"],
   ads_interval: ["5", "10", "15", "20", "30"],
   featured_count: ["3", "5", "6", "8", "10"],
@@ -91,7 +93,8 @@ function mergeDefaultSettings(rows = []) {
 
   Object.entries({
     ...DEFAULT_TRACKING_SETTINGS,
-    card_show_time_ago: "false"
+    card_show_time_ago: "false",
+    contact_numbers_login_required: "true"
   }).forEach(([key, value]) => {
     if (!map.has(key)) {
       map.set(key, {
