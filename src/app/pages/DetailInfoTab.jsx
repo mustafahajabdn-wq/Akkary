@@ -449,7 +449,14 @@ function ExtraFieldsCard({ item, DC, user }) {
       {visibleValues.map((field, i) => (
         <div key={field.key + "-" + i} style={IX.extraRow(i, visibleValues, DC)}>
           <span style={IX.extraBullet(DC)}>▪︎</span>
-          <span style={IX.extraValue(DC)}>{field.value}</span>
+          <span style={IX.extraValue(DC)}>
+            {field.visibility !== "public" && isAdmin && (
+              <span style={{ color: "#DC2626", display: "block", fontSize: 11, marginBottom: 3 }}>
+                هذه بيانات للمشرف
+              </span>
+            )}
+            {field.value}
+          </span>
         </div>
       ))}
     </div>
