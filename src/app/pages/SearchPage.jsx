@@ -149,10 +149,17 @@ function tokenize(text = "") {
 }
 function stringifyExtra(extra) {
   if (!extra) return "";
-  if (typeof extra === "string") return extra;
-  if (Array.isArray(extra)) return extra.map(stringifyExtra).join(" ");
-  if (typeof extra === "object") return Object.values(extra).map(stringifyExtra).join(" ");
-  return "";
+  let data = extra;
+  if (typeof data === "string") {
+    try { data = JSON.parse(data); } catch { return ""; }
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return "";
+  const visibility = data.visibility && typeof data.visibility === "object" ? data.visibility : {};
+  // البحث العام يفهرس الحقول العامة فقط؛ غير المحدد public يبقى للأدمن.
+  return Object.entries(data)
+    .filter(([key]) => key !== "visibility" && visibility[key] === "public")
+    .map(([, value]) => Array.isArray(value) ? value.join(" ") : String(value ?? ""))
+    .join(" ");
 }
 function buildBlob(l) {
   return norm([l.title, l.description, l.category, l.type, l.city, l.district, l.village, l.ownership, l.furnished, l.heating, l.condition, l.finishing, l.kitchen, l.facing_dir, l.zone_class, l.water_source, l.location_detail, l.messenger_id, l.external_url, l.video_url, l.warehouse_type, l.shop_location, stringifyExtra(l.extra_fields)].filter(Boolean).join(" "));
