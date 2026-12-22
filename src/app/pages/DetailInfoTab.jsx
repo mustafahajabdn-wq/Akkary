@@ -296,7 +296,7 @@ function normalizeSellerAccountName(value) {
     .normalize("NFKC")
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
+    .replace(/[\s\p{P}\p{S}_]+/gu, "");
 }
 
 function buildDetailRows(item) {
@@ -307,8 +307,10 @@ function buildDetailRows(item) {
     item?.seller,
     item?.profiles?.name
   ].map(normalizeSellerAccountName).filter(Boolean);
-  const isBlabladarAccount = sellerAccountNames.includes("blabladar");
-  const advertiserLabel = isBlabladarAccount
+  const isPlatformAccount = sellerAccountNames.some(name =>
+    name === "blabladar" || name === "طابوأخضر"
+  );
+  const advertiserLabel = isPlatformAccount
     ? "غير محدد"
     : (item?.sellerAccountType || item?.accountType) === "office" ? "وسيط" : "مالك";
 
