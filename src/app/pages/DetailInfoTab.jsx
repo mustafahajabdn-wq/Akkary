@@ -432,33 +432,39 @@ function ExtraFieldsCard({ item, DC, user }) {
   const values = parseExtraFields(item?.extra_fields);
   const isAdmin = user?.role === "admin" || user?.isAdmin === true;
 
-  // لا تظهر أي معلومة للعامة إلا إذا حُددت صراحةً على أنها public.
-  // المعلومات غير المحددة تبقى للأدمن فقط كإعداد آمن افتراضي.
-  const visibleValues = isAdmin
-    ? values
-    : values.filter(field => field.visibility === "public");
+  // الحقول العامة تظهر للجميع، والحقول الخاصة تظهر للأدمن فقط.
+  const publicValues = values.filter(field => field.visibility === "public");
+  const adminValues = isAdmin
+    ? values.filter(field => field.visibility !== "public")
+    : [];
 
-  if (!visibleValues.length) return null;
+  if (!publicValues.length && !adminValues.length) return null;
+
+  const renderFields = fields => fields.map((field, i) => (
+    <div key={field.key + "-" + i} style={IX.extraRow(i, fields, DC)}>
+      <span style={IX.extraBullet(DC)}>▪︎</span>
+      <span style={IX.extraValue(DC)}>{field.value}</span>
+    </div>
+  ));
 
   return (
     <div style={IX.extraCard(DC)}>
-      <div style={IX.extraHeader(DC)}>
-        <span style={IX.extraTitle(DC)}>⊕ معلومات إضافية</span>
-      </div>
-
-      {visibleValues.map((field, i) => (
-        <div key={field.key + "-" + i} style={IX.extraRow(i, visibleValues, DC)}>
-          <span style={IX.extraBullet(DC)}>▪︎</span>
-          <span style={IX.extraValue(DC)}>
-            {field.visibility !== "public" && isAdmin && (
-              <span style={{ color: "#DC2626", display: "block", fontSize: 11, marginBottom: 3 }}>
-                هذه بيانات للمشرف
-              </span>
-            )}
-            {field.value}
-          </span>
+      {(publicValues.length > 0 || adminValues.length > 0) && (
+        <div style={IX.extraHeader(DC)}>
+          <span style={IX.extraTitle(DC)}>⊕ معلومات إضافية</span>
         </div>
-      ))}
+      )}
+
+      {renderFields(publicValues)}
+
+      {adminValues.length > 0 && (
+        <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid " + (DC.border || "#E5E7EB") }}>
+          <div style={{ color: "#DC2626", display: "block", fontSize: 11, marginBottom: 7, fontWeight: 600 }}>
+            هذه بيانات للمشرف
+          </div>
+          {renderFields(adminValues)}
+        </div>
+      )}
     </div>
   );
 }
