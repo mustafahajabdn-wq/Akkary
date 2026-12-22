@@ -414,7 +414,7 @@ function parseExtraFields(extraFields) {
 function DetailTable({ rows, DC, user, navigate }) {
   if (!rows.length) return null;
 
-  const isAdmin = user?.role === "admin" || (user?.allowedPages || []).includes("adminListings");
+  const isAdmin = user?.role === "admin" || user?.isAdmin === true;
 
   return (
     <div style={IX.table(DC)}>
