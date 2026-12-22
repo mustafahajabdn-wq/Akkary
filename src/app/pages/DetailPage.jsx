@@ -15,6 +15,7 @@ import { fetchListingDetail, incrementListingViews, incrementPhoneClicks, increm
 import { findOrCreateConversationForListing } from "../services/messaging.js";
 import { S } from "../../shared/styles/primitives.js";
 import { trackPropertyView, trackContactClick } from "../../shared/services/metaPixel.js";
+import { getAppSettings } from "../../shared/services/appConfigService.js";
 
 import { DS, getDetailStyles } from "./DetailPage.styles.js";
 import DetailInfoTab from "./DetailInfoTab.jsx";
@@ -253,6 +254,22 @@ function DetailPage({
   const [showShare, setShowShare] = useState(false);
   const [showRating, setShowRating] = useState(false);
   const [activePhone, setActivePhone] = useState(0);
+  const [contactNumbersEnabled, setContactNumbersEnabled] = useState(true);
+  const [contactSettingsLoaded, setContactSettingsLoaded] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    getAppSettings().then(settings => {
+      if (cancelled) return;
+      setContactNumbersEnabled(String(settings?.contact_numbers_login_required ?? "true") === "true");
+      setContactSettingsLoaded(true);
+    }).catch(() => {
+      if (!cancelled) { setContactNumbersEnabled(true); setContactSettingsLoaded(true); }
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  const canSeeContactNumbers = contactNumbersEnabled && !!user?.id;
   const [phoneAdCount, setPhoneAdCount] = useState(null);
   useEffect(() => {
     const selectedPhone = activePhone === 1 && item?.phone2 ? item.phone2 : activePhone === 0 ? item?.phone : null;
@@ -1277,43 +1294,40 @@ function DetailPage({
 
             const ph = activePhone === 1 && item.phone2 ? item.phone2 : item.phone;
 
-            if (!ph) return null;
+            if (!contactSettingsLoaded || (!canSeeContactNumbers && !contactNumbersEnabled)) return null;
+            if (canSeeContactNumbers && !ph) return null;
+            const contactLabel = canSeeContactNumbers ? ph : "سجل دخول لعرض الرقم";
 
             return (
               <>
                 <button
                   onClick={() => {
+                    if (!canSeeContactNumbers) { setPage("login"); return; }
                     trackContactClick(item, "phone");
                     window.open("tel:" + ph);
-
                     if (item?.id) incrementPhoneClicks(item.id);
                   }}
                   style={DS.phoneButton(DC)}
                 >
                   <span>{"📞"}</span>
-                  <span style={{ position: "absolute", top: 5, left: 5, padding: "2px 5px", borderRadius: 8, fontSize: 8, lineHeight: 1, fontWeight: 800, background: "#E8F4F0", color: "#1A4A2E", whiteSpace: "nowrap", pointerEvents: "none" }}>{phoneAdCount === null ? "" : `${phoneAdCount} إعلان`}</span>
-                  <span style={DS.phoneLabel}>{ph}</span>
+                  {canSeeContactNumbers && <span style={{ position: "absolute", top: 5, left: 5, padding: "2px 5px", borderRadius: 8, fontSize: 8, lineHeight: 1, fontWeight: 800, background: "#E8F4F0", color: "#1A4A2E", whiteSpace: "nowrap", pointerEvents: "none" }}>{phoneAdCount === null ? "" : `${phoneAdCount} إعلان`}</span>}
+                  <span style={DS.phoneLabel}>{contactLabel}</span>
                 </button>
 
                 <button
                   onClick={() => {
+                    if (!canSeeContactNumbers) { setPage("login"); return; }
                     trackContactClick(item, "whatsapp");
                     const waNumber = toWhatsAppNumber(ph);
-
-                    if (!waNumber) {
-                      alert("رقم الواتساب غير صحيح");
-                      return;
-                    }
-
+                    if (!waNumber) { alert("رقم الواتساب غير صحيح"); return; }
                     window.open("https://wa.me/" + waNumber, "_blank", "noopener,noreferrer");
-
                     if (item?.id) incrementWhatsappClicks(item.id);
                   }}
                   style={DS.whatsappButton}
                 >
                   <span>{"💬"}</span>
-                  <span style={{ position: "absolute", top: 5, left: 5, padding: "2px 5px", borderRadius: 8, fontSize: 8, lineHeight: 1, fontWeight: 800, background: "rgba(255,255,255,0.24)", color: "white", whiteSpace: "nowrap", pointerEvents: "none" }}>{phoneAdCount === null ? "" : `${phoneAdCount} إعلان`}</span>
-                  <span style={DS.phoneLabel}>{ph}</span>
+                  {canSeeContactNumbers && <span style={{ position: "absolute", top: 5, left: 5, padding: "2px 5px", borderRadius: 8, fontSize: 8, lineHeight: 1, fontWeight: 800, background: "rgba(255,255,255,0.24)", color: "white", whiteSpace: "nowrap", pointerEvents: "none" }}>{phoneAdCount === null ? "" : `${phoneAdCount} إعلان`}</span>}
+                  <span style={DS.phoneLabel}>{contactLabel}</span>
                 </button>
               </>
             );
