@@ -430,9 +430,7 @@ function DetailTable({ rows, DC, user, navigate }) {
 
 function ExtraFieldsCard({ item, DC, user }) {
   const values = parseExtraFields(item?.extra_fields);
-  const isAdmin = user?.role === "admin" ||
-    user?.isAdmin === true ||
-    (user?.allowedPages || []).includes("adminListings");
+  const isAdmin = user?.role === "admin" || user?.isAdmin === true;
 
   // لا تظهر أي معلومة للعامة إلا إذا حُددت صراحةً على أنها public.
   // المعلومات غير المحددة تبقى للأدمن فقط كإعداد آمن افتراضي.
