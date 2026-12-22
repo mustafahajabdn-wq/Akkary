@@ -459,8 +459,8 @@ function ExtraFieldsCard({ item, DC, user }) {
 
       {adminValues.length > 0 && (
         <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid " + (DC.border || "#E5E7EB") }}>
-          <div style={{ color: "#DC2626", display: "block", fontSize: 11, marginBottom: 7, fontWeight: 600 }}>
-            هذه بيانات للمشرف
+          <div style={IX.extraHeader(DC)}>
+            <span style={IX.extraTitle(DC)}>⊕ معلومات</span>
           </div>
           {renderFields(adminValues)}
         </div>
