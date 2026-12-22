@@ -262,6 +262,7 @@ function HomePage({
   const [activeSearchId, setActiveSearchId] = useState(null);
   const [cityOptions, setCityOptions] = useState(() => ["الكل", ...cities]);
   const [visibleCount, setVisibleCount] = useState(20);
+  const [listingSort, setListingSort] = useState("newest");
   const [internalLoadingMore, setInternalLoadingMore] = useState(false);
 
   // Pull to Refresh
@@ -776,6 +777,19 @@ function HomePage({
     filters
   }), [sbListings, activeType, activeCity, activeDistrict, activeVillage, filters]);
 
+  const sortedFiltered = useMemo(() => {
+    const items = [...filtered];
+    const dateValue = item => {
+      const value = item?.created_at || item?.createdAt || item?.time;
+      const parsed = value ? new Date(value).getTime() : 0;
+      return Number.isFinite(parsed) ? parsed : 0;
+    };
+    if (listingSort === "oldest") return items.sort((a, b) => dateValue(a) - dateValue(b));
+    if (listingSort === "price_asc") return items.sort((a, b) => Number(a?.price || 0) - Number(b?.price || 0));
+    if (listingSort === "price_desc") return items.sort((a, b) => Number(b?.price || 0) - Number(a?.price || 0));
+    return items.sort((a, b) => dateValue(b) - dateValue(a));
+  }, [filtered, listingSort]);
+
   const hasFilters =
     activeType !== "الكل" ||
     activeCity !== "الكل" ||
@@ -1239,7 +1253,43 @@ function HomePage({
             <span style={sx.s22(DC)}>أحدث الإعلانات</span>
           </div>
 
-          <span style={sx.s23(DC)}>{filtered.length} نتيجة</span>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
+            <span style={sx.s23(DC)}>{filtered.length} نتيجة</span>
+            <label style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              color: DC.text3,
+              fontSize: 12,
+              whiteSpace: "nowrap"
+            }}>
+              <span>فرز</span>
+              <select
+                aria-label="فرز الإعلانات"
+                value={listingSort}
+                onChange={event => setListingSort(event.target.value)}
+                style={{
+                  appearance: "none",
+                  WebkitAppearance: "none",
+                  border: "1px solid " + (DC.border || "rgba(128,128,128,0.25)"),
+                  borderRadius: 8,
+                  background: DC.card || DC.bg,
+                  color: DC.text,
+                  fontFamily: "inherit",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  padding: "5px 7px",
+                  outline: "none",
+                  maxWidth: 112
+                }}
+              >
+                <option value="newest">الأحدث</option>
+                <option value="oldest">الأقدم</option>
+                <option value="price_asc">الأقل سعراً</option>
+                <option value="price_desc">الأعلى سعراً</option>
+              </select>
+            </label>
+          </div>
         </div>
 
         <InstallCard
@@ -1249,7 +1299,7 @@ function HomePage({
           onDismiss={onDismissInstall}
         />
 
-        {filtered.slice(0, visibleCount).map((item, index) => (
+        {sortedFiltered.slice(0, visibleCount).map((item, index) => (
           <React.Fragment key={item.id}>
             <ListingCard
               item={{
