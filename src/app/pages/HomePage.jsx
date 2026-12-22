@@ -1255,55 +1255,45 @@ function HomePage({
 
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
             <span style={sx.s23(DC)}>{filtered.length} نتيجة</span>
-            <label style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 4,
-              color: DC.text3,
-              fontSize: 12,
-              whiteSpace: "nowrap"
-            }}>
-              <span>فرز</span>
-              <span style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
-                <select
-                  aria-label="فرز الإعلانات"
-                  value={listingSort}
-                  onChange={event => setListingSort(event.target.value)}
-                  style={{
-                    appearance: "none",
-                    WebkitAppearance: "none",
-                    border: "none",
-                    borderRadius: 0,
-                    background: "transparent",
-                    color: DC.text,
-                    fontFamily: "inherit",
-                    fontSize: 12,
-                    fontWeight: 700,
-                    padding: "2px 13px 2px 0",
-                    outline: "none",
-                    maxWidth: 94,
-                    cursor: "pointer"
-                  }}
-                >
-                <option value="newest">الأحدث</option>
-                <option value="oldest">الأقدم</option>
-                <option value="price_asc">الأقل سعراً</option>
-                  <option value="price_desc">الأعلى سعراً</option>
-                </select>
-                <span aria-hidden="true" style={{
-                  position: "absolute",
-                  right: 0,
-                  top: "50%",
-                  transform: "translateY(-35%)",
-                  width: 0,
-                  height: 0,
-                  borderLeft: "4px solid transparent",
-                  borderRight: "4px solid transparent",
-                  borderTop: "5px solid " + DC.text3,
-                  pointerEvents: "none"
-                }} />
-              </span>
-            </label>
+            <span style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
+              <select
+                aria-label="ترتيب الإعلانات"
+                value={listingSort}
+                onChange={event => setListingSort(event.target.value)}
+                style={{
+                  appearance: "none",
+                  WebkitAppearance: "none",
+                  border: "none",
+                  borderRadius: 0,
+                  background: "transparent",
+                  color: DC.text,
+                  fontFamily: "inherit",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  padding: "2px 13px 2px 0",
+                  outline: "none",
+                  maxWidth: 94,
+                  cursor: "pointer"
+                }}
+              >
+                <option style={{ fontFamily: "inherit" }} value="newest">الأحدث</option>
+                <option style={{ fontFamily: "inherit" }} value="oldest">الأقدم</option>
+                <option style={{ fontFamily: "inherit" }} value="price_asc">الأقل سعراً</option>
+                <option style={{ fontFamily: "inherit" }} value="price_desc">الأعلى سعراً</option>
+              </select>
+              <span aria-hidden="true" style={{
+                position: "absolute",
+                right: 0,
+                top: "50%",
+                transform: "translateY(-35%)",
+                width: 0,
+                height: 0,
+                borderLeft: "4px solid transparent",
+                borderRight: "4px solid transparent",
+                borderTop: "5px solid " + DC.text3,
+                pointerEvents: "none"
+              }} />
+            </span>
           </div>
         </div>
 
