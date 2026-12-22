@@ -21,7 +21,7 @@ import { DS, getDetailStyles } from "./DetailPage.styles.js";
 import DetailInfoTab from "./DetailInfoTab.jsx";
 
 
-function resolveFacebookContact(item) {
+function resolveFacebookContact(item, isAdminViewer = false) {
   let extra = item?.extra_fields || {};
   if (typeof extra === "string") {
     try { extra = JSON.parse(extra); } catch { extra = {}; }
@@ -29,9 +29,12 @@ function resolveFacebookContact(item) {
 
   const candidates = [
     { type: "messenger", url: extra?.messenger_url || extra?.facebook_messenger_url },
-    { type: "comment", url: extra?.comment_url },
-    { type: "post", url: extra?.post_url },
-    { type: "profile", url: extra?.profile_url || extra?.facebook_profile_url }
+    // روابط المجموعة والمنشور والتعليق والبروفايل للأدمن فقط.
+    ...(isAdminViewer ? [
+      { type: "comment", url: extra?.comment_url },
+      { type: "post", url: extra?.post_url },
+      { type: "profile", url: extra?.profile_url || extra?.facebook_profile_url }
+    ] : [])
   ];
 
   for (const candidate of candidates) {
@@ -1272,7 +1275,7 @@ function DetailPage({
             const messengerTab = item.phone2 ? 2 : 1;
 
             if (hasMid && activePhone === messengerTab) {
-              const facebookContact = resolveFacebookContact(item);
+              const facebookContact = resolveFacebookContact(item, user?.role === "admin" || user?.isAdmin === true);
               if (!facebookContact?.url) return null;
 
               const isAdminViewer = user?.role === "admin" || user?.isAdmin === true;
