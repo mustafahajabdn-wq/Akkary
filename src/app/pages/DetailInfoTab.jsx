@@ -291,18 +291,26 @@ function renderValue(label, value, ctx = {}) {
   return value;
 }
 
+function normalizeSellerAccountName(value) {
+  return String(value || "")
+    .normalize("NFKC")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
 function buildDetailRows(item) {
+  // Account names can arrive through different listing loaders and may contain
+  // spaces or punctuation. Normalize all available name fields consistently.
   const sellerAccountNames = [
     item?.sellerName,
     item?.seller,
     item?.profiles?.name
-  ]
-    .map(value => String(value || "").trim().toLowerCase())
-    .filter(Boolean);
+  ].map(normalizeSellerAccountName).filter(Boolean);
   const isBlabladarAccount = sellerAccountNames.includes("blabladar");
   const advertiserLabel = isBlabladarAccount
     ? "غير محدد"
-    : item?.accountType === "office" ? "وسيط" : "مالك";
+    : (item?.sellerAccountType || item?.accountType) === "office" ? "وسيط" : "مالك";
 
   const rows = [
     ["السعر", Number(item?.price || 0).toLocaleString("en") + " " + (item?.currency === "USD" ? "USD" : "ل.س")],
