@@ -371,29 +371,38 @@ function parseExtraFields(extraFields) {
   if (!extraFields) return [];
 
   let data = extraFields;
-
   if (typeof data === "string") {
-    try {
-      data = JSON.parse(data);
-    } catch {
-      return [];
-    }
+    try { data = JSON.parse(data); } catch { return []; }
   }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return [];
 
-  if (!data || typeof data !== "object") return [];
-
+  const visibility = data.visibility && typeof data.visibility === "object"
+    ? data.visibility
+    : {};
   const values = [];
 
   const flatten = (obj, parentKey = "") => {
     for (const [key, value] of Object.entries(obj)) {
+      if (key === "visibility") continue;
       if (!hasValue(value)) continue;
 
       const fullKey = parentKey ? parentKey + "." + key : key;
-
       if (value && typeof value === "object") {
-        flatten(value, fullKey);
+        if (Array.isArray(value)) {
+          values.push({
+            key: fullKey,
+            value: value.map(item => typeof item === "object" ? JSON.stringify(item) : String(item)).join("، "),
+            visibility: visibility[fullKey] ?? visibility[key] ?? "admin"
+          });
+        } else {
+          flatten(value, fullKey);
+        }
       } else {
-        values.push({ key: fullKey, value: String(value).trim() });
+        values.push({
+          key: fullKey,
+          value: String(value).trim(),
+          visibility: visibility[fullKey] ?? visibility[key] ?? "admin"
+        });
       }
     }
   };
@@ -419,33 +428,17 @@ function DetailTable({ rows, DC, user, navigate }) {
   );
 }
 
-function isAdminOnlyExtraField(field) {
-  const key = String(field?.key || "").toLowerCase();
-  const value = String(field?.value || "").trim();
-  const normalizedValue = value.toLowerCase();
-
-  const socialOrContactKey =
-    /(facebook|messenger|instagram|social|group|permalink|comment|profile|whatsapp|phone|mobile|contact|فيسبوك|ماسنجر|مجموعة|جروب|رابط|تعليق|منشور|بروفايل|هاتف|جوال|تواصل|واتساب)/i.test(key);
-
-  const facebookOrGroupValue =
-    /(?:https?:\/\/)?(?:www\.)?(?:facebook\.com|fb\.com)\//i.test(value) ||
-    /501403057875847/.test(value) ||
-    normalizedValue === "عقارات للبيع في دمشق وريفها";
-
-  const knownPrivatePhone = value === "0996147053";
-
-  return socialOrContactKey || facebookOrGroupValue || knownPrivatePhone;
-}
-
 function ExtraFieldsCard({ item, DC, user }) {
   const values = parseExtraFields(item?.extra_fields);
-  const adminOnlyValues = values.filter(isAdminOnlyExtraField);
   const isAdmin = user?.role === "admin" ||
     user?.isAdmin === true ||
     (user?.allowedPages || []).includes("adminListings");
+
+  // لا تظهر أي معلومة للعامة إلا إذا حُددت صراحةً على أنها public.
+  // المعلومات غير المحددة تبقى للأدمن فقط كإعداد آمن افتراضي.
   const visibleValues = isAdmin
     ? values
-    : values.filter(field => !isAdminOnlyExtraField(field));
+    : values.filter(field => field.visibility === "public");
 
   if (!visibleValues.length) return null;
 
@@ -454,19 +447,6 @@ function ExtraFieldsCard({ item, DC, user }) {
       <div style={IX.extraHeader(DC)}>
         <span style={IX.extraTitle(DC)}>⊕ معلومات إضافية</span>
       </div>
-
-      {isAdmin && adminOnlyValues.length > 0 && (
-        <div style={{
-          padding: "8px 14px",
-          color: "#DC2626",
-          fontSize: 12,
-          fontWeight: 900,
-          background: "#FEF2F2",
-          borderBottom: "1px solid #FECACA"
-        }}>
-          تظهر فقط للأدمن
-        </div>
-      )}
 
       {visibleValues.map((field, i) => (
         <div key={field.key + "-" + i} style={IX.extraRow(i, visibleValues, DC)}>
