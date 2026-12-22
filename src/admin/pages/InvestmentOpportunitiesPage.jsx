@@ -230,6 +230,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
   const [query, setQuery] = useState("");
   const [phoneFilterEnabled, setPhoneFilterEnabled] = useState(true);
   const [maxPhoneAds, setMaxPhoneAds] = useState("1");
+  const [visibleLimit, setVisibleLimit] = useState(50);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -237,7 +238,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
     try {
       // Load saved decisions and approved snapshots first, so the default tab
       // does not wait for a full listings scan or a fresh matching pass.
-      const reviewRows = await adminGet("/rest/v1/app_settings?select=key,value", []);
+      const reviewRows = await adminGet("/rest/v1/app_settings?select=key,value&key=like.investment_*", []);
       const reviewMap = {};
       let savedSnapshot = [];
       (Array.isArray(reviewRows) ? reviewRows : []).forEach(row => {
@@ -407,10 +408,23 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
     const phoneAllowed = item => !phoneFilterEnabled || phoneAdCount(item) <= Number(maxPhoneAds);
     const demands = listings.filter(item => intentOf(item) === "demand");
     const supplies = listings.filter(item => intentOf(item) === "supply");
+    // فهرسة العروض بالمدينة ونوع الأصل حتى لا نقارن كل طلب بكل عرض.
+    const supplyIndex = new Map();
+    for (const supply of supplies) {
+      const asset = assetTypeOf(supply);
+      const city = norm(supply.city);
+      if (!asset || !city) continue;
+      const indexKey = city + "|" + asset;
+      if (!supplyIndex.has(indexKey)) supplyIndex.set(indexKey, []);
+      supplyIndex.get(indexKey).push(supply);
+    }
     const pairs = [];
     const seen = new Set();
     for (const demand of demands) {
-      for (const supply of supplies) {
+      const asset = assetTypeOf(demand);
+      const city = norm(demand.city);
+      if (!asset || !city) continue;
+      for (const supply of supplyIndex.get(city + "|" + asset) || []) {
         if (String(demand.id) === String(supply.id)) continue;
         const result = matchScore(demand, supply);
         if (!result) continue;
@@ -527,7 +541,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
         {[
           ["all", "الكل"], ["matches", "المطابقات"], ["opportunities", "الفرص المستقلة"],
           ["reviewed", "تمت مراجعتها"], ["approved", "معتمدة"], ["rejected", "مستبعدة"]
-        ].map(([value, label]) => <button key={value} type="button" style={buttonStyle(tab === value)} onClick={() => setTab(value)}>{label}</button>)}
+        ].map(([value, label]) => <button key={value} type="button" style={buttonStyle(tab === value)} onClick={() => { setTab(value); setVisibleLimit(50); }}>{label}</button>)}
       </div>
       {(tab === "all" || tab === "matches") && <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginBottom: 12, padding: 9, background: "#F8FAFC", borderRadius: 10 }}>
         <span style={{ fontSize: 10, color: "#64748B", fontWeight: 800 }}>تجميع المطابقات حسب:</span>
@@ -556,7 +570,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
       {(loading && (tab !== "approved" || !reviewsLoaded)) ? <div style={{ textAlign: "center", padding: 30, color: "#64748B" }}>⏳ جارٍ تحميل البيانات...</div>
         : allRows.length === 0 ? <div style={{ textAlign: "center", padding: 28, color: "#64748B", fontSize: 12 }}>لا توجد نتائج في هذا القسم حالياً.</div>
         : <div style={{ display: "grid", gap: 10 }}>
-          {allRows.map(row => {
+          {allRows.slice(0, visibleLimit).map(row => {
             const isGroup = row.kind === "match_group";
             const review = reviews[row.key];
             const isMatch = row.kind === "match";
@@ -602,6 +616,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
             </div>;
           })}
         </div>}
+      {allRows.length > visibleLimit && <button type="button" onClick={() => setVisibleLimit(limit => limit + 50)} style={{ ...buttonStyle(false), display: "block", margin: "14px auto 0", padding: "10px 18px" }}>عرض المزيد ({allRows.length - visibleLimit} متبقية)</button>}
       <div style={{ marginTop: 14, fontSize: 10, color: "#94A3B8", lineHeight: 1.7 }}>
         قرارات المراجعة ونسخ الفرص المعتمدة تحفظ في app_settings. تبويب «معتمدة» يعرض النسخ المحفوظة مباشرة دون انتظار إعادة تحليل الإعلانات. لا يتم حذف الإعلانات أو تعديل حالتها.
       </div>
