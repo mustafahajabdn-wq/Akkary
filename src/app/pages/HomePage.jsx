@@ -1264,30 +1264,45 @@ function HomePage({
               whiteSpace: "nowrap"
             }}>
               <span>فرز</span>
-              <select
-                aria-label="فرز الإعلانات"
-                value={listingSort}
-                onChange={event => setListingSort(event.target.value)}
-                style={{
-                  appearance: "none",
-                  WebkitAppearance: "none",
-                  border: "1px solid " + (DC.border || "rgba(128,128,128,0.25)"),
-                  borderRadius: 8,
-                  background: DC.card || DC.bg,
-                  color: DC.text,
-                  fontFamily: "inherit",
-                  fontSize: 12,
-                  fontWeight: 700,
-                  padding: "5px 7px",
-                  outline: "none",
-                  maxWidth: 112
-                }}
-              >
+              <span style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
+                <select
+                  aria-label="فرز الإعلانات"
+                  value={listingSort}
+                  onChange={event => setListingSort(event.target.value)}
+                  style={{
+                    appearance: "none",
+                    WebkitAppearance: "none",
+                    border: "none",
+                    borderRadius: 0,
+                    background: "transparent",
+                    color: DC.text,
+                    fontFamily: "inherit",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    padding: "2px 13px 2px 0",
+                    outline: "none",
+                    maxWidth: 94,
+                    cursor: "pointer"
+                  }}
+                >
                 <option value="newest">الأحدث</option>
                 <option value="oldest">الأقدم</option>
                 <option value="price_asc">الأقل سعراً</option>
-                <option value="price_desc">الأعلى سعراً</option>
-              </select>
+                  <option value="price_desc">الأعلى سعراً</option>
+                </select>
+                <span aria-hidden="true" style={{
+                  position: "absolute",
+                  right: 0,
+                  top: "50%",
+                  transform: "translateY(-35%)",
+                  width: 0,
+                  height: 0,
+                  borderLeft: "4px solid transparent",
+                  borderRight: "4px solid transparent",
+                  borderTop: "5px solid " + DC.text3,
+                  pointerEvents: "none"
+                }} />
+              </span>
             </label>
           </div>
         </div>
