@@ -292,8 +292,14 @@ function renderValue(label, value, ctx = {}) {
 }
 
 function buildDetailRows(item) {
-  const sellerAccountName = String(item?.sellerName || item?.seller || "").trim().toLowerCase();
-  const isBlabladarAccount = sellerAccountName === "blabladar";
+  const sellerAccountNames = [
+    item?.sellerName,
+    item?.seller,
+    item?.profiles?.name
+  ]
+    .map(value => String(value || "").trim().toLowerCase())
+    .filter(Boolean);
+  const isBlabladarAccount = sellerAccountNames.includes("blabladar");
   const advertiserLabel = isBlabladarAccount
     ? "غير محدد"
     : item?.accountType === "office" ? "وسيط" : "مالك";
