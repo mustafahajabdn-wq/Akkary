@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, Navigate } from "react-router-dom";
 import { adminGet, adminPost } from "../services/adminApi.js";
 import { BackButton } from "../../shared/components/common/BackButton.jsx";
@@ -231,6 +231,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
   const [phoneFilterEnabled, setPhoneFilterEnabled] = useState(true);
   const [maxPhoneAds, setMaxPhoneAds] = useState("1");
   const [visibleLimit, setVisibleLimit] = useState(50);
+  const analysisCacheRef = useRef({ listings: null, result: null });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -382,12 +383,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
     }
   }
 
-  const analysis = useMemo(() => {
-    // Approved results come from the persisted snapshot; skip the expensive
-    // all-listings pair analysis entirely while this tab is active.
-    if (tab === "approved") {
-      return { pairs: [], opportunities: [], demands: 0, supplies: 0, phoneAllowed: () => true };
-    }
+  const phoneAllowed = useMemo(() => {
     // Normalize Syrian phone formats so 09..., 9639... and 009639... count as one number.
     const phoneKey = value => {
       let digits = String(value ?? "").replace(/\D/g, "");
@@ -405,7 +401,19 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
       const keys = [phoneKey(item.phone), phoneKey(item.phone2)].filter(Boolean);
       return keys.length ? Math.max(...keys.map(key => phoneCounts.get(key) || 0)) : 0;
     };
-    const phoneAllowed = item => !phoneFilterEnabled || phoneAdCount(item) <= Number(maxPhoneAds);
+    return item => !phoneFilterEnabled || phoneAdCount(item) <= Number(maxPhoneAds);
+  }, [listings, phoneFilterEnabled, maxPhoneAds]);
+
+  const analysis = useMemo(() => {
+    // Reuse the matching result across tab switches; only new listings rerun it.
+    if (analysisCacheRef.current.listings === listings && analysisCacheRef.current.result) {
+      return analysisCacheRef.current.result;
+    }
+    // Approved results come from the persisted snapshot; skip the expensive
+    // all-listings pair analysis entirely while this tab is active.
+    if (tab === "approved") {
+      return { pairs: [], opportunities: [], demands: 0, supplies: 0 };
+    }
     const demands = listings.filter(item => intentOf(item) === "demand");
     const supplies = listings.filter(item => intentOf(item) === "supply");
     // فهرسة العروض بالمدينة ونوع الأصل حتى لا نقارن كل طلب بكل عرض.
@@ -436,13 +444,16 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
     }
     pairs.sort((a, b) => b.score - a.score);
     const opportunities = listings
-      .filter(item => intentOf(item) !== "demand" && opportunityReasons(item).length > 0)
-      .map(item => ({ kind: "opportunity", key: listingKey("opportunity", [item.id]), item, reasons: opportunityReasons(item) }));
-    return { pairs, opportunities, demands: demands.length, supplies: supplies.length, phoneAllowed };
-  }, [listings, phoneFilterEnabled, maxPhoneAds, tab]);
+      .filter(item => intentOf(item) !== "demand")
+      .map(item => ({ kind: "opportunity", key: listingKey("opportunity", [item.id]), item, reasons: opportunityReasons(item) }))
+      .filter(row => row.reasons.length > 0);
+    const result = { pairs, opportunities, demands: demands.length, supplies: supplies.length };
+    analysisCacheRef.current = { listings, result };
+    return result;
+  }, [listings, tab]);
 
   const allRows = useMemo(() => {
-    const visiblePairs = analysis.pairs.filter(row => reviews[row.key]?.status !== "rejected" && analysis.phoneAllowed(row.demand) && analysis.phoneAllowed(row.supply));
+    const visiblePairs = analysis.pairs.filter(row => reviews[row.key]?.status !== "rejected" && phoneAllowed(row.demand) && phoneAllowed(row.supply));
     const groupsMap = new Map();
     visiblePairs.forEach(pair => {
       const anchor = matchGrouping === "demand" ? pair.demand : pair.supply;
@@ -457,10 +468,10 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
     const matchGroups = [...groupsMap.values()].sort((a, b) => b.pairs.length - a.pairs.length);
     let rows = [];
     if (tab === "all" || tab === "matches") rows.push(...matchGroups);
-    if (tab === "all" || tab === "opportunities") rows.push(...analysis.opportunities.filter(row => reviews[row.key]?.status !== "rejected" && analysis.phoneAllowed(row.item)));
-    if (tab === "reviewed") rows = [...analysis.pairs.filter(row => analysis.phoneAllowed(row.demand) && analysis.phoneAllowed(row.supply)), ...analysis.opportunities.filter(row => analysis.phoneAllowed(row.item))].filter(row => reviews[row.key]?.status);
+    if (tab === "all" || tab === "opportunities") rows.push(...analysis.opportunities.filter(row => reviews[row.key]?.status !== "rejected" && phoneAllowed(row.item)));
+    if (tab === "reviewed") rows = [...analysis.pairs.filter(row => phoneAllowed(row.demand) && phoneAllowed(row.supply)), ...analysis.opportunities.filter(row => phoneAllowed(row.item))].filter(row => reviews[row.key]?.status);
     if (tab === "approved") rows = approvedSnapshot.filter(row => reviews[row.key]?.status === "approved");
-    if (tab === "rejected") rows = [...analysis.pairs.filter(row => analysis.phoneAllowed(row.demand) && analysis.phoneAllowed(row.supply)), ...analysis.opportunities.filter(row => analysis.phoneAllowed(row.item))].filter(row => reviews[row.key]?.status === "rejected");
+    if (tab === "rejected") rows = [...analysis.pairs.filter(row => phoneAllowed(row.demand) && phoneAllowed(row.supply)), ...analysis.opportunities.filter(row => phoneAllowed(row.item))].filter(row => reviews[row.key]?.status === "rejected");
     const needle = norm(query);
     return rows.filter(row => {
       if (!needle) return true;
@@ -471,7 +482,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
           : [listingLabel(row.item), row.item.city, row.item.district].join(" ");
       return norm(source).includes(needle);
     });
-  }, [analysis, tab, query, reviews, matchGrouping, phoneFilterEnabled, maxPhoneAds, approvedSnapshot]);
+  }, [analysis, tab, query, reviews, matchGrouping, phoneAllowed, approvedSnapshot]);
 
   const reviewedCount = Object.values(reviews).filter(value => value?.status).length;
   const approvedCount = Object.values(reviews).filter(value => value?.status === "approved").length;
