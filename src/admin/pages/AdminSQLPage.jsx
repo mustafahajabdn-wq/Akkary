@@ -3,6 +3,7 @@ import { Navigate } from "react-router-dom";
 import React, { useState, useEffect, useRef } from "react";
 import {
   deleteAdminQuery,
+  deleteAllErrorLogs,
   deleteTableRow,
   executeAdminSql,
   executeAdminSqlViaRpc,
@@ -260,6 +261,7 @@ export default function AdminSQLPage({
   const [showSaveForm, setShowSaveForm] = useState(false);
   const [tab, setTab] = useState("editor");
   const [confirmDelete, setConfirmDelete] = useState(null);
+  const [deletingAllErrors, setDeletingAllErrors] = useState(false);
   const textareaRef = useRef(null);
 
   useEffect(() => {
@@ -485,6 +487,21 @@ export default function AdminSQLPage({
                 const hasId = columns.includes("id");
                 const tableName = extractTableNameFromSql(sql);
 
+                const deleteAllErrors = async () => {
+                  if (!confirm("حذف كل سجلات الأخطاء دفعة واحدة؟ لا يمكن التراجع.")) return;
+
+                  setDeletingAllErrors(true);
+                  try {
+                    await deleteAllErrorLogs();
+                    setResults([]);
+                    alert("✅ تم حذف كل سجلات الأخطاء");
+                  } catch (error) {
+                    alert("❌ فشل حذف الأخطاء: " + (error?.message || "خطأ غير معروف"));
+                  } finally {
+                    setDeletingAllErrors(false);
+                  }
+                };
+
                 const deleteRow = async id => {
                   if (!tableName) return alert("تعذّر تحديد الجدول");
 
@@ -563,6 +580,25 @@ export default function AdminSQLPage({
                   <div style={sx.s1(DC)}>
                     <div style={sx.s2(DC)}>
                       <span style={sx.s3(DC)}>النتائج</span>
+                      {tableName === "error_logs" && results.length > 0 && (
+                        <button
+                          onClick={deleteAllErrors}
+                          disabled={deletingAllErrors}
+                          style={{
+                            background: "#FEF2F2",
+                            border: "1px solid #FECACA",
+                            borderRadius: 8,
+                            padding: "5px 12px",
+                            cursor: deletingAllErrors ? "wait" : "pointer",
+                            fontSize: 12,
+                            color: "#EF4444",
+                            fontWeight: 800,
+                            fontFamily: "inherit"
+                          }}
+                        >
+                          {deletingAllErrors ? "جارٍ الحذف..." : "🗑 حذف كل الأخطاء"}
+                        </button>
+                      )}
                       <span style={sx.s4}>{results.length} صف</span>
                     </div>
 
