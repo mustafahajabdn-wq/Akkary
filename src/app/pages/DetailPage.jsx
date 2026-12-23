@@ -1086,10 +1086,6 @@ function DetailPage({
           </div>
         )}
 
-        {(item?.type === "want_buy" || item?.type === "want_rent") && (
-          <WantMatchSection item={item} user={user} enabled={wantMatchEnabled} />
-        )}
-
         {tab === "details" && (
           <DetailInfoTab
             item={item}
@@ -1151,6 +1147,9 @@ function DetailPage({
               DC={DC}
               user={user}
             />
+            {(item?.type === "want_buy" || item?.type === "want_rent") && (
+              <WantMatchSection item={item} DC={DC} enabled={wantMatchEnabled} />
+            )}
           </div>
         )}
 
