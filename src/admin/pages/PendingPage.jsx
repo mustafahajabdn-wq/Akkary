@@ -6,12 +6,7 @@ import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import { LoadMoreButton } from "../../shared/components/common/LoadMoreButton.jsx";
 import { fetchPendingListings, approveListing, rejectListing, suspendUserById, deletePendingListing } from "../services/adminListingService.js";
 import { S } from "../../shared/styles/primitives.js";
-function timeAgo(date) {
-  const d = Math.floor((Date.now() - new Date(date)) / 60000);
-  if (d < 60) return `${d} دقيقة`;
-  if (d < 1440) return `${Math.floor(d / 60)} ساعة`;
-  return `${Math.floor(d / 1440)} يوم`;
-}
+import { formatTimeAgo } from "../../shared/utils/time.js";
 export default function PendingPage({
   setPage,
   DC,
@@ -321,7 +316,7 @@ export default function PendingPage({
             accountType: "individual",
             daysOld: Math.floor((Date.now() - new Date(l.created_at)) / 86400000),
             time: new Date(l.created_at).toLocaleDateString("ar"),
-            timeAgo: `منذ ${timeAgo(l.created_at)}`
+            timeAgo: `منذ ${formatTimeAgo(l.created_at, { long: true })}`
           }} mode="pending" DC={DC} onPress={() => {
             if (setDetail) {
               setDetail({

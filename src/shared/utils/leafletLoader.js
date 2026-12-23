@@ -1,8 +1,5 @@
-import "leaflet/dist/leaflet.css";
-import markerIcon2x from "leaflet/dist/images/marker-icon-2x.png";
-import markerIcon from "leaflet/dist/images/marker-icon.png";
-import markerShadow from "leaflet/dist/images/marker-shadow.png";
-
+// Leaflet (JS + CSS + أيقونات) يُحمَّل ديناميكياً عند أول خريطة فقط،
+// فلا يدخل حزمة البداية ولا precache الزائر.
 let leafletPromise = null;
 let iconsConfigured = false;
 
@@ -18,14 +15,20 @@ export function ensureLeafletLoaded({ addZFix = false } = {}) {
   if (addZFix) ensureZFixStyle();
 
   if (!leafletPromise) {
-    leafletPromise = import("leaflet").then((mod) => {
+    leafletPromise = Promise.all([
+      import("leaflet"),
+      import("leaflet/dist/leaflet.css"),
+      import("leaflet/dist/images/marker-icon-2x.png"),
+      import("leaflet/dist/images/marker-icon.png"),
+      import("leaflet/dist/images/marker-shadow.png"),
+    ]).then(([mod, , markerIcon2x, markerIcon, markerShadow]) => {
       const L = mod?.default || mod;
       if (!iconsConfigured && L?.Icon?.Default) {
         delete L.Icon.Default.prototype._getIconUrl;
         L.Icon.Default.mergeOptions({
-          iconRetinaUrl: markerIcon2x,
-          iconUrl: markerIcon,
-          shadowUrl: markerShadow,
+          iconRetinaUrl: markerIcon2x.default || markerIcon2x,
+          iconUrl: markerIcon.default || markerIcon,
+          shadowUrl: markerShadow.default || markerShadow,
         });
         iconsConfigured = true;
       }

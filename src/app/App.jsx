@@ -1,11 +1,13 @@
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import ErrorBoundary from "./shell/ErrorBoundary.jsx";
 import AppShell from "./shell/AppShell.jsx";
-import AuthCallbackPage from "./pages/AuthCallbackPage.jsx";
-import AddViaWhatsAppPage from "./pages/AddViaWhatsAppPage.jsx";
-import AdminEditListingPage from "./pages/AdminEditListingPage.jsx";
+import PageLoader from "../shared/components/ui/PageLoader.jsx";
 import "../shared/styles/global.css";
+
+const AuthCallbackPage = lazy(() => import("./pages/AuthCallbackPage.jsx"));
+const AddViaWhatsAppPage = lazy(() => import("./pages/AddViaWhatsAppPage.jsx"));
+const AdminEditListingPage = lazy(() => import("./pages/AdminEditListingPage.jsx"));
 
 export default function App() {
   React.useEffect(() => {
@@ -16,5 +18,5 @@ export default function App() {
       document.head.appendChild(s);
     }
   }, []);
-  return <ErrorBoundary><BrowserRouter><Routes><Route path="/auth/callback" element={<AuthCallbackPage />} /><Route path="/add-whatsapp" element={<AddViaWhatsAppPage />} /><Route path="/admin/edit-listing/:id" element={<AdminEditListingPage />} /><Route path="*" element={<AppShell />} /></Routes></BrowserRouter></ErrorBoundary>;
+  return <ErrorBoundary><BrowserRouter><Suspense fallback={<PageLoader />}><Routes><Route path="/auth/callback" element={<AuthCallbackPage />} /><Route path="/add-whatsapp" element={<AddViaWhatsAppPage />} /><Route path="/admin/edit-listing/:id" element={<AdminEditListingPage />} /><Route path="*" element={<AppShell />} /></Routes></Suspense></BrowserRouter></ErrorBoundary>;
 }

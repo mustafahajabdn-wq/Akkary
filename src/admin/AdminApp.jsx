@@ -1,28 +1,30 @@
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import AdminGuard from "./AdminGuard.jsx";
 import { adminPageRoutes } from "./adminRoutes.js";
+import PageLoader from "../shared/components/ui/PageLoader.jsx";
 
-import AdminDashboard from "./pages/AdminDashboard.jsx";
-import AdminUsers from "./pages/AdminUsers.jsx";
-import AdminListings from "./pages/AdminListings.jsx";
-import AdminReports from "./pages/AdminReports.jsx";
-import AdminBroadcast from "./pages/AdminBroadcast.jsx";
-import AdminSettings from "./pages/AdminSettings.jsx";
-import AdminLinksPage from "./pages/AdminLinksPage.jsx";
-import AdminAds from "./pages/AdminAds.jsx";
-import AdminUserDetail from "./pages/AdminUserDetail.jsx";
-import AdminPushPage from "./pages/AdminPushPage.jsx";
-import AdminRolesPage from "./pages/AdminRolesPage.jsx";
-import AdminPropertyFields from "./pages/AdminPropertyFields.jsx";
-import AdminUserDetailDynamic from "./components/AdminUserDetailDynamic.jsx";
-import AdminEngagementOverview from "./components/AdminEngagementOverview.jsx";
-import AdminSQLPage from "./pages/AdminSQLPage.jsx";
-import ImporterPage from "./pages/ImporterPage.jsx";
-import PendingPage from "./pages/PendingPage.jsx";
-import RestrictedAreasPageRoute from "./pages/RestrictedAreasPageRoute.jsx";
-import DeleteTodayListingsPage from "./pages/DeleteTodayListingsPage.jsx";
-import InvestmentOpportunitiesPage from "./pages/InvestmentOpportunitiesPage.jsx";
+
+const AdminDashboard = lazy(() => import("./pages/AdminDashboard.jsx"));
+const AdminUsers = lazy(() => import("./pages/AdminUsers.jsx"));
+const AdminListings = lazy(() => import("./pages/AdminListings.jsx"));
+const AdminReports = lazy(() => import("./pages/AdminReports.jsx"));
+const AdminBroadcast = lazy(() => import("./pages/AdminBroadcast.jsx"));
+const AdminSettings = lazy(() => import("./pages/AdminSettings.jsx"));
+const AdminLinksPage = lazy(() => import("./pages/AdminLinksPage.jsx"));
+const AdminAds = lazy(() => import("./pages/AdminAds.jsx"));
+const AdminUserDetail = lazy(() => import("./pages/AdminUserDetail.jsx"));
+const AdminPushPage = lazy(() => import("./pages/AdminPushPage.jsx"));
+const AdminRolesPage = lazy(() => import("./pages/AdminRolesPage.jsx"));
+const AdminPropertyFields = lazy(() => import("./pages/AdminPropertyFields.jsx"));
+const AdminUserDetailDynamic = lazy(() => import("./components/AdminUserDetailDynamic.jsx"));
+const AdminEngagementOverview = lazy(() => import("./components/AdminEngagementOverview.jsx"));
+const AdminSQLPage = lazy(() => import("./pages/AdminSQLPage.jsx"));
+const ImporterPage = lazy(() => import("./pages/ImporterPage.jsx"));
+const PendingPage = lazy(() => import("./pages/PendingPage.jsx"));
+const RestrictedAreasPageRoute = lazy(() => import("./pages/RestrictedAreasPageRoute.jsx"));
+const DeleteTodayListingsPage = lazy(() => import("./pages/DeleteTodayListingsPage.jsx"));
+const InvestmentOpportunitiesPage = lazy(() => import("./pages/InvestmentOpportunitiesPage.jsx"));
 
 const ADMIN_COMPONENTS = {
   AdminDashboard,
@@ -97,6 +99,7 @@ export default function AdminApp(props) {
   const { common } = props;
 
   return (
+    <Suspense fallback={<PageLoader />}>
     <Routes>
       <Route index element={<Navigate to="dashboard" replace />} />
       {adminPageRoutes.map((route) => (
@@ -117,5 +120,6 @@ export default function AdminApp(props) {
       ))}
       <Route path="*" element={<Navigate to="dashboard" replace />} />
     </Routes>
+    </Suspense>
   );
 }

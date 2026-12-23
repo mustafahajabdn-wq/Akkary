@@ -19,6 +19,7 @@ import { fetchUserSavedSearches, createSavedSearch, deleteSavedSearch } from "..
 import { getCurrentUserId } from "../services/authService.js";
 import { incrementAdImpressions } from "../services/listingService.js";
 import { S } from "../../shared/styles/primitives.js";
+import { formatListingTimeAgo } from "../../shared/utils/time.js";
 
 function hasActiveFilterValue(value) {
   if (Array.isArray(value)) return value.length > 0;
@@ -48,26 +49,6 @@ const VIEWED_STORIES_TTL_MS = 24 * 60 * 60 * 1000;
 
 const getViewedStoriesKey = (userId) => `viewedStories_${userId}`;
 
-function formatHomeListingTimeAgo(createdAt) {
-  if (!createdAt) return "";
-
-  const createdMs = new Date(createdAt).getTime();
-  if (!Number.isFinite(createdMs)) return "";
-
-  const diff = Math.max(0, Date.now() - createdMs);
-  const minute = 60 * 1000;
-  const hour = 60 * minute;
-  const day = 24 * hour;
-  const month = 30 * day;
-  const year = 365 * day;
-
-  if (diff < minute) return "الآن";
-  if (diff < hour) return `منذ ${Math.floor(diff / minute)} د`;
-  if (diff < day) return `منذ ${Math.floor(diff / hour)} س`;
-  if (diff < month) return `منذ ${Math.floor(diff / day)} يوم`;
-  if (diff < year) return `منذ ${Math.floor(diff / month)} شهر`;
-  return `منذ ${Math.floor(diff / year)} سنة`;
-}
 
 const normalizeStoryId = (value) => {
   if (value === null || value === undefined) return null;
@@ -1310,7 +1291,7 @@ function HomePage({
               item={{
                 ...item,
                 timeAgo: cardSettings?.showTimeAgo === true
-                  ? item.timeAgo || formatHomeListingTimeAgo(item.created_at)
+                  ? item.timeAgo || formatListingTimeAgo(item.created_at)
                   : ""
               }}
               onPress={i => {

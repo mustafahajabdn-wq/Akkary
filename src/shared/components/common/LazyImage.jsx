@@ -13,6 +13,13 @@ export function LazyImage({
   const [loaded, setLoaded] = React.useState(false);
   const imgRef = React.useRef(null);
 
+  const imgElRef = React.useRef(null);
+
+  React.useEffect(() => {
+    const el = imgElRef.current;
+    setLoaded(Boolean(el?.complete && el?.naturalWidth > 0));
+  }, [src]);
+
   const cStyle = containerStyle || style;
   const iStyle = imgStyle || {
     width: "100%",
@@ -24,8 +31,11 @@ export function LazyImage({
     <div ref={imgRef} className={className} style={CG.lazyWrap(cStyle)}>
       {src && (
         <img
+          ref={imgElRef}
           src={src}
           alt={alt}
+          loading="lazy"
+          decoding="async"
           onLoad={() => setLoaded(true)}
           onError={(e) => {
             setLoaded(true);

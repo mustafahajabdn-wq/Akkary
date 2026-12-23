@@ -2,6 +2,7 @@ import { getSupabase } from "../../shared/services/supabaseClient.js";
 import { shouldStartListingRealtime } from "../../shared/utils/realtimePolicy.js";
 import { getCachedAuthUser } from "../../shared/services/sessionCacheService.js";
 import { removeListingMediaUrls } from "./mediaService.js";
+import { formatListingTimeAgo } from "../../shared/utils/time.js";
 
 function handleError(error, context) {
   if (error) {
@@ -10,26 +11,6 @@ function handleError(error, context) {
   }
 }
 
-function formatListingTimeAgo(createdAt) {
-  if (!createdAt) return "";
-
-  const createdMs = new Date(createdAt).getTime();
-  if (!Number.isFinite(createdMs)) return "";
-
-  const diff = Math.max(0, Date.now() - createdMs);
-  const minute = 60 * 1000;
-  const hour = 60 * minute;
-  const day = 24 * hour;
-  const month = 30 * day;
-  const year = 365 * day;
-
-  if (diff < minute) return "الآن";
-  if (diff < hour) return `منذ ${Math.floor(diff / minute)} د`;
-  if (diff < day) return `منذ ${Math.floor(diff / hour)} س`;
-  if (diff < month) return `منذ ${Math.floor(diff / day)} يوم`;
-  if (diff < year) return `منذ ${Math.floor(diff / month)} شهر`;
-  return `منذ ${Math.floor(diff / year)} سنة`;
-}
 
 function mapListingDetail(l) {
   if (!l) return null;

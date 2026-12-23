@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { getAllCategoryTypeDefinitions, getCategoryTypeDefinition } from "./seoCategoryTypeSlugs.js";
+import { getAllCategoryTypeDefinitions, getCategoryTypeDefinition } from "../shared/categoryTypeSlugs.js";
 
 const SITE_URL = "https://www.blabladar.com";
 const MIN_AREA_LISTINGS = 1;

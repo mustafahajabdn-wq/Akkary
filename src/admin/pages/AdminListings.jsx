@@ -15,15 +15,10 @@ import {
 import { enrichAdminListingsEngagement } from "../services/engagementStatsService.js";
 import { S } from "../../shared/styles/primitives.js";
 import { canAccessAdminPage } from "../../shared/constants/access.js";
+import { formatTimeAgo as timeAgo } from "../../shared/utils/time.js";
 
 const PAGE_STEP = 20;
 
-function timeAgo(date) {
-  const minutes = Math.floor((Date.now() - new Date(date)) / 60000);
-  if (minutes < 60) return `${minutes} د`;
-  if (minutes < 1440) return `${Math.floor(minutes / 60)} س`;
-  return `${Math.floor(minutes / 1440)} يوم`;
-}
 
 function cleanListingSearch(value) {
   return String(value || "").trim();

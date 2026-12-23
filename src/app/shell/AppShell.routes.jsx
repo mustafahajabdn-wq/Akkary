@@ -1,38 +1,38 @@
 // تعريف جميع مسارات التطبيق — أُخرجت من AppShell للحفاظ على وضوح الكود
-import React, { Suspense } from "react";
+import React, { Suspense, lazy } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
-
-import LoginPage from "../pages/LoginPage.jsx";
-import TermsPage from "../pages/TermsPage.jsx";
 import HomePage from "../pages/HomePage.jsx";
-import DetailPage from "../pages/DetailPage.jsx";
-import SearchPage from "../pages/SearchPage.jsx";
-import AddChoicePage from "../pages/AddChoicePage.jsx";
-import WantPage from "../pages/WantPage.jsx";
-import AddPage from "../pages/AddPage.jsx";
-import FavsPage from "../pages/FavsPage.jsx";
-import MessagesPage from "../pages/MessagesPage.jsx";
-import ChatPage from "../pages/ChatPage.jsx";
-import SellerProfilePage from "../pages/SellerProfilePage.jsx";
-import ProfilePage from "../pages/ProfilePage.jsx";
-import FollowingPage from "../pages/FollowingPage.jsx";
-import MyListingsPage from "../pages/MyListingsPage.jsx";
-import LoginHistoryPage from "../pages/LoginHistoryPage.jsx";
-import SavedSearchesPage from "../pages/SavedSearchesPage.jsx";
-import MapViewPage from "../pages/MapViewPage.jsx";
-import NotificationsPage from "../pages/NotificationsPage.jsx";
-import SettingsPage from "../pages/SettingsPage.jsx";
-import HelpPage from "../pages/HelpPage.jsx";
-import AboutPage from "../pages/AboutPage.jsx";
-import PrivacyPolicyPage from "../pages/PrivacyPolicyPage.jsx";
-import AdDetailPage from "../pages/AdDetailPage.jsx";
-import FeaturedAdPage from "../pages/FeaturedAdPage.jsx";
-import BlockedPage from "../pages/BlockedPage.jsx";
-import SellerProfileDynamic from "../components/SellerProfileDynamic.jsx";
 import PageLoader from "../../shared/components/ui/PageLoader.jsx";
 import { ProfileAdminMenuBoundary } from "./adminBoundary.jsx";
 import { legacyAdminRedirects } from "../../shared/constants/adminRoutes.js";
 import { fetchMyListings } from "../services/userService.js";
+
+const LoginPage = lazy(() => import("../pages/LoginPage.jsx"));
+const TermsPage = lazy(() => import("../pages/TermsPage.jsx"));
+const DetailPage = lazy(() => import("../pages/DetailPage.jsx"));
+const SearchPage = lazy(() => import("../pages/SearchPage.jsx"));
+const AddChoicePage = lazy(() => import("../pages/AddChoicePage.jsx"));
+const WantPage = lazy(() => import("../pages/WantPage.jsx"));
+const AddPage = lazy(() => import("../pages/AddPage.jsx"));
+const FavsPage = lazy(() => import("../pages/FavsPage.jsx"));
+const MessagesPage = lazy(() => import("../pages/MessagesPage.jsx"));
+const ChatPage = lazy(() => import("../pages/ChatPage.jsx"));
+const SellerProfilePage = lazy(() => import("../pages/SellerProfilePage.jsx"));
+const ProfilePage = lazy(() => import("../pages/ProfilePage.jsx"));
+const FollowingPage = lazy(() => import("../pages/FollowingPage.jsx"));
+const MyListingsPage = lazy(() => import("../pages/MyListingsPage.jsx"));
+const LoginHistoryPage = lazy(() => import("../pages/LoginHistoryPage.jsx"));
+const SavedSearchesPage = lazy(() => import("../pages/SavedSearchesPage.jsx"));
+const MapViewPage = lazy(() => import("../pages/MapViewPage.jsx"));
+const NotificationsPage = lazy(() => import("../pages/NotificationsPage.jsx"));
+const SettingsPage = lazy(() => import("../pages/SettingsPage.jsx"));
+const HelpPage = lazy(() => import("../pages/HelpPage.jsx"));
+const AboutPage = lazy(() => import("../pages/AboutPage.jsx"));
+const PrivacyPolicyPage = lazy(() => import("../pages/PrivacyPolicyPage.jsx"));
+const AdDetailPage = lazy(() => import("../pages/AdDetailPage.jsx"));
+const FeaturedAdPage = lazy(() => import("../pages/FeaturedAdPage.jsx"));
+const BlockedPage = lazy(() => import("../pages/BlockedPage.jsx"));
+const SellerProfileDynamic = lazy(() => import("../components/SellerProfileDynamic.jsx"));
 
 function SearchRoute(props) {
   return <SearchPage {...props} />;
@@ -93,6 +93,7 @@ export default function AppRoutes({
   };
 
   return (
+    <Suspense fallback={<PageLoader />}>
     <Routes>
       <Route path="/home" element={<Navigate to="/" replace />} />
 
@@ -407,5 +408,6 @@ export default function AppRoutes({
       <Route path="/blocked" element={<BlockedPage {...common} />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </Suspense>
   );
 }

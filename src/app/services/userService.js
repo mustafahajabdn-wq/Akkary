@@ -4,18 +4,10 @@
  */
 
 import { getSupabase } from "../../shared/services/supabaseClient.js";
+import { formatTimeAgo as timeAgo } from "../../shared/utils/time.js";
 
 // ── دالة وقت موحدة مثل لوحة التحكم ───────────────────────────────
 
-function timeAgo(date) {
-  if (!date) return "";
-
-  const d = Math.floor((Date.now() - new Date(date).getTime()) / 60000);
-
-  if (d < 60) return `${d} د`;
-  if (d < 1440) return `${Math.floor(d / 60)} س`;
-  return `${Math.floor(d / 1440)} يوم`;
-}
 
 // ── المفضلة ─────────────────────────────────────────────────────────
 

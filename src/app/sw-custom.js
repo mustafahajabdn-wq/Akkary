@@ -87,6 +87,22 @@ self.addEventListener('message', event => {
   );
 });
 
+// ── حزم الإدارة وLeaflet: لا precache، تُخزَّن بعد أول استخدام فعلي ──
+registerRoute(
+  ({ url }) => /^\/assets\/(admin|leaflet)-[^/]+\.(js|css)$/.test(url.pathname),
+  new CacheFirst({
+    cacheName: 'lazy-chunks-cache',
+    plugins: [
+      new CacheableResponsePlugin({ statuses: [0, 200] }),
+      new ExpirationPlugin({
+        maxEntries: 60,
+        maxAgeSeconds: 30 * 24 * 60 * 60,
+        purgeOnQuotaError: true,
+      }),
+    ],
+  })
+);
+
 // ── Navigation: NetworkFirst للصفحات — الشبكة أولاً، الكاش عند الفشل ──
 registerRoute(
   ({ request }) => request.mode === 'navigate',

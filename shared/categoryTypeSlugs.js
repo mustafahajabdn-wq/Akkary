@@ -68,17 +68,38 @@ export const CATEGORY_TYPE_DEFINITIONS = [
   { slug: "chalets-rent", category: "شاليه", dbCategories: ["شاليه"], aliases: ["شاليه", "شاليهات", "استراحة", "استراحه"], type: "rent", titleSingular: "شاليه", titlePlural: "شاليهات", action: "للإيجار", queryText: "شاليه للإيجار", seoTerms: ["شاليهات للإيجار", "شاليه للإيجار", "استراحة للإيجار"], specTerms: ["المساحة", "الإيجار", "المسبح", "الإطلالة"] },
 ];
 
-const BY_SLUG = Object.fromEntries(CATEGORY_TYPE_DEFINITIONS.map((item) => [item.slug, item]));
-const BY_KEY = Object.fromEntries(CATEGORY_TYPE_DEFINITIONS.map((item) => [`${item.category}:${item.type}`, item]));
+export const CATEGORY_TYPE_DEFINITIONS_BY_SLUG = Object.fromEntries(
+  CATEGORY_TYPE_DEFINITIONS.map((item) => [item.slug, item])
+);
+
+export const CATEGORY_TYPE_DEFINITIONS_BY_KEY = Object.fromEntries(
+  CATEGORY_TYPE_DEFINITIONS.map((item) => [`${item.category}:${item.type}`, item])
+);
 
 export function getCategoryTypeDefinition(slug = "") {
-  return BY_SLUG[String(slug || "").trim().toLowerCase()] || null;
+  const key = String(slug || "").trim().toLowerCase();
+  return CATEGORY_TYPE_DEFINITIONS_BY_SLUG[key] || null;
 }
 
 export function getCategoryTypeSlug(category = "", type = "") {
-  return BY_KEY[`${String(category || "").trim()}:${String(type || "").trim()}`]?.slug || "";
+  const key = `${String(category || "").trim()}:${String(type || "").trim()}`;
+  return CATEGORY_TYPE_DEFINITIONS_BY_KEY[key]?.slug || "";
+}
+
+export function getCategoryTypeQueryText(slug = "") {
+  return getCategoryTypeDefinition(slug)?.queryText || "";
+}
+
+export function getCategoryTypeSeoLabel(slug = "") {
+  const def = getCategoryTypeDefinition(slug);
+  if (!def) return "";
+  return `${def.titlePlural} ${def.action}`;
 }
 
 export function getAllCategoryTypeDefinitions() {
   return CATEGORY_TYPE_DEFINITIONS.slice();
+}
+
+export function getCategoryTypeSearchTerms(slug = "") {
+  return getCategoryTypeDefinition(slug)?.seoTerms?.slice() || [];
 }

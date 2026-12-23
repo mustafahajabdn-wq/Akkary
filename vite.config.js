@@ -13,6 +13,9 @@ export default defineConfig({
 
       injectManifest: {
         globPatterns: ["**/*.{js,css,html,png,svg,ico,webp,woff2}"],
+        // حزم الإدارة والخرائط لا تُخزَّن مسبقاً عند كل زائر؛ تُحمَّل عند الحاجة
+        // وتُخزَّن وقت التشغيل في sw-custom.js بعد أول استخدام.
+        globIgnores: ["**/admin-*.js", "**/leaflet-*.{js,css}"],
       },
 
       includeAssets: ["favicon.ico", "apple-touch-icon.png", "icons/*.png"],
@@ -42,4 +45,30 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        // تسمية ثابتة لحزم الإدارة وLeaflet حتى يمكن استبعادها من precache.
+        chunkFileNames(chunkInfo) {
+          const ids = chunkInfo.moduleIds || [];
+          const facade = chunkInfo.facadeModuleId || "";
+          const hasAdmin =
+            facade.includes("/src/admin/") ||
+            facade.endsWith("/src/app/pages/AdminEditListingPage.jsx") ||
+            (ids.some((id) => id.includes("/src/admin/")) &&
+              !ids.some((id) => id.includes("/src/app/")));
+          if (ids.some((id) => id.includes("node_modules/leaflet/"))) {
+            return "assets/leaflet-[name]-[hash].js";
+          }
+          if (hasAdmin) {
+            return "assets/admin-[name]-[hash].js";
+          }
+          if (ids.some((id) => id.includes("node_modules/jszip/"))) {
+            return "assets/admin-jszip-[hash].js";
+          }
+          return "assets/[name]-[hash].js";
+        },
+      },
+    },
+  },
 });
