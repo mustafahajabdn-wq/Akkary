@@ -22,6 +22,7 @@ const WE = "0123456789";
 
 // تصحيح أخطاء شائعة في المدن
 const CITY_CORRECTIONS = {
+  "ريف الشام": "ريف دمشق",
   "دمشك": "دمشق",
   "الشام": "دمشق",
   "شام": "دمشق",
@@ -139,7 +140,11 @@ function nd(s = "") {
   return s.replace(/[٠-٩]/g, d => WE[AR.indexOf(d)] || d);
 }
 function norm(s = "") {
-  return nd(String(s)).toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/ؤ/g, "و").replace(/ئ/g, "ي").replace(/[^\w\s\u0600-\u06FF]/g, " ").replace(/\s+/g, " ").trim();
+  let x = nd(String(s)).toLowerCase();
+  // فواصل الآلاف تُحذف، والفاصلة/النقطة العشرية تبقى حتى لا تصبح 1.5 مليون = 5 ملايين.
+  x = x.replace(/(\d),(?=\d{3}(?:\D|$))/g, "$1").replace(/(\d),(?=\d{3}(?:\D|$))/g, "$1");
+  x = x.replace(/(\d)[.,](\d)/g, "$1.$2");
+  return x.replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/ؤ/g, "و").replace(/ئ/g, "ي").replace(/[^\w\s\u0600-\u06FF.]/g, " ").replace(/\.(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
 }
 function has(text, phrases) {
   return phrases.some(p => text.includes(norm(p)));
@@ -147,22 +152,8 @@ function has(text, phrases) {
 function tokenize(text = "") {
   return norm(text).split(" ").filter(t => t.length > 1);
 }
-function stringifyExtra(extra) {
-  if (!extra) return "";
-  let data = extra;
-  if (typeof data === "string") {
-    try { data = JSON.parse(data); } catch { return ""; }
-  }
-  if (!data || typeof data !== "object" || Array.isArray(data)) return "";
-  const visibility = data.visibility && typeof data.visibility === "object" ? data.visibility : {};
-  // البحث العام يفهرس الحقول العامة فقط؛ غير المحدد public يبقى للأدمن.
-  return Object.entries(data)
-    .filter(([key]) => key !== "visibility" && visibility[key] === "public")
-    .map(([, value]) => Array.isArray(value) ? value.join(" ") : String(value ?? ""))
-    .join(" ");
-}
 function buildBlob(l) {
-  return norm([l.title, l.description, l.category, l.type, l.city, l.district, l.village, l.ownership, l.furnished, l.heating, l.condition, l.finishing, l.kitchen, l.facing_dir, l.zone_class, l.water_source, l.location_detail, l.messenger_id, l.external_url, l.video_url, l.warehouse_type, l.shop_location, stringifyExtra(l.extra_fields)].filter(Boolean).join(" "));
+  return norm([l.title, l.description, l.category, l.type, l.city, l.district, l.village, l.ownership, l.furnished, l.heating, l.condition, l.finishing, l.kitchen, l.facing_dir, l.zone_class, l.water_source, l.location_detail, l.warehouse_type, l.shop_location].filter(Boolean).join(" "));
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -170,34 +161,33 @@ function buildBlob(l) {
 // ══════════════════════════════════════════════════════════════
 
 // يعيد { min, max, exact } — null يعني غير محدد
+// وحدة المساحة يجب أن تنتهي عند مسافة أو نهاية النص، حتى لا تُقرأ «م» في «مليون»
+// مساحةً، ولا تعتمد على \b لأنها حدّ ASCII لا يعمل بعد الحروف العربية.
+const AREA_UNIT = "(?:متر مربع|متر|م2|م)(?=$|\\s)";
+const AREA_PATTERNS = [
+  new RegExp(`بين\\s*(\\d+(?:\\.\\d+)?)\\s*(?:${AREA_UNIT})?\\s*(?:و|الى|حتى)\\s*(\\d+(?:\\.\\d+)?)\\s*${AREA_UNIT}`),
+  new RegExp(`(?:اكثر من|فوق|على الاقل)\\s*(\\d+(?:\\.\\d+)?)\\s*${AREA_UNIT}`),
+  new RegExp(`(?:اقل من|تحت|حتى)\\s*(\\d+(?:\\.\\d+)?)\\s*${AREA_UNIT}`),
+  new RegExp(`(\\d+(?:\\.\\d+)?)\\s*${AREA_UNIT}`)
+];
 function extractArea(text) {
   const n = norm(text);
-  const unit = "(?:متر مربع|متر مربع|م2|م\\b|متر\\b)";
-  let m = n.match(new RegExp(`بين\\s*(\\d+)\\s*(?:و|الى|إلى|حتى)\\s*(\\d+)\\s*${unit}`));
-  if (m) return {
-    min: +m[1],
-    max: +m[2],
-    exact: null
-  };
-  m = n.match(new RegExp(`(?:اكثر من|أكثر من|فوق|على الاقل|على الأقل)\\s*(\\d+)\\s*${unit}`));
-  if (m) return {
-    min: +m[1],
-    max: null,
-    exact: null
-  };
-  m = n.match(new RegExp(`(?:اقل من|أقل من|تحت|حتى)\\s*(\\d+)\\s*${unit}`));
-  if (m) return {
-    min: null,
-    max: +m[1],
-    exact: null
-  };
-  m = n.match(new RegExp(`(\\d+)\\s*${unit}`));
-  if (m) return {
-    min: null,
-    max: null,
-    exact: +m[1]
-  };
+  let m = n.match(AREA_PATTERNS[0]);
+  if (m) return { min: +m[1], max: +m[2], exact: null };
+  m = n.match(AREA_PATTERNS[1]);
+  if (m) return { min: +m[1], max: null, exact: null };
+  m = n.match(AREA_PATTERNS[2]);
+  if (m) return { min: null, max: +m[1], exact: null };
+  m = n.match(AREA_PATTERNS[3]);
+  if (m) return { min: null, max: null, exact: +m[1] };
   return { min: null, max: null, exact: null };
+}
+function removeAreaPhrases(text) {
+  let n = norm(text);
+  for (const pattern of AREA_PATTERNS) {
+    n = n.replace(new RegExp(pattern.source, "g"), " ");
+  }
+  return n.replace(/\s+/g, " ").trim();
 }
 function extractRooms(text) {
   const n = norm(text);
@@ -225,27 +215,58 @@ function extractFloor(text) {
   if (/(?:اخر طابق|آخر طابق|الاخير|الأخير)/.test(n)) return 99; // رمز الطابق الأخير
   return null;
 }
-function parseNumberWithUnit(s) {
-  const n = norm(s);
-  let m = n.match(/(\d+(?:\.\d+)?)\s*(?:مليار|مليارات)/);
-  if (m) return +m[1] * 1_000_000_000;
-  m = n.match(/(\d+(?:\.\d+)?)\s*(?:مليون|ملايين|م)/);
-  if (m) return +m[1] * 1_000_000;
-  m = n.match(/(\d+(?:\.\d+)?)\s*(?:الف|ألف|k|ك)/);
-  if (m) return +m[1] * 1000;
-  m = n.match(/\d{4,}/);
-  return m ? +m[0] : null;
+function priceUnitMultiplier(token = "") {
+  const n = norm(token);
+  if (/(?:مليار|مليارات)(?=$|\s)/.test(n)) return 1_000_000_000;
+  if (/(?:مليون|ملايين)(?=$|\s)/.test(n) || /\dم$/.test(n) || /(?:^|\s)م$/.test(n)) return 1_000_000;
+  if (/(?:الف|k|ك)(?=$|\s)/.test(n)) return 1000;
+  return 1;
+}
+function parseNumberWithUnit(token, inheritedMultiplier = 1) {
+  const n = norm(token);
+  const m = n.match(/(\d+(?:\.\d+)?)/);
+  if (!m) return null;
+  const value = +m[1];
+  const multiplier = priceUnitMultiplier(n);
+  if (multiplier !== 1) return value * multiplier;
+  if (inheritedMultiplier !== 1) return value * inheritedMultiplier;
+  return value >= 1000 ? value : null;
 }
 function extractPrice(text) {
-  const n = norm(text);
-  let m = n.match(/بين\s*([^\s]+(?:\s*(?:مليون|مليار|الف|ألف|k|ك|م))?)\s*(?:و|الى|إلى|حتى)\s*([^\s]+(?:\s*(?:مليون|مليار|الف|ألف|k|ك|م))?)/);
-  if (m) return { min: parseNumberWithUnit(m[1]), max: parseNumberWithUnit(m[2]), exact: null };
-  m = n.match(/(?:اقل من|أقل من|تحت|حتى)\s*([^\s]+(?:\s*(?:مليون|مليار|الف|ألف|k|ك|م))?)/);
+  // أرقام المساحة والهاتف ليست أسعاراً.
+  const n = removeAreaPhrases(text).replace(/0\d{8,}/g, " ");
+  const token = "([0-9]+(?:\\.[0-9]+)?\\s*(?:مليار|مليارات|مليون|ملايين|الف|k|ك|م)?)";
+  let m = n.match(new RegExp(`بين\\s*${token}\\s*(?:و|الى|حتى)\\s*${token}`));
+  if (m) {
+    const minMultiplier = priceUnitMultiplier(m[1]);
+    const maxMultiplier = priceUnitMultiplier(m[2]);
+    return {
+      min: parseNumberWithUnit(m[1], maxMultiplier),
+      max: parseNumberWithUnit(m[2], minMultiplier),
+      exact: null
+    };
+  }
+  m = n.match(new RegExp(`(?:اقل من|تحت|حتى)\\s*${token}`));
   if (m) return { min: null, max: parseNumberWithUnit(m[1]), exact: null };
-  m = n.match(/(?:اكثر من|أكثر من|فوق|على الاقل|على الأقل)\s*([^\s]+(?:\s*(?:مليون|مليار|الف|ألف|k|ك|م))?)/);
+  m = n.match(new RegExp(`(?:اكثر من|فوق|على الاقل)\\s*${token}`));
   if (m) return { min: parseNumberWithUnit(m[1]), max: null, exact: null };
-  const val = parseNumberWithUnit(text);
-  return { min: null, max: null, exact: val };
+  const withUnit = n.match(new RegExp(token));
+  if (withUnit && priceUnitMultiplier(withUnit[1]) !== 1) {
+    return { min: null, max: null, exact: parseNumberWithUnit(withUnit[1]) };
+  }
+  const plain = n.match(/\d{4,}(?:\.\d+)?/);
+  return { min: null, max: null, exact: plain ? +plain[0] : null };
+}
+function detectCurrency(text) {
+  if (/دولار|usd|\$/i.test(String(text))) return "USD";
+  if (/ليره|syp/i.test(norm(text))) return "SYP";
+  return null;
+}
+function normalizeCurrency(value) {
+  const n = norm(value || "");
+  if (n === "usd" || n.includes("دولار") || String(value).includes("$")) return "USD";
+  if (n === "syp" || n.includes("ليره")) return "SYP";
+  return null;
 }
 function stripIntent(text) {
   let x = text;
@@ -256,18 +277,45 @@ function extractCategories(text) {
   const n = norm(text);
   return Object.entries(CATEGORIES).filter(([, syns]) => has(n, syns)).map(([cat]) => cat);
 }
+function isNegatedBefore(text, idx) {
+  const before = text.slice(0, idx).trim();
+  if (!before) return false;
+  const tokens = before.split(/\s+/);
+  const negPhrases = NEG_PREFIXES.map(norm).filter(Boolean).sort((a, b) => b.length - a.length);
+  // النفي يلتصق بالميزة التالية له مباشرة، أو تفصله كلمات وصل قصيرة فقط
+  // («بدون وجود مصعد»). هكذا لا تنفي «بدون» في «بدون مصعد مع بلكون» البلكون،
+  // ولا تُقرأ «لا» داخل «فيلا» نفياً لأن المقارنة على كلمات كاملة.
+  const connectors = new Set(["وجود", "فيه", "فيها", "في", "يكون", "تكون", "به", "بها"]);
+  for (const phrase of negPhrases) {
+    const phraseTokens = phrase.split(/\s+/);
+    for (let gap = 0; gap <= 2; gap++) {
+      const end = tokens.length - gap;
+      const start = end - phraseTokens.length;
+      if (start < 0) continue;
+      if (tokens.slice(start, end).join(" ") !== phrase) continue;
+      if (tokens.slice(end).every(t => connectors.has(t))) return true;
+    }
+  }
+  return false;
+}
 function extractFeatures(text) {
   const n = norm(text);
-  const inc = {}, exc = {};
+  const events = {};
   for (const [key, syns] of Object.entries(FEATURES)) {
-    syns.forEach(s => {
-      const sn = norm(s);
-      if (!sn || !n.includes(sn)) return;
-      const idx = n.indexOf(sn);
-      const before = n.slice(Math.max(0, idx - 18), idx).trim();
-      const neg = NEG_PREFIXES.some(p => before.endsWith(norm(p)) || before.includes(norm(p) + " "));
-      if (neg) exc[key] = true; else inc[key] = true;
+    syns.forEach(syn => {
+      const sn = norm(syn);
+      if (!sn) return;
+      let idx = n.indexOf(sn);
+      while (idx !== -1) {
+        const neg = isNegatedBefore(n, idx);
+        if (!events[key] || idx >= events[key].idx) events[key] = { idx, neg };
+        idx = n.indexOf(sn, idx + sn.length);
+      }
     });
+  }
+  const inc = {}, exc = {};
+  for (const [key, event] of Object.entries(events)) {
+    if (event.neg) exc[key] = true; else inc[key] = true;
   }
   return { included: inc, excluded: exc };
 }
@@ -275,10 +323,44 @@ function extractFeatures(text) {
 // تصحيح المدينة
 function correctCity(text) {
   const n = norm(text);
-  for (const [wrong, correct] of Object.entries(CITY_CORRECTIONS)) {
+  // الأطول أولاً حتى يسبق «ريف الشام» كلمة «الشام».
+  const entries = Object.entries(CITY_CORRECTIONS).sort((a, b) => norm(b[0]).length - norm(a[0]).length);
+  for (const [wrong, correct] of entries) {
     if (n.includes(norm(wrong))) return correct;
   }
   return null;
+}
+function detectListingTypes(text) {
+  const n = norm(text);
+  const tokens = n.split(/\s+/);
+  const wantMarker = tokens.some(t => ["مطلوب", "مطلوبه", "مطلوبين", "طلب", "طلبات"].includes(t));
+  if (wantMarker) {
+    if (has(n, ["للايجار", "ايجار", "استيجار", "للاستيجار", "تاجير"])) {
+      return { listingType: "want_rent", listingTypes: ["want_rent"] };
+    }
+    if (has(n, ["شراء", "للشراء", "اشتري"])) {
+      return { listingType: "want_buy", listingTypes: ["want_buy"] };
+    }
+    return { listingType: null, listingTypes: ["want_buy", "want_rent"] };
+  }
+  let best = null;
+  for (const [type, syns] of Object.entries(LISTING_TYPES)) {
+    for (const syn of syns) {
+      const idx = n.indexOf(norm(syn));
+      if (idx !== -1 && (!best || idx < best.idx)) best = { type, idx };
+    }
+  }
+  if (best) return { listingType: best.type, listingTypes: [best.type] };
+  // بلا كلمة عملية: عروض فقط، لا تخلط إعلانات المطلوب معها.
+  return { listingType: null, listingTypes: ["sell", "rent"] };
+}
+function normalizeListingType(value) {
+  const n = norm(value || "");
+  if (n === "sell" || n === "للبيع") return "sell";
+  if (n === "rent" || n === "lease" || n === "للايجار" || n === "تاجير") return "rent";
+  if (n === "want_buy" || n === "مطلوب شراء") return "want_buy";
+  if (n === "want_rent" || n === "مطلوب للايجار" || n === "مطلوب ايجار") return "want_rent";
+  return n;
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -296,11 +378,14 @@ function parseQuery(query, allDistrictNames = []) {
   // كشف المدينة مع التصحيح
   let city = correctCity(clean);
   if (!city) {
-    city = (cities || []).find(c => n.includes(norm(c))) || null;
+    // الأطول أولاً حتى يسبق «ريف دمشق» كلمة «دمشق».
+    city = [...(cities || [])].sort((a, b) => norm(b).length - norm(a).length)
+      .find(c => n.includes(norm(c))) || null;
   }
 
   // كشف الحي من الكاش
-  const district = allDistrictNames.find(d => d && n.includes(norm(d))) || null;
+  const district = [...allDistrictNames].sort((a, b) => norm(b).length - norm(a).length)
+    .find(d => d && n.includes(norm(d))) || null;
 
   // بحث رقم هاتف جزئي
   const phoneMatch = clean.match(/0\d{3,}/);
@@ -309,7 +394,8 @@ function parseQuery(query, allDistrictNames = []) {
     raw: query,
     categories,
     // مصفوفة (OR)
-    listingType: Object.entries(LISTING_TYPES).find(([, syns]) => has(n, syns))?.[0] || null,
+    ...detectListingTypes(clean),
+    currency: detectCurrency(clean),
     city,
     district,
     area: extractArea(clean),
@@ -431,8 +517,10 @@ function hardPass(item, pq) {
     const lc = norm(item.category || "");
     if (!pq.categories.some(cat => lc === norm(cat))) return false;
   }
-  if (pq.listingType && item.type !== pq.listingType) return false;
-  if (pq.city && !norm(item.city || "").includes(norm(pq.city))) return false;
+  const allowedTypes = pq.listingTypes?.length ? pq.listingTypes : ["sell", "rent"];
+  if (!allowedTypes.includes(normalizeListingType(item.type))) return false;
+  if (pq.city && norm(item.city || "") !== norm(pq.city)) return false;
+  if (pq.currency && normalizeCurrency(item.currency) !== pq.currency) return false;
   if (pq.district && !norm(item.district || "").includes(norm(pq.district))) return false;
   const {
     area,
@@ -483,10 +571,10 @@ function score(listing, pq) {
   }
 
   // نوع العملية
-  if (pq.listingType && listing.type === pq.listingType) s += 15;
+  if (pq.listingType && normalizeListingType(listing.type) === pq.listingType) s += 15;
 
   // مدينة وحي
-  if (pq.city && norm(listing.city || "").includes(norm(pq.city))) s += 15;
+  if (pq.city && norm(listing.city || "") === norm(pq.city)) s += 15;
   if (pq.district && norm(listing.district || "").includes(norm(pq.district))) s += 20;
 
   // مساحة
@@ -599,7 +687,10 @@ function mergeUniqueResults(current = [], next = []) {
 function buildTags(pq) {
   const arr = [];
   pq.categories?.forEach(cat => arr.push(cat));
-  if (pq.listingType) arr.push(pq.listingType === "sell" ? "للبيع" : "للإيجار");
+  const typeLabels = { sell: "للبيع", rent: "للإيجار", want_buy: "مطلوب شراء", want_rent: "مطلوب للإيجار" };
+  if (pq.listingType) arr.push(typeLabels[pq.listingType] || pq.listingType);
+  else if (pq.listingTypes?.includes("want_buy")) arr.push("مطلوب");
+  if (pq.currency) arr.push(pq.currency === "USD" ? "دولار" : "ليرة");
   if (pq.city) arr.push(pq.city);
   if (pq.district) arr.push(pq.district);
   if (pq.area.exact) arr.push(pq.area.exact + " م²");
@@ -1002,7 +1093,7 @@ export default function SearchPage({
 
           {visibleResults.length > 0 ? visibleResults.map(item => <ListingCard key={item.id} item={item} favs={favs} toggleFav={toggleFav} onClick={() => { if (openDetail) openDetail(item, "search"); else { setDetail(item); setDetailPrevPage("search"); setPage("detail"); } }} />) : <div style={sx.s13(C)}>لم نجد إعلاناً مطابقاً. جرّب توسيع البحث أو حذف بعض الشروط.<div style={sx.s22}><button onClick={() => { setQuery(""); setResults(null); setTags([]); }} style={sx.s20(DC)}>بحث جديد</button></div></div>}
 
-          {canLoadMore && <LoadMoreButton loading={loadingMore} onClick={handleLoadMore} label="تحميل المزيد" />}
+          {canLoadMore && <LoadMoreButton loading={loadingMore} onPress={handleLoadMore} label="تحميل المزيد" />}
         </>}
 
         {loading && <div style={sx.s21(C)}>⏳ جارٍ البحث...</div>}
