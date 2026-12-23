@@ -9,6 +9,25 @@ import { uploadImportedImage, importListingRow, attachImportedImages } from "../
 import { deleteStoragePathsAdmin } from "../services/adminApi.js";
 import { S } from "../../shared/styles/primitives.js";
 
+// حسابا النشر الرسميان يتصدران قائمة «نشر باسم» دائماً بهذا الترتيب،
+// وبقية الحسابات بعدهما بترتيبها الحالي. المطابقة بالاسم بعد التطبيع
+// (حذف الفراغات الزائدة وتوحيد حالة الأحرف اللاتينية) دون تخمين معرّفات.
+const PINNED_PUBLISHER_NAMES = ["طابو أخضر", "BlaBlaDar"];
+function normalizePublisherName(name) {
+  return String(name ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+function sortPublishersPinnedFirst(users) {
+  const pinnedRank = new Map(PINNED_PUBLISHER_NAMES.map((name, i) => [normalizePublisherName(name), i]));
+  return [...users].sort((a, b) => {
+    const rankA = pinnedRank.get(normalizePublisherName(a?.name));
+    const rankB = pinnedRank.get(normalizePublisherName(b?.name));
+    if (rankA == null && rankB == null) return 0;
+    if (rankA == null) return 1;
+    if (rankB == null) return -1;
+    return rankA - rankB;
+  });
+}
+
 // ── حقول كل فئة ──────────────────────────────────────────────
 const CATEGORY_FIELDS = {
   "شقة": {
@@ -911,7 +930,7 @@ export default function ImporterPage({
       }));
     });
     fetchAdminUsers().then(data => {
-      if (data?.length) setAdminUsers(data);
+      if (data?.length) setAdminUsers(sortPublishersPinnedFirst(data));
     });
   }, [user?.role]);
 
