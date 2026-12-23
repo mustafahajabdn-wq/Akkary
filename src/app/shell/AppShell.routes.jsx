@@ -66,6 +66,7 @@ export default function AppRoutes({
   isFollowing,
   dark,
   setDark,
+  setLang,
   sbListings,
   hasMoreListings,
   loadMoreListings,
@@ -371,6 +372,7 @@ export default function AppRoutes({
                 {...common}
                 dark={dark}
                 setDark={setDark}
+                setLang={setLang}
                 shamcash={shamcash}
                 setShamcash={updateShamcash}
                 setUser={setUser}
