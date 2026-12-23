@@ -3,7 +3,7 @@
     "relation": ["delegate_permission/common.handle_all_urls"],
     "target": {
       "namespace": "android_app",
-      "package_name": "com.blabladar.app",
+      "package_name": "com.blabladar.realestate",
       "sha256_cert_fingerprints": [
         "5E:86:35:83:49:86:4A:05:C0:0C:F9:5E:BF:95:81:6D:DA:1B:C9:2D:09:2E:BE:EF:E8:E9:6E:68:03:AC:42:80"
       ]
