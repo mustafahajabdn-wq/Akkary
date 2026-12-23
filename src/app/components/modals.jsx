@@ -830,8 +830,6 @@ function ShareModal({
             {share.rooms && <span style={sx.s12}>🛏 {share.rooms}</span>}
             {share.area && <span style={sx.s13}>📐 {share.area}</span>}
           </div>
-
-          {share.phone && <div style={sx.s14}>📞 {share.phone}</div>}
         </div>
 
         <div style={sx.s15(_DC)}>{txt}</div>
