@@ -1,26 +1,30 @@
 import React, { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { C, getListingTypeStyle } from "../../shared/constants/colors.js";
+import { S } from "../../shared/styles/primitives.js";
 import { getSupabase } from "../../shared/services/supabaseClient.js";
 import { areaOf, matchScore } from "../../shared/utils/wantMatching.js";
 import { formatListingPrice } from "../../shared/utils/listingFormatters.js";
 
-// قسم مطابقة تلقائي يظهر عند فتح إعلان مطلوب (want_buy/want_rent).
-// للإدارة فقط: منطق المطابقة هو منطق الفرص الاستثمارية نفسه، وإظهاره
-// للعامة يكشف المطابقات ويتجاوز دور الإدارة في التواصل.
-// يُلغى من الإعدادات العامة: want_match_section_enabled = false
+// قسم مطابقة تلقائي يظهر للجميع عند فتح إعلان مطلوب (want_buy/want_rent)،
+// تحت قسم الأسئلة والأجوبة في صفحة التفاصيل.
+// الإدارة تتحكم بإظهاره وإخفائه فقط من الإعدادات العامة:
+// want_match_section_enabled = false يخفيه، وافتراضياً مفعّل.
+// لا تُجلب ولا تُعرض أي بيانات إدارية: لا هواتف ولا روابط مجموعات
+// ولا extra_fields؛ الجلب مقيد بالحقول العامة للإعلان فقط.
 const SUPPLY_TYPES = {
   want_buy: ["sell", "للبيع"],
   want_rent: ["rent", "للإيجار", "للايجار"]
 };
 
-export default function WantMatchSection({ item, user, enabled = true }) {
+export default function WantMatchSection({ item, DC, enabled = true }) {
+  if (!DC) DC = C;
   const location = useLocation();
   const [matches, setMatches] = useState(null); // null = جارٍ التحميل
-  const isAdmin = user?.role === "admin" || user?.isAdmin === true;
   const supplyTypes = SUPPLY_TYPES[item?.type];
 
   useEffect(() => {
-    if (!enabled || !isAdmin || !supplyTypes || !item?.city) {
+    if (!enabled || !supplyTypes || !item?.city) {
       setMatches([]);
       return;
     }
@@ -33,7 +37,7 @@ export default function WantMatchSection({ item, user, enabled = true }) {
       for (let offset = 0; offset < 3000; offset += 1000) {
         const { data, error } = await sb
           .from("listings")
-          .select("id,title,city,district,type,category,price,currency,extra_fields,total_area,created_at")
+          .select("id,title,city,district,type,category,price,currency,total_area,created_at")
           .eq("status", "active")
           .eq("admin_status", "approved")
           .eq("city", item.city)
@@ -54,47 +58,82 @@ export default function WantMatchSection({ item, user, enabled = true }) {
       setMatches(scored);
     })().catch(() => { if (!cancelled) setMatches([]); });
     return () => { cancelled = true; };
-  }, [enabled, isAdmin, item?.id, item?.type, item?.city]);
+  }, [enabled, item?.id, item?.type, item?.city]);
 
-  if (!enabled || !isAdmin || !supplyTypes) return null;
+  if (!enabled || !supplyTypes) return null;
+
+  // نفس نمط بطاقة الأسئلة والأجوبة في صفحة التفاصيل:
+  // بطاقة بيضاء بحدود DC.border، وعنوان 15/800، وبطاقات داخلية بخلفية DC.bg.
+  const sx = {
+    card: S.card(DC, { padding: 14, marginTop: 10, marginBottom: 0 }),
+    header: { ...S.centerBetween, marginBottom: 14 },
+    title: { fontSize: 15, fontWeight: 800, color: DC.text },
+    count: {
+      fontSize: 11,
+      fontWeight: 800,
+      color: C.primary,
+      background: "#E8F4F0",
+      borderRadius: 20,
+      padding: "3px 10px"
+    },
+    empty: { textAlign: "center", padding: 16, color: DC.text3, fontSize: 13 },
+    item: {
+      display: "block",
+      background: DC.bg,
+      borderRadius: 10,
+      padding: "12px 14px",
+      marginBottom: 12,
+      color: "inherit",
+      textDecoration: "none"
+    },
+    itemTitle: { fontSize: 13, fontWeight: 700, color: DC.text, lineHeight: 1.6 },
+    score: typeStyle => ({
+      fontSize: 11,
+      fontWeight: 800,
+      color: typeStyle.color,
+      background: typeStyle.bg,
+      borderRadius: 20,
+      padding: "3px 10px",
+      whiteSpace: "nowrap"
+    }),
+    meta: { fontSize: 11, color: DC.text3, marginTop: 4 },
+    reasons: { fontSize: 11, color: DC.text2, marginTop: 6, lineHeight: 1.8 },
+    warnings: { fontSize: 11, color: DC.text2, marginTop: 2, lineHeight: 1.8 }
+  };
 
   return (
-    <div style={{ margin: "12px 14px 0", background: "#F0FDF4", border: "1.5px solid #BBE3C8", borderRadius: 14, padding: 12, direction: "rtl" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
-        <strong style={{ fontSize: 13, color: "#14532D" }}>🔗 عروض مطابقة لهذا الطلب</strong>
-        <span style={{ fontSize: 10, fontWeight: 800, color: "#166534", background: "#DCFCE7", borderRadius: 20, padding: "3px 8px" }}>للإدارة فقط</span>
+    <div style={sx.card}>
+      <div style={sx.header}>
+        <div style={sx.title}>{"عروض مطابقة لهذا الطلب 🔗"}</div>
+        {matches?.length > 0 && <span style={sx.count}>{matches.length}</span>}
       </div>
       {matches === null ? (
-        <div style={{ fontSize: 11, color: "#64748B" }}>⏳ جارٍ البحث عن عروض مطابقة...</div>
+        <div style={sx.empty}>⏳ جارٍ البحث عن عروض مطابقة...</div>
       ) : matches.length === 0 ? (
-        <div style={{ fontSize: 11, color: "#64748B", lineHeight: 1.8 }}>
-          لا توجد عروض مطابقة حالياً بنفس المدينة ونوع العقار والعملية.
-        </div>
+        <div style={sx.empty}>لا توجد عروض مطابقة حالياً</div>
       ) : (
-        <div style={{ display: "grid", gap: 8 }}>
-          {matches.map(({ supply, result }) => (
-            <Link
-              key={supply.id}
-              to={`/listing/${encodeURIComponent(supply.id)}`}
-              state={{ from: location.pathname }}
-              style={{ display: "block", background: "#fff", border: "1px solid #D7E8DE", borderRadius: 11, padding: 10, color: "inherit", textDecoration: "none" }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-                <span style={{ fontSize: 12.5, fontWeight: 900, color: "#172B20", lineHeight: 1.6 }}>{supply.title || supply.category || "عرض"}</span>
-                <span style={{ fontSize: 11, fontWeight: 900, color: "#166534", whiteSpace: "nowrap" }}>{result.score}% توافق</span>
-              </div>
-              <div style={{ fontSize: 11, color: "#64748B", marginTop: 4 }}>
-                {[supply.city, supply.district].filter(Boolean).join(" · ")}
-                {areaOf(supply) ? ` · ${areaOf(supply)} م²` : ""}
-                {supply.price ? ` · ${formatListingPrice(supply)}` : ""}
-              </div>
-              <div style={{ fontSize: 10, color: "#475569", marginTop: 5, lineHeight: 1.8 }}>{result.reasons.join(" · ")}</div>
-              {result.warnings?.length > 0 && (
-                <div style={{ fontSize: 10, color: "#92400E", marginTop: 3, lineHeight: 1.7 }}>تنبيه: {result.warnings.join(" · ")}</div>
-              )}
-            </Link>
-          ))}
-        </div>
+        matches.map(({ supply, result }, index) => (
+          <Link
+            key={supply.id}
+            to={`/listing/${encodeURIComponent(supply.id)}`}
+            state={{ from: location.pathname }}
+            style={{ ...sx.item, marginBottom: index === matches.length - 1 ? 0 : 12 }}
+          >
+            <div style={{ ...S.centerBetween, gap: 8, alignItems: "flex-start" }}>
+              <span style={sx.itemTitle}>{supply.title || supply.category || "عرض"}</span>
+              <span style={sx.score(getListingTypeStyle(supply.type))}>{result.score}% توافق</span>
+            </div>
+            <div style={sx.meta}>
+              {[supply.city, supply.district].filter(Boolean).join(" · ")}
+              {areaOf(supply) ? ` · ${areaOf(supply)} م²` : ""}
+              {supply.price ? ` · ${formatListingPrice(supply)}` : ""}
+            </div>
+            <div style={sx.reasons}>{result.reasons.join(" · ")}</div>
+            {result.warnings?.length > 0 && (
+              <div style={sx.warnings}>تنبيه: {result.warnings.join(" · ")}</div>
+            )}
+          </Link>
+        ))
       )}
     </div>
   );
