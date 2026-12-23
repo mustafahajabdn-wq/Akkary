@@ -1331,6 +1331,10 @@ export function deleteTableRow(tableName, id) {
   return adminDelete(`/rest/v1/${tableName}?id=eq.${id}`);
 }
 
+export function deleteAllErrorLogs() {
+  return adminDelete("/rest/v1/error_logs?id=not.is.null");
+}
+
 export async function fetchAdminUserDetail(userId) {
   const [profiles, list] = await Promise.all([
     adminGet(`/rest/v1/profiles?id=eq.${userId}&select=*`, []),
