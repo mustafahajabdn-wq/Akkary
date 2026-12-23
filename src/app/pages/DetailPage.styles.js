@@ -177,6 +177,21 @@ export const DS = {
     alignItems: 'center',
     gap: 5
   },
+  whatsappShareButton: {
+    height: 34,
+    padding: '0 12px',
+    borderRadius: 20,
+    background: '#25D366',
+    border: 'none',
+    color: 'white',
+    fontSize: 12,
+    fontWeight: 800,
+    cursor: 'pointer',
+    fontFamily: 'Tajawal,sans-serif',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 5
+  },
   heroPricePill: {
     position: 'absolute',
     bottom: 10,
