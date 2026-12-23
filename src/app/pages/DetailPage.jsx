@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { C } from "../../shared/constants/colors.js";
 import { ImageGallery } from "../../shared/components/common/ImageGallery.jsx";
-import { formatListingPrice } from "../../shared/utils/listingFormatters.js";
+import { formatListingPrice, buildWhatsAppShareUrl } from "../../shared/utils/listingFormatters.js";
 import { RatingModal, ReportModal, ShareModal } from "../components/modals.jsx";
 import { QASection } from "../components/engagement.jsx";
 import { getDetailCache, setDetailCache, warmListingImages } from "../../shared/utils/cache.js";
@@ -934,6 +934,14 @@ function DetailPage({
 
             <button onClick={() => setShowShare(true)} style={DS.shareButton}>
               مشاركة
+            </button>
+
+            <button
+              onClick={() => window.open(buildWhatsAppShareUrl(item), "_blank", "noopener,noreferrer")}
+              style={DS.whatsappShareButton}
+              aria-label="مشاركة الإعلان عبر واتساب"
+            >
+              💬 واتساب
             </button>
           </div>
 
