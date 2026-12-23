@@ -1050,7 +1050,7 @@ export default function SearchPage({
     <div style={sx.s1(DC)} dir="rtl">
       <div style={{ background: C.primary, padding: "48px 16px 34px", position: "relative", overflow: "hidden" }}>
         <IslamicPattern opacity={0.1} color="#FFFFFF" />
-        <div style={sx.s2}><BackButton onClick={() => setPage ? setPage("home") : window.history.back()} /></div>
+        <div style={sx.s2}><BackButton onPress={() => setPage ? setPage("home") : window.history.back()} /></div>
         <div style={{ position: "relative", zIndex: 1 }}>
           <div style={sx.s3}>البحث الذكي</div>
           <div style={sx.s4(C)}>ابحث بطريقتك</div>
