@@ -28,7 +28,7 @@ const SETTING_LABELS = {
   max_listings_individual: "👤 حد الإعلانات — فردي",
   max_listings_office: "🏢 حد الإعلانات — مكتب",
   want_auto_approve: "🔍 نشر الطلبات مباشرة",
-  want_match_section_enabled: "🔗 قسم المطابقة عند فتح إعلان مطلوب (للإدارة)",
+  want_match_section_enabled: "🔗 قسم المطابقة عند فتح إعلان مطلوب",
   max_images: "🖼️ عدد الصور الأقصى",
   max_video_size_mb: "🎥 حجم الفيديو (MB)",
   reports_limit_to_hide_listing: "🚩 بلاغات الإخفاء التلقائي",
