@@ -131,7 +131,6 @@ export function getListingShareData(item, options = {}) {
     location: formatListingLocation(item),
     rooms: formatListingRooms(item),
     area: formatListingArea(item),
-    phone: getListingPhone(item),
     url: getListingUrl(item, options.baseUrl),
   };
 }
@@ -145,7 +144,6 @@ export function buildListingShareText(item, options = {}) {
     data.location ? `📍 ${data.location}` : "",
     data.rooms ? `🛏 ${data.rooms}` : "",
     data.area ? `📐 ${data.area}` : "",
-    data.phone ? `📞 ${data.phone}` : "",
     "",
     `🔗 ${data.url}`,
     "",
@@ -153,6 +151,10 @@ export function buildListingShareText(item, options = {}) {
   ]
     .filter((line) => line !== "")
     .join("\n");
+}
+
+export function buildWhatsAppShareUrl(item, options = {}) {
+  return "https://wa.me/?text=" + encodeURIComponent(buildListingShareText(item, options));
 }
 
 export default {
@@ -164,4 +166,5 @@ export default {
   getListingUrl,
   getListingShareData,
   buildListingShareText,
+  buildWhatsAppShareUrl,
 };
