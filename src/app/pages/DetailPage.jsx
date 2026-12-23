@@ -19,6 +19,7 @@ import { getAppSettings } from "../../shared/services/appConfigService.js";
 
 import { DS, getDetailStyles } from "./DetailPage.styles.js";
 import DetailInfoTab from "./DetailInfoTab.jsx";
+import WantMatchSection from "../components/WantMatchSection.jsx";
 
 
 function resolveFacebookContact(item, isAdminViewer = false) {
@@ -258,6 +259,7 @@ function DetailPage({
   const [showRating, setShowRating] = useState(false);
   const [activePhone, setActivePhone] = useState(0);
   const [contactNumbersEnabled, setContactNumbersEnabled] = useState(true);
+  const [wantMatchEnabled, setWantMatchEnabled] = useState(true);
   const [contactSettingsLoaded, setContactSettingsLoaded] = useState(false);
 
   useEffect(() => {
@@ -265,6 +267,7 @@ function DetailPage({
     getAppSettings().then(settings => {
       if (cancelled) return;
       setContactNumbersEnabled(String(settings?.contact_numbers_login_required ?? "true") === "true");
+      setWantMatchEnabled(String(settings?.want_match_section_enabled ?? "true") !== "false");
       setContactSettingsLoaded(true);
     }).catch(() => {
       if (!cancelled) { setContactNumbersEnabled(true); setContactSettingsLoaded(true); }
@@ -1081,6 +1084,10 @@ function DetailPage({
                 : "يعرض نسخة محفوظة — سيتحدث تلقائياً عند الاتصال"}
             </span>
           </div>
+        )}
+
+        {(item?.type === "want_buy" || item?.type === "want_rent") && (
+          <WantMatchSection item={item} user={user} enabled={wantMatchEnabled} />
         )}
 
         {tab === "details" && (
