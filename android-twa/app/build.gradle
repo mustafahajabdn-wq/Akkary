@@ -30,3 +30,20 @@ android {
 dependencies {
     implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
 }
+
+def keystorePropsFile = file(System.getenv("TABU_KEYSTORE_PROPS") ?: "keystore.properties")
+if (keystorePropsFile.exists()) {
+    def props = new Properties()
+    props.load(new FileInputStream(keystorePropsFile))
+    android {
+        signingConfigs {
+            release {
+                storeFile file(props['storeFile'])
+                storePassword props['storePassword']
+                keyAlias props['keyAlias']
+                keyPassword props['keyPassword']
+            }
+        }
+        buildTypes { release { signingConfig signingConfigs.release } }
+    }
+}
