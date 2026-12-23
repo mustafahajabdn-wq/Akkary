@@ -9,23 +9,18 @@
   ],
   "functions": {
     "api/admin/request.js": {
-      "memory": 512,
       "maxDuration": 10
     },
     "api/admin/upload.js": {
-      "memory": 1024,
       "maxDuration": 30
     },
     "api/sitemap.xml.js": {
-      "memory": 512,
       "maxDuration": 10
     },
     "api/listing-page.js": {
-      "memory": 512,
       "maxDuration": 10
     },
     "api/area-page.js": {
-      "memory": 512,
       "maxDuration": 10
     }
   },
