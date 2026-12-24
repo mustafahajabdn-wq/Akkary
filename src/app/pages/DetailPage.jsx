@@ -1316,6 +1316,11 @@ function DetailPage({
                 return;
               }
 
+              if (sellerId === user.id) {
+                alert("هذا إعلانك — لا يمكنك مراسلة نفسك");
+                return;
+              }
+
               try {
                 const res = await findOrCreateConversationForListing(user.id, sellerId, item.id);
                 const conv = res?.conv;
