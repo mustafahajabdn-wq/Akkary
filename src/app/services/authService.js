@@ -159,9 +159,17 @@ export async function getCurrentAuthUser(options = {}) {
   return getCachedAuthUser(options);
 }
 
-export async function getAccessToken() {
+export async function getAccessToken(forceRefresh = false) {
   const sb = getSupabase();
   if (!sb) return null;
+  if (forceRefresh) {
+    // عند رفض الخادم الرمز (401) أثناء رفع صورة: جدّد الجلسة مرة
+    // بدل فشل الرفع كله.
+    try {
+      const { data } = await sb.auth.refreshSession();
+      if (data?.session?.access_token) return data.session.access_token;
+    } catch {}
+  }
   const fresh = await sb.auth.getSession();
   return fresh?.data?.session?.access_token || null;
 }
