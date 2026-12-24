@@ -1308,7 +1308,7 @@ function DetailPage({
                 alert("خطأ:" + (convErr?.message || "تعذر إنشاء المحادثة"));
               }
             }}
-            style={DS.chatButton}
+            style={{ ...DS.chatButton, minWidth: 0 }}
           >
             {"💬 مراسلة"}
           </button>
@@ -1343,6 +1343,23 @@ function DetailPage({
             if (!contactSettingsLoaded || (!canSeeContactNumbers && !contactNumbersEnabled)) return null;
             if (canSeeContactNumbers && !ph) return null;
             const contactLabel = canSeeContactNumbers ? ph : "سجل دخول لعرض الرقم";
+            // تثبيت حجم الزرين في الحالتين: بلا حد أدنى لمحتوى النص،
+            // فلا ينكمش الزر عند عدم تسجيل الدخول ولا يتغير ارتفاعه.
+            const contactLabelStyle = {
+              ...DS.phoneLabel,
+              maxWidth: "100%",
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              textAlign: "center",
+              direction: canSeeContactNumbers ? "ltr" : "rtl"
+            };
+            const contactWrapStyle = {
+              position: "relative",
+              flex: "1 1 0",
+              minWidth: 0,
+              display: "flex"
+            };
 
             // شارة «N إعلان» زر مستقل فوق زر الاتصال/الواتساب: نقرها يفتح
             // كل إعلانات هذا الرقم، ولا يفتح الاتصال ولا محادثة واتساب.
@@ -1382,7 +1399,7 @@ function DetailPage({
 
             return (
               <>
-                <div style={{ position: "relative", flex: 1, display: "flex" }}>
+                <div style={contactWrapStyle}>
                   <button
                     onClick={() => {
                       if (!canSeeContactNumbers) { setPage("login"); return; }
@@ -1390,15 +1407,15 @@ function DetailPage({
                       window.open("tel:" + ph);
                       if (item?.id) incrementPhoneClicks(item.id);
                     }}
-                    style={{ ...DS.phoneButton(DC), width: "100%" }}
+                    style={{ ...DS.phoneButton(DC), width: "100%", minWidth: 0, minHeight: 58 }}
                   >
                     <span>{"📞"}</span>
-                    <span style={DS.phoneLabel}>{contactLabel}</span>
+                    <span style={contactLabelStyle}>{contactLabel}</span>
                   </button>
                   {phoneAdBadge({ background: "#E8F4F0", color: "#1A4A2E" })}
                 </div>
 
-                <div style={{ position: "relative", flex: 1, display: "flex" }}>
+                <div style={contactWrapStyle}>
                   <button
                     onClick={() => {
                       if (!canSeeContactNumbers) { setPage("login"); return; }
@@ -1408,10 +1425,10 @@ function DetailPage({
                       window.open("https://wa.me/" + waNumber, "_blank", "noopener,noreferrer");
                       if (item?.id) incrementWhatsappClicks(item.id);
                     }}
-                    style={{ ...DS.whatsappButton, width: "100%" }}
+                    style={{ ...DS.whatsappButton, width: "100%", minWidth: 0, minHeight: 58 }}
                   >
                     <span>{"💬"}</span>
-                    <span style={DS.phoneLabel}>{contactLabel}</span>
+                    <span style={contactLabelStyle}>{contactLabel}</span>
                   </button>
                   {phoneAdBadge({ background: "rgba(255,255,255,0.24)", color: "white" })}
                 </div>
