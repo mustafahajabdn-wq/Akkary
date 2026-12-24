@@ -84,6 +84,10 @@ function SellerShamcashQR({ code }) {
   );
 }
 
+// عدد إعلانات البائع الظاهرة محفوظ خارج المكوّن بحسب البائع حتى لا تعود
+// القائمة قصيرة عند فتح إعلان والرجوع إليها.
+const sellerListState = { sellerId: null, visibleCount: 20 };
+
 function SellerProfilePage({
   openDetail,
   seller,
@@ -109,7 +113,13 @@ function SellerProfilePage({
     routeSellerId ||
     null;
 
-  const [visibleCount, setVisibleCount] = useState(20);
+  const [visibleCount, setVisibleCount] = useState(
+    sellerListState.sellerId === sellerId ? sellerListState.visibleCount : 20
+  );
+  useEffect(() => {
+    sellerListState.sellerId = sellerId;
+    sellerListState.visibleCount = visibleCount;
+  }, [sellerId, visibleCount]);
   const [showRating, setShowRating] = useState(false);
   const [showReport, setShowReport] = useState(false);
   const [hasReported, setHasReported] = useState(false);
