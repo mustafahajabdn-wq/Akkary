@@ -1,6 +1,7 @@
 // معالجة ورفع صور الإعلان بشكل موثوق:
-// - إعادة ترميز دائمة إلى JPEG: تنزع EXIF وإحداثيات GPS وتضيف العلامة
-//   المائية دائماً. لا يُرفع الملف الأصلي أبداً، حتى لو كان أصغر.
+// - إعادة ترميز دائمة إلى JPEG: تنزع EXIF وإحداثيات GPS وتضغط الصورة
+//   دون أي علامة مائية. لا يُرفع الملف الأصلي أبداً، حتى لو كان أصغر.
+// - يبدأ الرفع فور تجهيز كل صورة وقبل إنشاء الإعلان، فيكون النشر إرفاقاً فقط.
 // - رفع REST بـ XHR لتقدّم حقيقي لكل صورة، مع إعادة محاولة تلقائية
 //   عند انقطاع الشبكة وانتظار عودة الاتصال، وتوازٍ محدود.
 // - مسارات حتمية: إعادة رفع الصورة نفسها تكتب فوق ملفها لا تنشئ يتيماً.
@@ -12,7 +13,8 @@ import {
   fileFingerprint,
   isAuthUploadError,
   isRetryableUploadError,
-  qualitySteps,
+  nextJpegQuality,
+  preuploadImagePath,
   retryDelayMs,
   scaledDimensions,
   shortHash,
@@ -20,48 +22,6 @@ import {
 
 const BUCKET = "listing-images";
 const UPLOAD_TIMEOUT_MS = 90000;
-
-function drawRoundedRect(ctx, x, y, width, height, radius) {
-  const r = Math.min(radius, width / 2, height / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + width - r, y);
-  ctx.quadraticCurveTo(x + width, y, x + width, y + r);
-  ctx.lineTo(x + width, y + height - r);
-  ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
-  ctx.lineTo(x + r, y + height);
-  ctx.quadraticCurveTo(x, y + height, x, y + height - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.closePath();
-}
-
-function addWatermark(ctx, width, height) {
-  const label = "طابو أخضر";
-  const fontSize = Math.max(22, Math.round(Math.min(width, height) * 0.04));
-  const padX = Math.round(fontSize * 0.7);
-  const padY = Math.round(fontSize * 0.45);
-  const margin = Math.max(18, Math.round(fontSize * 0.8));
-  ctx.save();
-  ctx.direction = "rtl";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.font = `700 ${fontSize}px Arial, Tahoma, sans-serif`;
-  const textWidth = ctx.measureText(label).width;
-  const boxWidth = Math.round(textWidth + padX * 2);
-  const boxHeight = Math.round(fontSize + padY * 2);
-  const x = Math.round((width - boxWidth) / 2);
-  const y = height - boxHeight - margin;
-  ctx.shadowColor = "rgba(0,0,0,0.18)";
-  ctx.shadowBlur = Math.max(8, Math.round(fontSize * 0.35));
-  ctx.fillStyle = "rgba(22, 163, 74, 0.82)";
-  drawRoundedRect(ctx, x, y, boxWidth, boxHeight, Math.round(boxHeight / 2));
-  ctx.fill();
-  ctx.shadowColor = "transparent";
-  ctx.fillStyle = "rgba(255,255,255,0.98)";
-  ctx.fillText(label, x + boxWidth / 2, y + boxHeight / 2 + 1);
-  ctx.restore();
-}
 
 async function decodeImage(file) {
   // createImageBitmap مع imageOrientation يطبّق اتجاه EXIF على البكسلات،
@@ -93,7 +53,11 @@ async function decodeImage(file) {
   }
 }
 
-function canvasToBlob(canvas, quality) {
+async function canvasToBlob(canvas, quality) {
+  // OffscreenCanvas يرمّز بصورة غير متزامنة ولا يجمّد تمرير الواجهة.
+  if (typeof canvas.convertToBlob === "function") {
+    return canvas.convertToBlob({ type: "image/jpeg", quality });
+  }
   return new Promise((resolve, reject) => {
     canvas.toBlob(
       blob => (blob ? resolve(blob) : reject(new Error("تعذر ضغط الصورة"))),
@@ -103,8 +67,18 @@ function canvasToBlob(canvas, quality) {
   });
 }
 
+function makeCanvas(width, height) {
+  if (typeof OffscreenCanvas === "function") {
+    try { return new OffscreenCanvas(width, height); } catch { /* نكمل بالعادية */ }
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  return canvas;
+}
+
 /**
- * تحويل أي صورة مقبولة إلى JPEG مضغوطة بعلامة مائية وبلا EXIF/GPS.
+ * تحويل أي صورة مقبولة إلى JPEG مضغوطة بلا علامة مائية وبلا EXIF/GPS.
  * إن تعذّر فكّ الصيغة في هذا المتصفح (HEIC على كروم غالباً) نرمي خطأ
  * واضحاً بدل رفع الأصلية ببيانات موقع صاحبها.
  */
@@ -125,20 +99,20 @@ export async function processImageFile(file) {
     let { width, height } = scaledDimensions(srcW, srcH);
     let blob = null;
 
-    // جرّب الجودات تنازلياً، وإن بقي الحجم كبيراً صغّر الأبعاد مرة أخرى.
+    // ترميز أول بجودة عالية، وثانٍ فقط عند الحاجة وبجودة محسوبة من
+    // حجم الأول. هذا أسرع بكثير من تجربة أربع جودات لكل صورة.
     for (let round = 0; round < 3; round++) {
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
+      const canvas = makeCanvas(width, height);
       const ctx = canvas.getContext("2d", { alpha: false });
       if (!ctx) throw new Error("تعذر تجهيز الصورة");
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, width, height);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "medium";
       ctx.drawImage(bitmap, 0, 0, width, height);
-      addWatermark(ctx, width, height);
-      for (const q of qualitySteps()) {
-        blob = await canvasToBlob(canvas, q);
-        if (blob.size <= TARGET_IMAGE_BYTES) break;
+      blob = await canvasToBlob(canvas, 0.82);
+      if (blob.size > TARGET_IMAGE_BYTES && blob.size <= TARGET_IMAGE_BYTES * 1.8) {
+        blob = await canvasToBlob(canvas, nextJpegQuality(0.82, blob.size));
       }
       canvas.width = 1;
       canvas.height = 1;
@@ -166,6 +140,8 @@ export async function processImageFile(file) {
 export function listingImagePath(userId, listingId, file) {
   return `${userId}/${listingId}-${shortHash(fileFingerprint(file))}.jpg`;
 }
+
+export { preuploadImagePath };
 
 function publicUrlForPath(path) {
   return `${String(SUPABASE_URL).replace(/\/+$/, "")}/storage/v1/object/public/${BUCKET}/${path}`;
