@@ -6,6 +6,10 @@ import { LoadMoreButton } from "../../shared/components/common/LoadMoreButton.js
 import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import { S } from "../../shared/styles/primitives.js";
 
+// عدد الإعلانات الظاهرة محفوظ خارج المكوّن حتى لا تعود القائمة قصيرة
+// عند فتح إعلان والرجوع إليها.
+let favsVisibleCount = 20;
+
 function FavsPage({
   favs,
   setPage,
@@ -78,7 +82,8 @@ function FavsPage({
 
   if (!DC) DC = C;
 
-  const [visibleCount, setVisibleCount] = React.useState(20);
+  const [visibleCount, setVisibleCount] = React.useState(favsVisibleCount);
+  React.useEffect(() => { favsVisibleCount = visibleCount; }, [visibleCount]);
   const baseList = allListings || [];
   const items = baseList.filter(l => favs?.includes(Number(l.id)) || favs?.includes(String(l.id)));
 
