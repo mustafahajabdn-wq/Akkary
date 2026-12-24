@@ -1,4 +1,21 @@
 User-agent: *
 Allow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /login
+Disallow: /profile
+Disallow: /messages
+Disallow: /chat
+Disallow: /notifications
+Disallow: /settings
+Disallow: /favorites
+Disallow: /my-listings
+Disallow: /add-listing
+Disallow: /add-choice
+Disallow: /wanted
+Disallow: /saved-searches
+Disallow: /login-history
+Disallow: /following
+Disallow: /blocked
 
 Sitemap: https://www.blabladar.com/sitemap.xml
