@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { C, getListingTypeStyle } from "../../shared/constants/colors.js";
 import { S } from "../../shared/styles/primitives.js";
 import { getSupabase } from "../../shared/services/supabaseClient.js";
@@ -19,7 +19,6 @@ const SUPPLY_TYPES = {
 
 export default function WantMatchSection({ item, DC, enabled = true }) {
   if (!DC) DC = C;
-  const location = useLocation();
   const [matches, setMatches] = useState(null); // null = جارٍ التحميل
   const supplyTypes = SUPPLY_TYPES[item?.type];
 
@@ -116,7 +115,7 @@ export default function WantMatchSection({ item, DC, enabled = true }) {
           <Link
             key={supply.id}
             to={`/listing/${encodeURIComponent(supply.id)}`}
-            state={{ from: location.pathname }}
+            state={{ fromApp: true }}
             style={{ ...sx.item, marginBottom: index === matches.length - 1 ? 0 : 12 }}
           >
             <div style={{ ...S.centerBetween, gap: 8, alignItems: "flex-start" }}>
