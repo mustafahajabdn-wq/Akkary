@@ -202,7 +202,8 @@ export async function fetchListingDetail(listingId, options = {}) {
     query = query
       .eq("status", "active")
       .eq("admin_status", "approved")
-      .lte("created_at", new Date().toISOString());
+      .lte("created_at", new Date().toISOString())
+      .or(`expires_at.is.null,expires_at.gte.${new Date().toISOString().slice(0, 10)}`);
   }
 
   const { data, error } = await query.maybeSingle();
@@ -412,6 +413,7 @@ export async function countActiveListingsByPhone(phone) {
     .eq("status", "active")
     .eq("admin_status", "approved")
     .lte("created_at", new Date().toISOString())
+    .or(`expires_at.is.null,expires_at.gte.${new Date().toISOString().slice(0, 10)}`)
     .or(`phone.in.(${values}),phone2.in.(${values})`);
 
   if (error) {
@@ -440,6 +442,7 @@ export async function fetchActiveListingsByPhone(phone, { limit = 50, offset = 0
     .eq("status", "active")
     .eq("admin_status", "approved")
     .lte("created_at", new Date().toISOString())
+    .or(`expires_at.is.null,expires_at.gte.${new Date().toISOString().slice(0, 10)}`)
     .or(`phone.in.(${values}),phone2.in.(${values})`)
     .order("created_at", { ascending: false })
     .order("id", { ascending: false })
@@ -464,7 +467,8 @@ export async function fetchApprovedActiveListingsCount() {
     })
     .eq("status", "active")
     .eq("admin_status", "approved")
-    .lte("created_at", new Date().toISOString());
+    .lte("created_at", new Date().toISOString())
+    .or(`expires_at.is.null,expires_at.gte.${new Date().toISOString().slice(0, 10)}`);
 
   return count || 0;
 }
@@ -527,6 +531,9 @@ function isFilledFilterValue(value) {
   return value !== undefined && value !== null && value !== "" && value !== "الكل" && value !== "newest";
 }
 
+function notExpiredOrFilter() {
+  return `expires_at.is.null,expires_at.gte.${new Date().toISOString().slice(0, 10)}`;
+}
 function escapePostgrestLikeValue(value) {
   return String(value).replace(/[%*_]/g, "").replace(/[(),]/g, "").trim();
 }
@@ -603,9 +610,19 @@ function getCategoryFilterValues(value) {
   return [v];
 }
 
+function filterNumber(value) {
+  if (!isFilledFilterValue(value)) return null;
+  const western = String(value)
+    .replace(/[٠-٩]/g, d => "0123456789"["٠١٢٣٤٥٦٧٨٩".indexOf(d)])
+    .replace(/[۰-۹]/g, d => "0123456789"["۰۱۲۳۴۵۶۷۸۹".indexOf(d)])
+    .replace(/,/g, "");
+  const n = Number(western);
+  return Number.isFinite(n) ? n : null;
+}
 function buildAreaRangeOrFilter(minArea, maxArea) {
-  const min = isFilledFilterValue(minArea) ? Number(minArea) : null;
-  const max = isFilledFilterValue(maxArea) ? Number(maxArea) : null;
+  let min = filterNumber(minArea);
+  let max = filterNumber(maxArea);
+  if (min !== null && max !== null && min > max) [min, max] = [max, min];
 
   if ((min !== null && !Number.isFinite(min)) || (max !== null && !Number.isFinite(max))) return "";
   if (min === null && max === null) return "";
@@ -647,12 +664,16 @@ function applyApprovedListingsQueryFilters(query, filterInput = {}) {
 
   if (hasCurrencyFilter) query = query.eq("currency", advanced.currency);
 
-  if (pricedOnly || hasPriceRange || hasCurrencyFilter) {
+  // اختيار العملة وحده لا يحذف «السعر عند التواصل» (0).
+  if (pricedOnly || hasPriceRange) {
     query = query.gt("price", 0);
   }
 
-  if (isFilledFilterValue(advanced.minPrice)) query = query.gte("price", Number(advanced.minPrice));
-  if (isFilledFilterValue(advanced.maxPrice)) query = query.lte("price", Number(advanced.maxPrice));
+  let minPrice = filterNumber(advanced.minPrice);
+  let maxPrice = filterNumber(advanced.maxPrice);
+  if (minPrice !== null && maxPrice !== null && minPrice > maxPrice) [minPrice, maxPrice] = [maxPrice, minPrice];
+  if (minPrice !== null) query = query.gte("price", minPrice);
+  if (maxPrice !== null) query = query.lte("price", maxPrice);
 
   const areaRangeOr = buildAreaRangeOrFilter(advanced.minArea, advanced.maxArea);
   if (areaRangeOr) query = query.or(areaRangeOr);
@@ -670,7 +691,14 @@ function applyApprovedListingsQueryFilters(query, filterInput = {}) {
   else if (floorList.length > 1) query = query.in("floor", floorList);
 
   const ownership = normalizeTextSearchValue(advanced.ownership);
-  if (ownership) query = query.ilike("ownership", `%${ownership}%`);
+  if (ownership) {
+    // «طابو نظامي (أخضر)» يطابق «طابو أخضر» و«طابو نظامي» معاً.
+    if (ownership.includes("نظامي") || ownership.includes("أخضر") || ownership.includes("اخضر")) {
+      query = query.or("ownership.ilike.%نظامي%,ownership.ilike.%أخضر%,ownership.ilike.%اخضر%");
+    } else {
+      query = query.ilike("ownership", `%${ownership}%`);
+    }
+  }
 
   const facingOr = buildFacingOrFilter(advanced.facing);
   if (facingOr) query = query.or(facingOr);
@@ -680,10 +708,10 @@ function applyApprovedListingsQueryFilters(query, filterInput = {}) {
   if (isFilledFilterValue(advanced.heating)) query = query.eq("heating", advanced.heating);
 
   if (advanced.elevator === "يوجد") query = query.eq("elevator", true);
-  if (advanced.elevator === "لا يوجد") query = query.eq("elevator", false);
+  if (advanced.elevator === "لا يوجد") query = query.or("elevator.is.null,elevator.eq.false");
 
   if (advanced.parking === "يوجد") query = query.eq("parking", true);
-  if (advanced.parking === "لا يوجد") query = query.eq("parking", false);
+  if (advanced.parking === "لا يوجد") query = query.or("parking.is.null,parking.eq.false");
 
   if (advanced.furnished === "مفروش") query = query.eq("furnished", "مفروش");
   if (advanced.furnished === "غير مفروش") query = query.neq("furnished", "مفروش");
@@ -709,7 +737,8 @@ export async function fetchApprovedListingsPage({
     .select("*, profiles(id,name,verified,account_type,phone), listing_images(url,is_main)")
     .eq("status", "active")
     .eq("admin_status", "approved")
-    .lte("created_at", new Date().toISOString());
+    .lte("created_at", new Date().toISOString())
+    .or(notExpiredOrFilter());
 
   query = applyApprovedListingsQueryFilters(query, filters);
 
