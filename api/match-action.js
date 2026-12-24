@@ -1,13 +1,14 @@
 import { buildAdminHeaders, buildSupabaseUrl } from "./_lib/adminUtils.js";
 import { isValidDemandToken } from "./_lib/matchToken.js";
+import { applyMatchOptout, normalizePhone, readMatchOptouts } from "./_lib/matchOptouts.js";
 
 // روابط خيارات رسالة التطابقات: المزيد / إيقاف / احذف رقمي.
 // GET يعرض صفحة تأكيد فقط ولا ينفّذ شيئاً، حتى لا تُفعّل معاينة واتساب
 // للرابط أو ماسحات الروابط الإجراء عند إرسال الرسالة. التنفيذ عند POST
 // من زر التأكيد، وبعد التحقق خادمياً من الرمز السرّي الخاص بالطلب
 // (مشتق بـHMAC خادمياً ولا يُحفظ في قاعدة البيانات). حالة الإيقاف وطلبات
-// المزيد تُحفظ في app_settings تحت investment_match_optouts_v1.
-const OPTOUTS_KEY = "investment_match_optouts_v1";
+// المزيد تُحفظ في جدول match_optouts (صف لكل إجراء)، مع قراءة المفتاح
+// القديم investment_match_optouts_v1 احتياطاً وترحيله عند أول كتابة.
 const ACTIONS = {
   more: {
     title: "طلب المزيد من العروض",
@@ -75,48 +76,6 @@ function invalidPage() {
   });
 }
 
-function parseJsonValue(value) {
-  if (value && typeof value === "object") return value;
-  if (typeof value !== "string" || !value.trim()) return null;
-  try { return JSON.parse(value); } catch { return null; }
-}
-
-function normalizePhone(value) {
-  let digits = String(value ?? "").replace(/\D/g, "");
-  if (!digits || digits === "0999999999") return "";
-  if (digits.startsWith("00963")) digits = digits.slice(2);
-  else if (digits.startsWith("09")) digits = "963" + digits.slice(1);
-  else if (/^9\d{8}$/.test(digits)) digits = "963" + digits;
-  return /^9639\d{8}$/.test(digits) && digits !== "963999999999" ? digits : "";
-}
-
-async function readOptouts() {
-  const response = await fetch(
-    buildSupabaseUrl(`/rest/v1/app_settings?select=value&key=eq.${OPTOUTS_KEY}&limit=1`),
-    { headers: buildAdminHeaders() }
-  );
-  if (!response.ok) throw new Error("Unable to read match opt-outs");
-  const rows = await response.json().catch(() => []);
-  const parsed = parseJsonValue(Array.isArray(rows) ? rows[0]?.value : null) || {};
-  return {
-    stopped_searches: parsed.stopped_searches && typeof parsed.stopped_searches === "object" ? parsed.stopped_searches : {},
-    blocked_phones: parsed.blocked_phones && typeof parsed.blocked_phones === "object" ? parsed.blocked_phones : {},
-    more_requests: parsed.more_requests && typeof parsed.more_requests === "object" ? parsed.more_requests : {}
-  };
-}
-
-async function writeOptouts(value) {
-  const response = await fetch(buildSupabaseUrl("/rest/v1/app_settings?on_conflict=key"), {
-    method: "POST",
-    headers: buildAdminHeaders({
-      "Content-Type": "application/json",
-      Prefer: "resolution=merge-duplicates,return=minimal"
-    }),
-    body: JSON.stringify({ key: OPTOUTS_KEY, value: JSON.stringify(value) })
-  });
-  if (!response.ok) throw new Error("Unable to save match opt-outs");
-}
-
 async function phoneOfDemand(demandId) {
   const response = await fetch(
     buildSupabaseUrl(`/rest/v1/listings?select=phone,phone2&id=eq.${encodeURIComponent(demandId)}&limit=1`),
@@ -153,7 +112,7 @@ export default async function handler(req, res) {
     if (!isValidDemandToken(demandId, token)) {
       return sendPage(res, invalidPage());
     }
-    const optouts = await readOptouts();
+    const { state: optouts } = await readMatchOptouts();
 
     const spec = ACTIONS[action];
     if (req.method !== "POST") {
@@ -165,15 +124,17 @@ export default async function handler(req, res) {
       }));
     }
 
-    const now = new Date().toISOString();
     if (action === "stop") {
-      optouts.stopped_searches[demandId] = { stopped_at: now, stopped_by: "user_link" };
-      delete optouts.more_requests[demandId];
+      const phone = await phoneOfDemand(demandId);
+      await applyMatchOptout({
+        action: "stop_search", phone, demandId, source: "user_link", actor: "user_link"
+      });
     } else if (action === "delete") {
       const phone = await phoneOfDemand(demandId);
       if (!phone) return sendPage(res, invalidPage());
-      optouts.blocked_phones[phone] = { blocked_at: now, blocked_by: "user_link" };
-      delete optouts.more_requests[demandId];
+      await applyMatchOptout({
+        action: "block_phone", phone, demandId, source: "user_link", actor: "user_link"
+      });
     } else if (action === "more") {
       const phone = await phoneOfDemand(demandId);
       if (optouts.stopped_searches[demandId] || (phone && optouts.blocked_phones[phone])) {
@@ -182,13 +143,10 @@ export default async function handler(req, res) {
           text: "رسائل التطابقات موقوفة لهذا الطلب، فلن نرسل عروضاً إضافية. للاستفسار ردّ على رسالة واتساب."
         }));
       }
-      const previous = optouts.more_requests[demandId];
-      optouts.more_requests[demandId] = {
-        requested_at: now,
-        count: (Number(previous?.count) || 0) + 1
-      };
+      await applyMatchOptout({
+        action: "more_request", phone, demandId, source: "user_link", actor: "user_link"
+      });
     }
-    await writeOptouts(optouts);
     return sendPage(res, page({ title: spec.doneTitle, text: spec.doneText }));
   } catch {
     return sendPage(res, page({
