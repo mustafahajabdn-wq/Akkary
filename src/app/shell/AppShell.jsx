@@ -19,6 +19,7 @@ import { LoginGateSheet, DeniedNotificationSheet } from "./AppShellModals.jsx";
 import { getPageFromPath, pageToRoute } from "./routes.js";
 import { getAppShellStyles } from "./AppShell.styles.js";
 import AppRoutes from "./AppShell.routes.jsx";
+import SeoAreaLinks from "../components/SeoAreaLinks.jsx";
 import { AdminApp } from "./adminBoundary.jsx";
 import { trackPageView } from "../../shared/services/metaPixel.js";
 
@@ -840,6 +841,10 @@ export default function AppShell() {
           AdminApp={AdminApp}
           Protected={Protected}
         />
+
+        {(page === "home" || page === "search" || page === "about") && (
+          <SeoAreaLinks listings={sbListings} DC={DC} />
+        )}
 
         <LoginGateSheet
           open={loginGate}
