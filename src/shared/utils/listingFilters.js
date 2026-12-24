@@ -11,8 +11,24 @@ function toArray(value) {
 }
 
 function toNumber(value, fallback = 0) {
-  const n = Number(String(value ?? "").replace(/,/g, ""));
+  const western = String(value ?? "")
+    .replace(/[٠-٩]/g, d => "0123456789"["٠١٢٣٤٥٦٧٨٩".indexOf(d)])
+    .replace(/[۰-۹]/g, d => "0123456789"["۰۱۲۳۴۵۶۷۸۹".indexOf(d)])
+    .replace(/,/g, "");
+  const n = Number(western);
   return Number.isFinite(n) ? n : fallback;
+}
+function isExpiredListing(listing) {
+  if (!listing?.expires_at) return false;
+  return String(listing.expires_at).slice(0, 10) < new Date().toISOString().slice(0, 10);
+}
+function normalizedRange(minValue, maxValue) {
+  let min = minValue === "" || minValue == null ? null : toNumber(minValue, NaN);
+  let max = maxValue === "" || maxValue == null ? null : toNumber(maxValue, NaN);
+  if (!Number.isFinite(min)) min = null;
+  if (!Number.isFinite(max)) max = null;
+  if (min != null && max != null && min > max) [min, max] = [max, min];
+  return { min, max };
 }
 
 
@@ -129,9 +145,10 @@ export function applyListingFilters(listings, {
   const facingList = toArray(filters.facing);
 
   let list = listings.filter(l => {
+    if (isExpiredListing(l)) return false;
     // ── نوع الإعلان ──
     const wantedType = normalizeTypeForFilter(activeType);
-    if (wantedType !== "all" && l.type !== wantedType) return false;
+    if (wantedType !== "all" && normalizeTypeForFilter(l.type) !== wantedType) return false;
 
     // ── الموقع ──
     if (activeCity     !== "الكل" && l.city     !== activeCity)     return false;
@@ -141,20 +158,22 @@ export function applyListingFilters(listings, {
     // ── العملة والسعر ──
     const priceNum = toNumber(l.priceNum ?? l.price, 0);
     const pricedOnly = filters.pricedOnly === true || filters.pricedOnly === "true" || filters.priceMode === "priced";
-    const hasPriceRange = !!(filters.minPrice || filters.maxPrice);
+    const priceRange = normalizedRange(filters.minPrice, filters.maxPrice);
+    const hasPriceRange = priceRange.min != null || priceRange.max != null;
     const hasCurrencyFilter = !!(filters.currency && filters.currency !== "الكل");
 
-    // عند تفعيل خيار "إظهار فقط الإعلانات المذكور سعرها" أو استعمال أي فلتر سعر،
-    // لا تُعرض إعلانات السعر عند التواصل لأنها مخزنة بسعر 0.
-    if ((pricedOnly || hasPriceRange || hasCurrencyFilter) && priceNum <= 0) return false;
+    // اختيار العملة وحده لا يحذف «السعر عند التواصل» (0)؛ حدّ السعر أو
+    // «السعر مذكور» فقط يحذفانه.
+    if ((pricedOnly || hasPriceRange) && priceNum <= 0) return false;
     if (hasCurrencyFilter && l.currency !== filters.currency) return false;
-    if (filters.minPrice && priceNum < Number(filters.minPrice)) return false;
-    if (filters.maxPrice && priceNum > Number(filters.maxPrice)) return false;
+    if (priceRange.min != null && priceNum < priceRange.min) return false;
+    if (priceRange.max != null && priceNum > priceRange.max) return false;
 
     // ── المساحة ──
     const totalArea = getListingArea(l);
-    if (filters.minArea && totalArea < Number(filters.minArea)) return false;
-    if (filters.maxArea && totalArea > Number(filters.maxArea)) return false;
+    const areaRange = normalizedRange(filters.minArea, filters.maxArea);
+    if (areaRange.min != null && totalArea < areaRange.min) return false;
+    if (areaRange.max != null && totalArea > areaRange.max) return false;
 
     // ── الفئة ──
     if (filters.category && filters.category !== "الكل" && !sameCategoryForFilter(l.category, filters.category)) return false;
@@ -172,9 +191,16 @@ export function applyListingFilters(listings, {
       if (!floor || !floorList.includes(floor)) return false;
     }
 
-    // ── الملكية ──
-    if (filters.ownership && filters.ownership !== "الكل" &&
-        !(l.ownership || "").includes(filters.ownership.split("(")[0].trim())) return false;
+    // ── الملكية ── «طابو نظامي (أخضر)» يطابق الصيغتين معاً
+    if (filters.ownership && filters.ownership !== "الكل") {
+      const own = String(l.ownership || "");
+      const wanted = filters.ownership.split("(")[0].trim();
+      const greenOrLegal = wanted.includes("نظامي") || wanted.includes("أخضر") || wanted.includes("اخضر");
+      const matches = greenOrLegal
+        ? own.includes("نظامي") || own.includes("أخضر") || own.includes("اخضر")
+        : own.includes(wanted);
+      if (!matches) return false;
+    }
 
     // ── الجهة ──
     // ملاحظة: الإضافة تحفظ القيم مثل: "شمال"، بينما الفلتر يعرض "شمالي".
