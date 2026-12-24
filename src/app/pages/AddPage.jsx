@@ -10,13 +10,13 @@ import { getAllGeoCoords, getCities, getDistricts as getDistrictsCache, getVilla
 import { getCurrentAuthUser, getAccessToken } from "../services/authService.js";
 import { uploadListingFileWithFallback } from "../services/mediaService.js";
 import {
-  processImageFile, listingImagePath, uploadListingImageReliable,
+  processImageFile, preuploadImagePath, uploadListingImageReliable,
   runPool, cleanupUploadedImages,
 } from "../services/listingImageUpload.js";
 import {
   MAX_LISTING_IMAGES, IMAGE_ACCEPT_ATTR, validateImageSelection,
   fileFingerprint, formatBytes, moveItem, setMainImage, ensureMainImage,
-  weightedUploadProgress, IMAGE_UPLOAD_CONCURRENCY, IMAGE_PROCESS_CONCURRENCY,
+  weightedUploadProgress, imagePipelineProgress, IMAGE_UPLOAD_CONCURRENCY, IMAGE_PROCESS_CONCURRENCY,
 } from "../services/imageUploadUtils.js";
 import { ensureLeafletLoaded } from "../../shared/utils/leafletLoader.js";
 import { S, mergeStyles } from "../../shared/styles/primitives.js";
@@ -494,6 +494,14 @@ function AddPage({ user, onPublished }) {
   const [publishStage, setPublishStage] = useState("");
   const [hasUnfinishedPublish, setHasUnfinishedPublish] = useState(false);
   const publishRef = React.useRef(null);
+  const currentUserIdRef = React.useRef(user?.id || null);
+  const imageTasksRef = React.useRef(new Map());
+  const uploadingImageIdsRef = React.useRef(new Set());
+  const removedImageIdsRef = React.useRef(new Set());
+  const processedFilesRef = React.useRef(new Map());
+  const activeUploadsRef = React.useRef(0);
+  const uploadWaitersRef = React.useRef([]);
+  const progressThrottleRef = React.useRef(new Map());
   const imageInputRef = React.useRef(null);
   const [videoFile, setVideoFile] = useState(null);
   const videoInputRef = React.useRef(null);
@@ -507,32 +515,155 @@ function AddPage({ user, onPublished }) {
   const listingTypeStyle = getListingTypeStyle(dynValues.type || "sell");
 
   React.useEffect(() => { imagesRef.current = images; }, [images]);
+  React.useEffect(() => {
+    if (currentUserId) currentUserIdRef.current = currentUserId;
+    else if (user?.id) currentUserIdRef.current = user.id;
+  }, [currentUserId, user?.id]);
 
-  const updateImage = (id, patch) =>
+  const updateImage = (id, patch) => {
+    if (removedImageIdsRef.current.has(id)) return;
     setImages(prev => prev.map(it => (it.id === id ? { ...it, ...patch } : it)));
+  };
 
   const persistPublish = uid => {
-    const id = uid || currentUserId;
+    const id = uid || currentUserIdRef.current || currentUserId;
     if (!id || !publishRef.current) return;
     try { localStorage.setItem(`addpage_publish:${id}`, JSON.stringify(publishRef.current)); } catch {}
+    // صندوق الاستئناف يظهر عند وجود مسودة إعلان؛ الرفع الفوري وحده أثناء
+    // تعبئة النموذج ليس «نشراً غير مكتمل» يستحق تنبيهاً.
     setHasUnfinishedPublish(!!publishRef.current.listingId);
   };
 
-  // تجهيز الصور فور اختيارها: تحويل لJPEG بعلامة مائية وبلا EXIF/GPS،
-  // بتوازٍ محدود، حتى يُعرف الفشل مبكراً ويكون النشر رفعاً فقط.
-  const processItems = async items => {
-    await runPool(items, IMAGE_PROCESS_CONCURRENCY, async item => {
-      try {
-        const processedFile = await processImageFile(item.file);
-        const previewUrl = URL.createObjectURL(processedFile);
-        setImages(prev => prev.map(it => {
-          if (it.id !== item.id) return it;
-          if (it.previewUrl) URL.revokeObjectURL(it.previewUrl);
-          return { ...it, processedFile, previewUrl, status: "ready", error: "" };
-        }));
-      } catch (err) {
-        updateImage(item.id, { status: "failed", error: err?.message || "تعذر تجهيز الصورة" });
+  const ensurePublishState = uid => {
+    if (!publishRef.current?.key) {
+      publishRef.current = {
+        key: `pub_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`,
+        listingId: null,
+        uploaded: {},
+        videoUrl: null,
+      };
+    }
+    if (!publishRef.current.uploaded) publishRef.current.uploaded = {};
+    persistPublish(uid);
+    return publishRef.current;
+  };
+
+  const resolveUserId = async () => {
+    if (currentUserIdRef.current) return currentUserIdRef.current;
+    const authUser = await getCurrentAuthUser().catch(() => null);
+    if (authUser?.id) currentUserIdRef.current = authUser.id;
+    return authUser?.id || null;
+  };
+
+  const acquireUploadSlot = () => new Promise(resolve => {
+    if (activeUploadsRef.current < IMAGE_UPLOAD_CONCURRENCY) {
+      activeUploadsRef.current += 1;
+      resolve();
+    } else {
+      uploadWaitersRef.current.push(resolve);
+    }
+  });
+
+  const releaseUploadSlot = () => {
+    const next = uploadWaitersRef.current.shift();
+    if (next) next();
+    else activeUploadsRef.current = Math.max(0, activeUploadsRef.current - 1);
+  };
+
+  const reportImageProgress = (id, progress) => {
+    const now = Date.now();
+    const last = progressThrottleRef.current.get(id) || { at: 0, progress: -10 };
+    if (progress < 100 && now - last.at < 120 && Math.abs(progress - last.progress) < 3) return;
+    progressThrottleRef.current.set(id, { at: now, progress });
+    updateImage(id, { progress });
+  };
+
+  // رفع فوري في الخلفية فور تجهيز الصورة، قبل إنشاء الإعلان أصلاً.
+  // المسار حتمي داخل مجلد المستخدم، وعند النشر تُرفق الروابط الجاهزة فقط.
+  const uploadProcessedImage = async (item, processedFile) => {
+    if (!processedFile || removedImageIdsRef.current.has(item.id)) return null;
+    if (uploadingImageIdsRef.current.has(item.id)) return imageTasksRef.current.get(item.id) || null;
+    uploadingImageIdsRef.current.add(item.id);
+    try {
+      const uid = await resolveUserId();
+      if (!uid) {
+        updateImage(item.id, { status: "ready", progress: 0, error: "" });
+        return null;
       }
+      const publish = ensurePublishState(uid);
+      const prior = publish.uploaded[item.fingerprint];
+      if (prior?.url) {
+        updateImage(item.id, { status: "done", progress: 100, url: prior.url, path: prior.path, error: "" });
+        return prior.url;
+      }
+      const path = item.path || preuploadImagePath(uid, publish.key, item.file);
+      updateImage(item.id, { status: "uploading", progress: 0, error: "", path });
+      await acquireUploadSlot();
+      try {
+        if (removedImageIdsRef.current.has(item.id)) return null;
+        const url = await uploadListingImageReliable(path, processedFile, {
+          getToken: force => getAccessToken(force),
+          onProgress: progress => reportImageProgress(item.id, progress),
+          onAttempt: n => {
+            if (n > 1) updateImage(item.id, { error: `إعادة محاولة ${n}…` });
+          },
+        });
+        if (removedImageIdsRef.current.has(item.id) || publishRef.current !== publish) {
+          await cleanupUploadedImages([path]);
+          return null;
+        }
+        const current = imagesRef.current.find(it => it.id === item.id) || item;
+        publish.uploaded[item.fingerprint] = { path, url, isMain: !!current.isMain };
+        persistPublish(uid);
+        updateImage(item.id, { status: "done", progress: 100, url, path, error: "" });
+        return url;
+      } catch (err) {
+        if (!removedImageIdsRef.current.has(item.id)) {
+          updateImage(item.id, { status: "failed", error: err?.message || "فشل رفع الصورة" });
+        }
+        return null;
+      } finally {
+        releaseUploadSlot();
+      }
+    } finally {
+      uploadingImageIdsRef.current.delete(item.id);
+    }
+  };
+
+  // خط سلس من لحظة الاختيار: معاينة فورية، تجهيز بلا علامة مائية وبلا
+  // EXIF/GPS، ثم رفع فوري في الخلفية. لا ينتظر تجهيز صورةٍ رفعَ سابقتها،
+  // فتبدأ كل صورة رفعها حالما تجهز، ويصير النشر إرفاقاً شبه فوري.
+  const processItems = async items => {
+    const cores = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 4 : 4;
+    const saveData = typeof navigator !== "undefined" && navigator.connection?.saveData;
+    const concurrency = saveData || cores <= 4 ? 1 : IMAGE_PROCESS_CONCURRENCY;
+    await runPool(items, concurrency, async item => {
+      const processPromise = (async () => {
+        try {
+          if (removedImageIdsRef.current.has(item.id)) return null;
+          const processedFile = await processImageFile(item.file);
+          if (removedImageIdsRef.current.has(item.id)) return null;
+          processedFilesRef.current.set(item.fingerprint, processedFile);
+          const previewUrl = URL.createObjectURL(processedFile);
+          setImages(prev => prev.map(it => {
+            if (it.id !== item.id) return it;
+            if (it.previewUrl) URL.revokeObjectURL(it.previewUrl);
+            return { ...it, processedFile, previewUrl, status: "uploading", progress: 0, error: "" };
+          }));
+          return processedFile;
+        } catch (err) {
+          updateImage(item.id, { status: "failed", error: err?.message || "تعذر تجهيز الصورة" });
+          return null;
+        }
+      })();
+      const combined = processPromise
+        .then(processedFile => (processedFile ? uploadProcessedImage(item, processedFile) : null))
+        .catch(() => null);
+      imageTasksRef.current.set(item.id, combined);
+      combined.finally(() => {
+        if (imageTasksRef.current.get(item.id) === combined) imageTasksRef.current.delete(item.id);
+      });
+      await processPromise;
     });
   };
 
@@ -573,10 +704,11 @@ function AddPage({ user, onPublished }) {
           const parsed = JSON.parse(savedPublish);
           if (parsed?.key) {
             publishRef.current = { uploaded: {}, videoUrl: null, listingId: null, ...parsed };
-            setHasUnfinishedPublish(!!parsed.listingId);
+            setHasUnfinishedPublish(!!parsed.listingId || Object.keys(parsed.uploaded || {}).length > 0);
           }
         }
       } catch {}
+      currentUserIdRef.current = uid;
       setCurrentUserId(uid);
       setHasDraft(hasSavedDraft);
     };
@@ -585,6 +717,17 @@ function AddPage({ user, onPublished }) {
     else getCurrentAuthUser().then(authUser => { if (authUser?.id) hydrate(authUser.id); });
     return () => { alive = false; };
   }, [user?.id]);
+
+  React.useEffect(() => {
+    const publish = publishRef.current;
+    if (!publish?.uploaded || !images.length) return;
+    let changed = false;
+    images.forEach(it => {
+      const saved = publish.uploaded[it.fingerprint];
+      if (saved && saved.isMain !== !!it.isMain) { saved.isMain = !!it.isMain; changed = true; }
+    });
+    if (changed) persistPublish();
+  }, [images]);
 
   const clearLocation = () => setDynValues(p => ({ ...p, district: "", _districtId: null, village: "", location_detail: "", lat: null, lng: null }));
 
@@ -678,6 +821,8 @@ function AddPage({ user, onPublished }) {
   };
 
   const removeImage = item => {
+    removedImageIdsRef.current.add(item.id);
+    processedFilesRef.current.delete(item.fingerprint);
     if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
     // صورة رُفعت ثم أُزيلت: احذف ملفها حتى لا يبقى يتيماً في التخزين.
     if (item.path) cleanupUploadedImages([item.path]);
@@ -690,37 +835,25 @@ function AddPage({ user, onPublished }) {
 
   const retryImage = async item => {
     setImageNotice("");
-    if (!item.processedFile) {
-      updateImage(item.id, { status: "processing", error: "" });
+    removedImageIdsRef.current.delete(item.id);
+    const processedFile = item.processedFile || processedFilesRef.current.get(item.fingerprint);
+    if (!processedFile) {
+      updateImage(item.id, { status: "processing", progress: 0, error: "" });
       processItems([{ ...item }]);
       return;
     }
+    // إعادة رفع فورية في الخلفية، وإن وُجدت مسودة إعلان تُزامن بعدها.
+    const url = await uploadProcessedImage(item, processedFile);
     const publish = publishRef.current;
-    if (!publish?.listingId || !currentUserId) {
-      setImageNotice("اضغط «نشر الإعلان» وستُرفع الصورة مع بقية الإعلان.");
-      return;
-    }
-    // إعادة رفع هذه الصورة وحدها ثم إعادة مزامنة صور الإعلان.
-    updateImage(item.id, { status: "uploading", progress: 0, error: "" });
-    try {
-      const path = item.path || listingImagePath(currentUserId, publish.listingId, item.file);
-      const url = await uploadListingImageReliable(path, item.processedFile, {
-        getToken: force => getAccessToken(force),
-        onProgress: p => updateImage(item.id, { progress: p }),
-      });
-      publish.uploaded[item.fingerprint] = { path, url, isMain: !!item.isMain };
-      persistPublish();
+    if (url && publish?.listingId) {
       const next = imagesRef.current.map(it =>
-        it.id === item.id ? { ...it, status: "done", progress: 100, url, path, error: "" } : it
+        it.id === item.id ? { ...it, status: "done", progress: 100, url, error: "" } : it
       );
-      setImages(next);
       await listingService.syncImages(
         publish.listingId,
         ensureMainImage(next.filter(it => it.status === "done" && it.url))
           .map(it => ({ url: it.url, is_main: !!it.isMain }))
-      );
-    } catch (err) {
-      updateImage(item.id, { status: "failed", error: err?.message || "فشل رفع الصورة" });
+      ).catch(() => {});
     }
   };
 
@@ -729,6 +862,9 @@ function AddPage({ user, onPublished }) {
     const publish = publishRef.current;
     if (!publish) return;
     if (!window.confirm("حذف الإعلان غير المكتمل وصوره المرفوعة نهائياً؟")) return;
+    const currentIds = imagesRef.current.map(it => it.id);
+    currentIds.forEach(id => removedImageIdsRef.current.add(id));
+    await Promise.allSettled([...imageTasksRef.current.values()]);
     try {
       const paths = Object.values(publish.uploaded || {}).map(u => u.path).filter(Boolean);
       if (publish.listingId) {
@@ -741,6 +877,7 @@ function AddPage({ user, onPublished }) {
     } finally {
       publishRef.current = null;
       setHasUnfinishedPublish(false);
+      currentIds.forEach(id => removedImageIdsRef.current.delete(id));
       setImages(prev => prev.map(it => ({ ...it, status: it.processedFile ? "ready" : it.status, url: null, path: null, progress: 0 })));
       try { if (currentUserId) localStorage.removeItem(`addpage_publish:${currentUserId}`); } catch {}
       setImageNotice("حُذف النشر غير المكتمل. يمكنك النشر من جديد.");
@@ -775,12 +912,8 @@ function AddPage({ user, onPublished }) {
       return;
     }
 
-    // صور ما زالت تُعالج: انتظرها بدل نشر إعلان ناقص أو فاشل.
-    if (imagesRef.current.some(it => it.status === "processing")) {
-      setError("⏳ انتظر انتهاء تجهيز الصور ثم اضغط نشر");
-      setLoading(false);
-      return;
-    }
+    // لا نرفض النشر إن كانت صورة ما زالت تُجهز أو تُرفع في الخلفية:
+    // نكمل إنشاء الإعلان بالتوازي ثم ننتظر الخط نفسه قبل الإرفاق.
 
     try {
       const authUser = await getCurrentAuthUser();
@@ -828,18 +961,10 @@ function AddPage({ user, onPublished }) {
         geoCoords
       });
 
-      // مفتاح منع تكرار ثابت لهذه المحاولة: يُحفظ محلياً وفي extra_fields
-      // (ظهوره admin) فلا ينشأ إعلان ثانٍ عند إعادة الضغط أو ضياع الرد.
-      if (!publishRef.current?.key) {
-        publishRef.current = {
-          key: `pub_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`,
-          listingId: null,
-          uploaded: {},
-          videoUrl: null,
-        };
-      }
-      const publish = publishRef.current;
-      persistPublish(authUser.id);
+      // مفتاح منع تكرار ثابت، أُنشئ غالباً عند اختيار أول صورة للرفع
+      // الفوري، ويُحفظ في extra_fields بظهور admin.
+      currentUserIdRef.current = authUser.id;
+      const publish = ensurePublishState(authUser.id);
 
       const payload = {
         user_id: authUser.id,
@@ -882,15 +1007,24 @@ function AddPage({ user, onPublished }) {
       persistPublish(authUser.id);
       setUploadProgress(6);
 
-      // 2) رفع الصور بتوازٍ محدود وإعادة محاولة تلقائية.
-      // ما رُفع سابقاً (استئناف) لا يُرفع مجدداً، ومسار كل صورة حتمي.
-      const readyItems = ensureMainImage(imagesRef.current.filter(it => it.processedFile));
-      const failedProcess = imagesRef.current.filter(it => it.status === "failed" && !it.processedFile);
+      // 2) الصور بدأت رفعها فور اختيارها؛ انتظر ما تبقى منها فقط.
+      // إن كانت كلها مرفوعة فهذه الخطوة فورية.
+      if (imageTasksRef.current.size) {
+        setPublishStage("إنهاء رفع الصور…");
+        await Promise.allSettled([...imageTasksRef.current.values()]);
+        await new Promise(r => setTimeout(r, 0));
+      }
+      const readyItems = ensureMainImage(
+        imagesRef.current
+          .map(it => ({ ...it, processedFile: it.processedFile || processedFilesRef.current.get(it.fingerprint) || null }))
+          .filter(it => it.processedFile || publish.uploaded[it.fingerprint]?.url)
+      );
+      const failedProcess = imagesRef.current.filter(it => it.status === "failed" && !it.processedFile && !processedFilesRef.current.has(it.fingerprint));
       let uploadFailed = failedProcess.length > 0;
 
       if (readyItems.length) {
-        setPublishStage(`رفع الصور (0/${readyItems.length})…`);
-        let doneCount = 0;
+        let doneCount = readyItems.filter(it => publish.uploaded[it.fingerprint]?.url).length;
+        setPublishStage(doneCount === readyItems.length ? "الصور مرفوعة، إرفاقها بالإعلان…" : `رفع الصور (${doneCount}/${readyItems.length})…`);
         const reportProgress = () => {
           const items = readyItems.map(it => {
             const cur = imagesRef.current.find(x => x.id === it.id) || it;
@@ -908,7 +1042,7 @@ function AddPage({ user, onPublished }) {
             reportProgress();
             return prior.url;
           }
-          const path = listingImagePath(authUser.id, listingId, item.file);
+          const path = item.path || preuploadImagePath(authUser.id, publish.key, item.file);
           updateImage(item.id, { status: "uploading", progress: 0, error: "", path });
           try {
             const url = await uploadListingImageReliable(path, item.processedFile, {
@@ -945,7 +1079,12 @@ function AddPage({ user, onPublished }) {
       const doneItems = imagesRef.current.length === 0 && priorUploaded.length
         ? ensureMainImage(priorUploaded.map(u => ({ url: u.url, isMain: !!u.isMain })))
         : ensureMainImage(
-            imagesRef.current.filter(it => it.status === "done" && it.url)
+            imagesRef.current
+              .map(it => {
+                const saved = publish.uploaded[it.fingerprint];
+                return saved?.url ? { ...it, status: "done", url: saved.url, path: saved.path } : it;
+              })
+              .filter(it => it.status === "done" && it.url)
           );
       if (imagesRef.current.length > 0 && doneItems.length === 0) {
         throw new Error("فشل رفع الصور. تحقق من الاتصال ثم اضغط «نشر الإعلان» مجدداً — سيُستأنف من حيث توقف دون إنشاء إعلان جديد.");
@@ -1131,9 +1270,21 @@ function AddPage({ user, onPublished }) {
             {images.length >= MAX_LISTING_IMAGES
               ? `📸 وصلت للحد الأقصى (${MAX_LISTING_IMAGES} صور)`
               : `📸 ${images.length ? "إضافة صور أخرى" : "اختر الصور"} (${images.length}/${MAX_LISTING_IMAGES})`}
-            <input ref={imageInputRef} type="file" accept={IMAGE_ACCEPT_ATTR} multiple onChange={onSelectImages} disabled={images.length >= MAX_LISTING_IMAGES} style={sx.hidden} />
+            <input ref={imageInputRef} type="file" accept={IMAGE_ACCEPT_ATTR} multiple onChange={onSelectImages} disabled={loading || images.length >= MAX_LISTING_IMAGES} style={sx.hidden} />
           </label>
-          <div style={AP.uploadHint}>تُضغط الصور وتُختم بعلامة «طابو أخضر» وتُنزع منها بيانات الموقع قبل الرفع. الحد {MAX_LISTING_IMAGES} صور، و{formatBytes(25 * 1024 * 1024)} للصورة الواحدة.</div>
+          <div style={AP.uploadHint}>يبدأ رفع الصور فور اختيارها في الخلفية، وتُضغط وتُنزع منها بيانات الموقع دون أي علامة مائية. الحد {MAX_LISTING_IMAGES} صور، و{formatBytes(25 * 1024 * 1024)} للصورة الواحدة.</div>
+
+          {images.length > 0 && (
+            <div style={AP.imagePipelineBox}>
+              <div style={AP.imagePipelineRow}>
+                <span>{images.every(it => it.status === "done") ? "✅ كل الصور مرفوعة — النشر سيكون فورياً" : "⬆️ تُرفع الصور في الخلفية، أكمل تعبئة الإعلان"}</span>
+                <span>{images.filter(it => it.status === "done").length}/{images.length} • {imagePipelineProgress(images)}٪</span>
+              </div>
+              <div style={AP.imagePipelineTrack}>
+                <div style={AP.imagePipelineFill(imagePipelineProgress(images))} />
+              </div>
+            </div>
+          )}
 
           {imageNotice && <div style={AP.imageNoticeBox}>{imageNotice}</div>}
 
@@ -1143,7 +1294,7 @@ function AddPage({ user, onPublished }) {
                 <div key={item.id} style={AP.thumbCard(item.isMain)}>
                   <div style={AP.thumbMediaWrap}>
                     {item.previewUrl ? (
-                      <img src={item.previewUrl} alt={item.file.name} style={AP.thumbImg}
+                      <img src={item.previewUrl} alt={item.file.name} style={AP.thumbImg} decoding="async"
                         onError={e => { e.currentTarget.style.display = "none"; }} />
                     ) : <span style={AP.thumbPlaceholder}>📷</span>}
                     {item.isMain && <span style={AP.mainBadge}>⭐ رئيسية</span>}
@@ -1157,7 +1308,7 @@ function AddPage({ user, onPublished }) {
                   </div>
                   <div style={AP.thumbStatus(item.status)}>
                     {item.status === "processing" && "⏳ جارٍ التجهيز…"}
-                    {item.status === "ready" && `جاهزة • ${formatBytes(item.processedFile?.size || item.file.size)}`}
+                    {item.status === "ready" && `جاهزة للرفع • ${formatBytes(item.processedFile?.size || item.file.size)}`}
                     {item.status === "uploading" && `⬆️ رفع ${item.progress}٪`}
                     {item.status === "done" && "✅ رُفعت"}
                     {item.status === "failed" && "❌ فشلت"}
