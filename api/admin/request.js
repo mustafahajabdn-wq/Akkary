@@ -24,6 +24,7 @@ const ALLOWED_REST_TABLES = new Set([
   "favorites",
   "listing_images",
   "listings",
+  "match_optouts",
   "messages",
   "notifications",
   "profiles",
@@ -151,6 +152,12 @@ function assertAllowedAdminRequest({ path, method, role, allowedPages }) {
     // تعديل إعدادات التطبيق:
     // - role_permissions يبقى للمدير الكامل فقط
     // - باقي مفاتيح app_settings (مثل property_types) يحتاج صلاحية adminPropertyFields
+    // جدول إيقاف/حذف أرقام التطابقات: الكتابة بنفس صلاحية إعدادات التطبيق.
+    if (tableName === "match_optouts" && upperMethod !== "GET" && !isFullAdmin) {
+      if (!hasAllowedPage(allowedPages, "adminPropertyFields", "adminSettings")) {
+        fail(403, "Updating match opt-outs requires the property fields permission");
+      }
+    }
     if (tableName === "app_settings" && upperMethod !== "GET" && !isFullAdmin) {
       const isRolePermissions = String(path).includes("role_permissions");
       if (isRolePermissions) {
