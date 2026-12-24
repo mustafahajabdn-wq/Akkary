@@ -667,7 +667,6 @@ const OWNERSHIP_REPORT_TYPES = [
   ["awqaf", "أوقاف"],
   ["expropriation", "استملاك/مصادرة"],
   ["possession", "وضع يد/حيازة"],
-  ["court", "حكم محكمة/كاتب عدل"],
   ["disputed", "منطقة متنازع عليها"],
   ["other", "غير ذلك"]
 ];
