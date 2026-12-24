@@ -11,7 +11,7 @@ create table if not exists public.ownership_reports (
   city text,
   district text,
   report_type text not null
-    check (report_type in ('awqaf', 'expropriation', 'possession', 'court', 'disputed', 'other')),
+    check (report_type in ('awqaf', 'expropriation', 'possession', 'disputed', 'other')),
   description text check (description is null or char_length(description) <= 1000),
   contact_phone text check (contact_phone is null or contact_phone ~ '^9639[0-9]{8}$'),
   status text not null default 'new'
@@ -22,9 +22,9 @@ create table if not exists public.ownership_reports (
 );
 
 comment on table public.ownership_reports is
-  'بلاغات إشكال ملكية في منطقة الإعلان: أوقاف، استملاك، وضع يد، حكم محكمة، متنازع عليها';
+  'بلاغات إشكال ملكية في منطقة الإعلان: أوقاف، استملاك، وضع يد، متنازع عليها';
 comment on column public.ownership_reports.report_type is
-  'awqaf / expropriation / possession / court / disputed / other';
+  'awqaf / expropriation / possession / disputed / other';
 comment on column public.ownership_reports.status is 'new / reviewing / done';
 comment on column public.ownership_reports.reporter_ip_hash is
   'بصمة مشفرة لعنوان المبلّغ لمنع الإغراق، لا العنوان نفسه';
