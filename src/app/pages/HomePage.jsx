@@ -630,8 +630,8 @@ function HomePage({
 
     setFilterDistricts([]);
     setFilterVillages([]);
-    setActiveDistrict("الكل");
-    setActiveVillage("الكل");
+    // لا نمسح الحي هنا: مسحه عند تغيير المدينة يدوياً يتم في FilterBar،
+    // ومسحه في الأثر كان يضيّع حي البحث المحفوظ والحي المستعاد عند الرجوع.
     setLoadingDistricts(true);
     setDistrictsError("");
 
@@ -655,7 +655,6 @@ function HomePage({
     }
 
     setFilterVillages([]);
-    setActiveVillage("الكل");
     setLoadingVillages(true);
     setVillagesError("");
 
@@ -798,11 +797,21 @@ function HomePage({
       const parsed = value ? new Date(value).getTime() : 0;
       return Number.isFinite(parsed) ? parsed : 0;
     };
+    const areaValue = item => [item?.total_area, item?.land_area, item?.net_area, item?.build_area]
+      .map(Number).find(v => Number.isFinite(v) && v > 0) || 0;
     if (listingSort === "oldest") return items.sort((a, b) => dateValue(a) - dateValue(b));
     if (listingSort === "price_asc") return items.sort((a, b) => Number(a?.price || 0) - Number(b?.price || 0));
     if (listingSort === "price_desc") return items.sort((a, b) => Number(b?.price || 0) - Number(a?.price || 0));
+    if (listingSort === "area_desc") return items.sort((a, b) => areaValue(b) - areaValue(a));
+    if (listingSort === "area_asc") return items.sort((a, b) => areaValue(a) - areaValue(b));
     return items.sort((a, b) => dateValue(b) - dateValue(a));
   }, [filtered, listingSort]);
+
+  // فرز شريط الفلاتر وقائمة الترتيب الثانية حالة واحدة.
+  useEffect(() => {
+    if (filters.sortBy && filters.sortBy !== listingSort) setListingSort(filters.sortBy);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filters.sortBy]);
 
   const hasFilters =
     activeType !== "الكل" ||
@@ -1022,6 +1031,7 @@ function HomePage({
     setActiveDistrict("الكل");
     setActiveVillage("الكل");
     setFilters({});
+    setListingSort("newest");
     closeSheet();
   }, [closeSheet]);
 
@@ -1273,7 +1283,7 @@ function HomePage({
               <select
                 aria-label="ترتيب الإعلانات"
                 value={listingSort}
-                onChange={event => setListingSort(event.target.value)}
+                onChange={event => { setListingSort(event.target.value); setFilters(f => ({ ...f, sortBy: event.target.value })); }}
                 style={{
                   appearance: "none",
                   WebkitAppearance: "none",
