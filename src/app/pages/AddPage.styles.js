@@ -358,6 +358,37 @@ export const AP = {
     fontSize: 12,
     lineHeight: 1.7
   },
+  imagePipelineBox: {
+    background: "#F0FDF4",
+    border: "1px solid #BBF7D0",
+    borderRadius: 14,
+    padding: "10px 12px",
+    display: "flex",
+    flexDirection: "column",
+    gap: 8
+  },
+  imagePipelineRow: {
+    display: "flex",
+    justifyContent: "space-between",
+    gap: 10,
+    color: "#166534",
+    fontSize: 13,
+    fontWeight: 700,
+    lineHeight: 1.7
+  },
+  imagePipelineTrack: {
+    height: 8,
+    borderRadius: 999,
+    background: "#DCFCE7",
+    overflow: "hidden"
+  },
+  imagePipelineFill: pct => ({
+    height: "100%",
+    width: `${Math.min(100, Math.max(0, pct))}%`,
+    borderRadius: 999,
+    background: C.primary,
+    transition: "width 0.25s linear"
+  }),
   imageNoticeBox: {
     background: "#FEF3C7",
     color: "#92400E",
@@ -461,7 +492,7 @@ export const AP = {
     height: "100%",
     width: `${Math.min(100, Math.max(0, pct))}%`,
     background: C.primary,
-    transition: "width 0.3s ease"
+    transition: "width 0.25s linear"
   }),
   thumbStatus: status => ({
     fontSize: 12,
