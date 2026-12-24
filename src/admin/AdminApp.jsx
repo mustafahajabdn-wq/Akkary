@@ -7,6 +7,7 @@ import PageLoader from "../shared/components/ui/PageLoader.jsx";
 
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard.jsx"));
 const AdminUsers = lazy(() => import("./pages/AdminUsers.jsx"));
+const AdminAdvertiserPhonesPage = lazy(() => import("./pages/AdminAdvertiserPhonesPage.jsx"));
 const AdminListings = lazy(() => import("./pages/AdminListings.jsx"));
 const AdminReports = lazy(() => import("./pages/AdminReports.jsx"));
 const AdminBroadcast = lazy(() => import("./pages/AdminBroadcast.jsx"));
@@ -31,6 +32,7 @@ const AdminOwnershipReportsPage = lazy(() => import("./pages/AdminOwnershipRepor
 const ADMIN_COMPONENTS = {
   AdminDashboard,
   AdminUsers,
+  AdminAdvertiserPhonesPage,
   AdminListings,
   AdminReports,
   AdminBroadcast,
