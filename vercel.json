@@ -53,6 +53,10 @@
       "destination": "/api/listing-page?id=:id"
     },
     {
+      "source": "/match-action",
+      "destination": "/api/match-action"
+    },
+    {
       "source": "/((?!api/|assets/|icons/|favicon.ico|apple-touch-icon.png|robots.txt|sitemap.xml|manifest.webmanifest|sw-custom.js|registerSW.js|workbox-[^/]+|\\.well-known/).*)",
       "destination": "/index.html"
     }
