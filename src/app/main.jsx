@@ -13,7 +13,6 @@ import { installGeoCacheMigrationV9 } from "../shared/utils/installGeoCacheMigra
 import { primeRestrictedAreaRules } from "../shared/services/restrictedAreaRulesService.js";
 import RestrictedAreaNotice from "../shared/components/common/RestrictedAreaNotice.jsx";
 import LocationTerminologyObserver from "../shared/components/common/LocationTerminologyObserver.jsx";
-import ReportReasonObserver from "../shared/components/common/ReportReasonObserver.jsx";
 
 installGeoCacheMigration();
 installGeoCacheMigrationV9();
@@ -75,6 +74,5 @@ ReactDOM.createRoot(document.getElementById("root")).render(
     <App />
     <RestrictedAreaNotice />
     <LocationTerminologyObserver />
-    <ReportReasonObserver />
   </React.StrictMode>
 );
