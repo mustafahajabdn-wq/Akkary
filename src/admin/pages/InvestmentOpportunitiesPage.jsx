@@ -9,6 +9,8 @@ import { norm, textOf, includesAny, safeObject, areaOf, assetTypeOf, matchScore 
 const PAGE_SIZE = 1000;
 const REVIEW_PREFIX = "investment_review_";
 const OPTOUTS_KEY = "investment_match_optouts_v1";
+const SENT_KEY = "investment_match_sent_v1";
+const SENT_BATCH_SIZE = 5;
 const DEMAND_WORDS = ["مطلوب", "طلب شراء", "طلب استئجار", "ابحث عن", "نبحث عن", "للبحث عن", "شراء عقار", "استئجار", "مطلوب شراء", "مطلوب للايجار"];
 const SUPPLY_WORDS = ["للبيع", "للإيجار", "للايجار", "معروض", "متوفر", "للبيع", "للتأجير"];
 const ASSET_WORDS = ["أرض", "ارض", "مزرعة", "مستودع", "هنغار", "مصنع", "محل", "تجاري", "فندق", "مشروع", "بناء", "مبنى", "معمل", "مكتب", "مخزن", "ورشة"];
@@ -59,11 +61,11 @@ function scrubOwnPhones(text, item) {
   }
   return clean.replace(/\s{2,}/g, " ").trim();
 }
-function matchesWhatsappUrl(demand, pairs) {
+function matchesWhatsappUrl(demand, pairs, isMore = false) {
   const number = whatsappNumberOf(demand);
   if (!number || !pairs.length) return "";
   const lines = [
-    "مرحباً، وجدنا لك عروضاً مطابقة لطلبك في طابو أخضر:",
+    isMore ? "مرحباً، إليك عروضاً إضافية مطابقة لطلبك في طابو أخضر:" : "مرحباً، وجدنا لك عروضاً مطابقة لطلبك في طابو أخضر:",
     "",
     "🔎 طلبك: " + listingLabel(demand),
     ""
@@ -86,6 +88,7 @@ function matchesWhatsappUrl(demand, pairs) {
   lines.push(
     "للاستفسار عن أي عرض، ردّ على هذه الرسالة وسنساعدك.",
     "",
+    "للمزيد من العروض المطابقة أرسل: المزيد",
     "لإيقاف التطابقات لهذا البحث أرسل: إيقاف",
     "لحذف رقمك نهائياً من التطبيق أرسل: احذف رقمي"
   );
@@ -128,7 +131,9 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
   const [listings, setListings] = useState([]);
   const [reviews, setReviews] = useState({});
   const [optouts, setOptouts] = useState({ stopped_searches: {}, blocked_phones: {} });
+  const [sentMatches, setSentMatches] = useState({});
   const [savingOptout, setSavingOptout] = useState(false);
+  const [savingSent, setSavingSent] = useState(false);
   const [approvedSnapshot, setApprovedSnapshot] = useState([]);
   const [reviewsLoaded, setReviewsLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -154,6 +159,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
       const reviewMap = {};
       let savedSnapshot = [];
       let savedOptouts = { stopped_searches: {}, blocked_phones: {} };
+      let savedSent = {};
       (Array.isArray(reviewRows) ? reviewRows : []).forEach(row => {
         const parsedValue = parseJsonValue(row?.value);
         if (row?.key === OPTOUTS_KEY && parsedValue && typeof parsedValue === "object") {
@@ -161,6 +167,8 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
             stopped_searches: parsedValue.stopped_searches && typeof parsedValue.stopped_searches === "object" ? parsedValue.stopped_searches : {},
             blocked_phones: parsedValue.blocked_phones && typeof parsedValue.blocked_phones === "object" ? parsedValue.blocked_phones : {}
           };
+        } else if (row?.key === SENT_KEY && parsedValue && typeof parsedValue === "object") {
+          savedSent = parsedValue;
         } else if (row?.key === "investment_approved_snapshot_v1" && Array.isArray(parsedValue?.rows)) {
           savedSnapshot = parsedValue.rows;
         } else if (row?.key?.startsWith(REVIEW_PREFIX) && parsedValue && typeof parsedValue === "object") {
@@ -169,6 +177,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
       });
       setReviews(reviewMap);
       setOptouts(savedOptouts);
+      setSentMatches(savedSent);
       setApprovedSnapshot(savedSnapshot);
       setReviewsLoaded(true);
       setLoading(false);
@@ -318,6 +327,34 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
       setError(e?.message || "تعذر حفظ إيقاف رسائل التطابقات");
     } finally {
       setSavingOptout(false);
+    }
+  }
+
+  async function recordSentMatches(demand, pairs) {
+    // Remember which supplies already went to this demand, so «إرسال المزيد»
+    // only ever sends the next unsent batch.
+    if (savingSent || !pairs.length) return;
+    const id = String(demand.id);
+    const previousIds = Array.isArray(sentMatches[id]?.supply_ids) ? sentMatches[id].supply_ids.map(String) : [];
+    const mergedIds = [...new Set([...previousIds, ...pairs.map(pair => String(pair.supply.id))])];
+    const next = {
+      ...sentMatches,
+      [id]: { supply_ids: mergedIds, updated_at: new Date().toISOString(), sent_by: user?.id || null }
+    };
+    setSavingSent(true);
+    setError("");
+    try {
+      await adminPost(
+        "/rest/v1/app_settings?on_conflict=key",
+        { key: SENT_KEY, value: JSON.stringify(next) },
+        { prefer: "resolution=merge-duplicates,return=minimal", responseType: "none" }
+      );
+      setSentMatches(next);
+      setNotice(`تم تسجيل إرسال ${pairs.length} ${pairs.length === 1 ? "تطابق" : "تطابقات"} لهذا الطلب.`);
+    } catch (e) {
+      setError(e?.message || "فُتح واتساب، لكن تعذر تسجيل التطابقات المرسلة؛ قد تتكرر في الدفعة التالية.");
+    } finally {
+      setSavingSent(false);
     }
   }
 
@@ -559,7 +596,16 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
                         const demandNumber = whatsappNumberOf(row.anchor);
                         const searchStopped = !!optouts.stopped_searches[String(row.anchor.id)];
                         const phoneBlocked = !!demandNumber && !!optouts.blocked_phones[demandNumber];
-                        const whatsappUrl = !searchStopped && !phoneBlocked ? matchesWhatsappUrl(row.anchor, row.pairs) : "";
+                        const sortedPairs = [...row.pairs].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+                        const sentIds = new Set((Array.isArray(sentMatches[String(row.anchor.id)]?.supply_ids) ? sentMatches[String(row.anchor.id)].supply_ids : []).map(String));
+                        const sentCount = sortedPairs.filter(pair => sentIds.has(String(pair.supply.id))).length;
+                        const unsentPairs = sortedPairs.filter(pair => !sentIds.has(String(pair.supply.id)));
+                        const remainingCount = unsentPairs.length;
+                        const firstBatch = sentCount === 0 ? unsentPairs.slice(0, SENT_BATCH_SIZE) : [];
+                        const moreBatch = sentCount > 0 ? unsentPairs.slice(0, SENT_BATCH_SIZE) : [];
+                        const sendBlocked = searchStopped || phoneBlocked || !demandNumber || savingSent;
+                        const whatsappUrl = !sendBlocked && firstBatch.length ? matchesWhatsappUrl(row.anchor, firstBatch) : "";
+                        const moreUrl = !sendBlocked && moreBatch.length ? matchesWhatsappUrl(row.anchor, moreBatch, true) : "";
                         const whatsappStyle = { border: "none", borderRadius: 20, padding: "6px 11px", fontSize: 10, fontWeight: 900, whiteSpace: "nowrap", textDecoration: "none", fontFamily: "inherit" };
                         const optoutStyle = (active, danger) => ({
                           border: "1px solid " + (active ? (danger ? "#FCA5A5" : "#FCD34D") : "#E2E8F0"),
@@ -571,8 +617,12 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
                         });
                         return <>
                           {whatsappUrl
-                            ? <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" style={{ ...whatsappStyle, background: "#128C4B", color: "#fff", cursor: "pointer" }}>إرسال التطابقات واتساب</a>
-                            : <button type="button" disabled title={phoneBlocked ? "الرقم محذوف نهائياً من رسائل التطابقات" : searchStopped ? "التطابقات موقوفة لهذا البحث" : "رقم هاتف الطلب الرئيسي مفقود أو وهمي"} style={{ ...whatsappStyle, background: "#E2E8F0", color: "#94A3B8", cursor: "not-allowed" }}>{phoneBlocked ? "الرقم محذوف نهائياً" : searchStopped ? "الإرسال موقوف لهذا البحث" : "إرسال التطابقات واتساب"}</button>}
+                            ? <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" onClick={() => recordSentMatches(row.anchor, firstBatch)} title={`يرسل أفضل ${firstBatch.length} تطابقات`} style={{ ...whatsappStyle, background: "#128C4B", color: "#fff", cursor: "pointer" }}>إرسال التطابقات واتساب</a>
+                            : <button type="button" disabled title={phoneBlocked ? "الرقم محذوف نهائياً من رسائل التطابقات" : searchStopped ? "التطابقات موقوفة لهذا البحث" : !demandNumber ? "رقم هاتف الطلب الرئيسي مفقود أو وهمي" : sentCount > 0 ? "أُرسلت الدفعة الأولى؛ استخدم «إرسال المزيد» للدفعة التالية" : "لا توجد تطابقات لإرسالها"} style={{ ...whatsappStyle, background: "#E2E8F0", color: "#94A3B8", cursor: "not-allowed" }}>{phoneBlocked ? "الرقم محذوف نهائياً" : searchStopped ? "الإرسال موقوف لهذا البحث" : "إرسال التطابقات واتساب"}</button>}
+                          {moreUrl
+                            ? <a href={moreUrl} target="_blank" rel="noopener noreferrer" onClick={() => recordSentMatches(row.anchor, moreBatch)} title={`يرسل الدفعة التالية: ${moreBatch.length} تطابقات لم تُرسل بعد`} style={{ ...whatsappStyle, background: "#fff", color: "#128C4B", border: "1px solid #128C4B", cursor: "pointer" }}>إرسال المزيد</a>
+                            : <button type="button" disabled title={phoneBlocked ? "الرقم محذوف نهائياً من رسائل التطابقات" : searchStopped ? "التطابقات موقوفة لهذا البحث" : !demandNumber ? "رقم هاتف الطلب الرئيسي مفقود أو وهمي" : sentCount === 0 ? "أرسل الدفعة الأولى أولاً" : "لا توجد تطابقات جديدة لم تُرسل بعد"} style={{ ...whatsappStyle, background: "#F8FAFC", color: "#94A3B8", border: "1px solid #E2E8F0", cursor: "not-allowed" }}>إرسال المزيد</button>}
+                          <span style={{ fontSize: 10, color: "#64748B", fontWeight: 800, whiteSpace: "nowrap" }}>أُرسل {sentCount} · بقي {remainingCount}</span>
                           <button type="button" disabled={savingOptout} onClick={() => toggleStopSearch(row.anchor)} style={optoutStyle(searchStopped, false)}>
                             {searchStopped ? "إلغاء الإيقاف" : "إيقاف لهذا البحث"}
                           </button>
