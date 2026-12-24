@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, Navigate } from "react-router-dom";
-import { adminFetchJson, adminGet, adminPost } from "../services/adminApi.js";
+import { adminFetchJson, adminGet, adminPatch, adminPost } from "../services/adminApi.js";
 import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import { C } from "../../shared/constants/colors.js";
 import { S } from "../../shared/styles/primitives.js";
@@ -8,7 +8,8 @@ import { norm, textOf, includesAny, safeObject, areaOf, assetTypeOf, matchScore 
 
 const PAGE_SIZE = 1000;
 const REVIEW_PREFIX = "investment_review_";
-const OPTOUTS_KEY = "investment_match_optouts_v1";
+const OPTOUTS_KEY = "investment_match_optouts_v1"; // مفتاح قديم: احتياط وترحيل فقط
+const OPTOUTS_TABLE = "match_optouts"; // جدول صف لكل إجراء (supabase/match_optouts.sql)
 const SENT_KEY = "investment_match_sent_v1";
 const SENT_BATCH_SIZE = 5;
 const DEMAND_WORDS = ["مطلوب", "طلب شراء", "طلب استئجار", "ابحث عن", "نبحث عن", "للبحث عن", "شراء عقار", "استئجار", "مطلوب شراء", "مطلوب للايجار"];
@@ -48,6 +49,43 @@ function whatsappNumberOf(item) {
     if (/^9639\d{8}$/.test(digits) && digits !== "963999999999") return digits;
   }
   return "";
+}
+
+// دمج صفوف جدول match_optouts فوق حالات المفتاح القديم؛
+// صف revoked في الجدول يلغي أي حالة قديمة متبقية.
+function mergeOptoutRows(rows, legacy) {
+  const state = JSON.parse(JSON.stringify(legacy));
+  const sorted = [...(rows || [])].sort(
+    (a, b) => String(a.created_at || "").localeCompare(String(b.created_at || ""))
+  );
+  for (const row of sorted) {
+    const demandId = row.demand_listing_id == null ? "" : String(row.demand_listing_id);
+    const phone = String(row.phone || "");
+    if (row.action === "stop_search" && demandId) {
+      if (row.status === "active") state.stopped_searches[demandId] = { stopped_at: row.created_at, stopped_by: row.created_by || row.source };
+      else delete state.stopped_searches[demandId];
+    } else if (row.action === "block_phone" && phone) {
+      if (row.status === "active") state.blocked_phones[phone] = { blocked_at: row.created_at, blocked_by: row.created_by || row.source };
+      else delete state.blocked_phones[phone];
+    } else if (row.action === "more_request" && demandId) {
+      if (row.status === "active") state.more_requests[demandId] = { requested_at: row.updated_at || row.created_at, count: Math.max(Number(row.request_count) || 1, 1) };
+      else delete state.more_requests[demandId];
+    }
+  }
+  return state;
+}
+function legacyOptoutEntries(legacy) {
+  const entries = [];
+  for (const [id, value] of Object.entries(legacy.stopped_searches || {})) {
+    if (/^\d+$/.test(id)) entries.push({ action: "stop_search", demand_listing_id: Number(id), phone: null, source: "migration", created_by: value?.stopped_by ? String(value.stopped_by) : null, ...(value?.stopped_at ? { created_at: value.stopped_at } : {}) });
+  }
+  for (const [phone, value] of Object.entries(legacy.blocked_phones || {})) {
+    if (/^9639\d{8}$/.test(phone)) entries.push({ action: "block_phone", demand_listing_id: null, phone, source: "migration", created_by: value?.blocked_by ? String(value.blocked_by) : null, ...(value?.blocked_at ? { created_at: value.blocked_at } : {}) });
+  }
+  for (const [id, value] of Object.entries(legacy.more_requests || {})) {
+    if (/^\d+$/.test(id)) entries.push({ action: "more_request", demand_listing_id: Number(id), phone: null, source: "migration", request_count: Math.max(Number(value?.count) || 1, 1), ...(value?.requested_at ? { created_at: value.requested_at } : {}) });
+  }
+  return entries;
 }
 function scrubOwnPhones(text, item) {
   // Never let a matched supply owner's number ride along in the message,
@@ -159,6 +197,9 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
   const analysisCacheRef = useRef({ listings: null, result: null });
   const optoutsRef = useRef(optouts);
   optoutsRef.current = optouts;
+  // هل أُنشئ جدول match_optouts؟ حتى يُنشأ تعمل الصفحة بالمفتاح القديم.
+  const optoutsTableReadyRef = useRef(false);
+  const legacyOptoutsRef = useRef({ stopped_searches: {}, blocked_phones: {}, more_requests: {} });
   const tokenAttemptedRef = useRef(new Set());
 
   const load = useCallback(async () => {
@@ -188,6 +229,18 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
           reviewMap[row.key] = parsedValue;
         }
       });
+      legacyOptoutsRef.current = savedOptouts;
+      try {
+        const optoutRows = await adminGet(
+          `/rest/v1/${OPTOUTS_TABLE}?select=id,phone,action,demand_listing_id,source,status,request_count,created_by,created_at,updated_at,revoked_at&order=created_at.asc&limit=10000`,
+          []
+        );
+        optoutsTableReadyRef.current = true;
+        savedOptouts = mergeOptoutRows(Array.isArray(optoutRows) ? optoutRows : [], savedOptouts);
+      } catch {
+        // الجدول لم يُنشأ بعد (ملف SQL لم يُلصق): المفتاح القديم وحده.
+        optoutsTableReadyRef.current = false;
+      }
       setReviews(reviewMap);
       setOptouts(savedOptouts);
       setSentMatches(savedSent);
@@ -323,17 +376,69 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
     }
   }
 
-  async function saveOptouts(next, noticeText) {
+  // كتابة إجراء إيقاف/حذف/طلب مزيد: في جدول match_optouts إن وُجد
+  // (مع ترحيل حالات المفتاح القديم عند أول كتابة ثم تفريغه)،
+  // وإلا في المفتاح القديم كما كان حتى يُلصق ملف SQL.
+  async function migrateLegacyOptouts() {
+    const entries = legacyOptoutEntries(legacyOptoutsRef.current);
+    if (!entries.length) return;
+    for (const entry of entries) {
+      try {
+        await adminPost(`/rest/v1/${OPTOUTS_TABLE}`, entry, { prefer: "return=minimal", responseType: "none" });
+      } catch { /* موجود أصلاً في الجدول أو رُحّل بملف SQL */ }
+    }
+    await adminPost(
+      "/rest/v1/app_settings?on_conflict=key",
+      { key: OPTOUTS_KEY, value: JSON.stringify({ stopped_searches: {}, blocked_phones: {}, more_requests: {} }) },
+      { prefer: "resolution=merge-duplicates,return=minimal", responseType: "none" }
+    );
+    legacyOptoutsRef.current = { stopped_searches: {}, blocked_phones: {}, more_requests: {} };
+  }
+
+  async function writeOptoutRow({ action, phone = null, demandId = null, active }) {
+    const filter = action === "block_phone"
+      ? `action=eq.block_phone&phone=eq.${encodeURIComponent(phone)}`
+      : `action=eq.${action}&demand_listing_id=eq.${demandId}`;
+    const now = new Date().toISOString();
+    const patch = active
+      ? { status: "active", source: "admin", phone: phone || undefined, created_by: user?.id ? String(user.id) : null, revoked_at: null, revoked_by: null }
+      : { status: "revoked", revoked_at: now, revoked_by: user?.id ? String(user.id) : null };
+    const updated = await adminPatch(`/rest/v1/${OPTOUTS_TABLE}?${filter}`, patch, {
+      prefer: "return=representation", responseType: "json"
+    });
+    if (Array.isArray(updated) && updated.length) return;
+    await adminPost(`/rest/v1/${OPTOUTS_TABLE}`, {
+      action,
+      phone: phone || null,
+      demand_listing_id: demandId == null ? null : Number(demandId),
+      source: "admin",
+      status: active ? "active" : "revoked",
+      created_by: user?.id ? String(user.id) : null,
+      ...(active ? {} : { revoked_at: now, revoked_by: user?.id ? String(user.id) : null })
+    }, { prefer: "return=minimal", responseType: "none" });
+  }
+
+  async function saveOptoutAction({ action, phone = null, demandId = null, active, next, noticeText }) {
     if (savingOptout) return;
     setSavingOptout(true);
     setError("");
     setNotice("");
     try {
-      await adminPost(
-        "/rest/v1/app_settings?on_conflict=key",
-        { key: OPTOUTS_KEY, value: JSON.stringify(next) },
-        { prefer: "resolution=merge-duplicates,return=minimal", responseType: "none" }
-      );
+      if (optoutsTableReadyRef.current) {
+        await migrateLegacyOptouts();
+        await writeOptoutRow({ action, phone, demandId, active });
+        if (active && demandId != null && action !== "more_request") {
+          // إيقاف البحث أو حذف الرقم يلغي «طلب المزيد» المعلّق.
+          await writeOptoutRow({ action: "more_request", demandId, active: false }).catch(() => {});
+        }
+      } else {
+        await adminPost(
+          "/rest/v1/app_settings?on_conflict=key",
+          { key: OPTOUTS_KEY, value: JSON.stringify(next) },
+          { prefer: "resolution=merge-duplicates,return=minimal", responseType: "none" }
+        );
+        legacyOptoutsRef.current = next;
+      }
       setOptouts(next);
       setNotice(noticeText);
     } catch (e) {
@@ -369,11 +474,17 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
         delete moreRequests[id];
         const nextOptouts = { ...optoutsRef.current, more_requests: moreRequests };
         try {
-          await adminPost(
-            "/rest/v1/app_settings?on_conflict=key",
-            { key: OPTOUTS_KEY, value: JSON.stringify(nextOptouts) },
-            { prefer: "resolution=merge-duplicates,return=minimal", responseType: "none" }
-          );
+          if (optoutsTableReadyRef.current) {
+            await migrateLegacyOptouts();
+            await writeOptoutRow({ action: "more_request", demandId: id, active: false });
+          } else {
+            await adminPost(
+              "/rest/v1/app_settings?on_conflict=key",
+              { key: OPTOUTS_KEY, value: JSON.stringify(nextOptouts) },
+              { prefer: "resolution=merge-duplicates,return=minimal", responseType: "none" }
+            );
+            legacyOptoutsRef.current = nextOptouts;
+          }
           setOptouts(nextOptouts);
         } catch { /* يبقى «طلب المزيد» ظاهراً ويمكن تجاهله */ }
       }
@@ -387,12 +498,22 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
   function toggleStopSearch(demand) {
     const id = String(demand.id);
     const stopped = { ...optouts.stopped_searches };
+    const moreRequests = { ...optouts.more_requests };
     if (stopped[id]) {
       delete stopped[id];
-      saveOptouts({ ...optouts, stopped_searches: stopped }, "تم إلغاء إيقاف التطابقات لهذا البحث، ويمكن الإرسال له مجدداً.");
+      saveOptoutAction({
+        action: "stop_search", phone: whatsappNumberOf(demand) || null, demandId: id, active: false,
+        next: { ...optouts, stopped_searches: stopped },
+        noticeText: "تم إلغاء إيقاف التطابقات لهذا البحث، ويمكن الإرسال له مجدداً."
+      });
     } else {
       stopped[id] = { stopped_at: new Date().toISOString(), stopped_by: user?.id || null };
-      saveOptouts({ ...optouts, stopped_searches: stopped }, "تم إيقاف التطابقات لهذا البحث. لن يُرسل له شيء حتى تلغي الإيقاف.");
+      delete moreRequests[id];
+      saveOptoutAction({
+        action: "stop_search", phone: whatsappNumberOf(demand) || null, demandId: id, active: true,
+        next: { ...optouts, stopped_searches: stopped, more_requests: moreRequests },
+        noticeText: "تم إيقاف التطابقات لهذا البحث. لن يُرسل له شيء حتى تلغي الإيقاف."
+      });
     }
   }
 
@@ -402,12 +523,22 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
     const blocked = { ...optouts.blocked_phones };
     if (blocked[number]) {
       delete blocked[number];
-      saveOptouts({ ...optouts, blocked_phones: blocked }, "تم إلغاء حذف الرقم، ويمكن إرسال التطابقات له مجدداً.");
+      saveOptoutAction({
+        action: "block_phone", phone: number, demandId: demand.id, active: false,
+        next: { ...optouts, blocked_phones: blocked },
+        noticeText: "تم إلغاء حذف الرقم، ويمكن إرسال التطابقات له مجدداً."
+      });
       return;
     }
     if (!window.confirm("حذف هذا الرقم نهائياً من رسائل التطابقات؟ لن تُرسل أي تطابقات لأي طلب يحمل هذا الرقم. هذا لا يحذف إعلاناته من التطبيق، ويمكنك التراجع لاحقاً.")) return;
     blocked[number] = { blocked_at: new Date().toISOString(), blocked_by: user?.id || null };
-    saveOptouts({ ...optouts, blocked_phones: blocked }, "تم حذف الرقم نهائياً من رسائل التطابقات. لن يُرسل لأي طلب يحمله حتى تلغي الحذف.");
+    const moreRequests = { ...optouts.more_requests };
+    delete moreRequests[String(demand.id)];
+    saveOptoutAction({
+      action: "block_phone", phone: number, demandId: demand.id, active: true,
+      next: { ...optouts, blocked_phones: blocked, more_requests: moreRequests },
+      noticeText: "تم حذف الرقم نهائياً من رسائل التطابقات. لن يُرسل لأي طلب يحمله حتى تلغي الحذف."
+    });
   }
 
   const phoneAllowed = useMemo(() => {
