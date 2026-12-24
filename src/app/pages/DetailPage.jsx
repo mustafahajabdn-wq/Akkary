@@ -3,7 +3,7 @@ import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { C } from "../../shared/constants/colors.js";
 import { ImageGallery } from "../../shared/components/common/ImageGallery.jsx";
 import { formatListingPrice, buildWhatsAppShareUrl } from "../../shared/utils/listingFormatters.js";
-import { RatingModal, ReportModal } from "../components/modals.jsx";
+import { RatingModal, ReportModal, ShareModal } from "../components/modals.jsx";
 import { QASection } from "../components/engagement.jsx";
 import { getDetailCache, setDetailCache, warmListingImages } from "../../shared/utils/cache.js";
 import { ensureLeafletLoaded } from "../../shared/utils/leafletLoader.js";
@@ -339,6 +339,27 @@ function DetailPage({
   const scrollRef = useRef(null);
   const tabsRef = useRef(null);
   const qaRef = useRef(null);
+  const [showShare, setShowShare] = useState(false);
+  const shareClickTimerRef = useRef(null);
+
+  // نقرة واحدة: مشاركة واتساب مباشرة. نقرتان: نافذة المشاركة.
+  // مهلة 280ms لكشف النقرة الثانية قبل تنفيذ الأولى.
+  function handleShareClick() {
+    if (shareClickTimerRef.current) {
+      clearTimeout(shareClickTimerRef.current);
+      shareClickTimerRef.current = null;
+      setShowShare(true);
+      return;
+    }
+    shareClickTimerRef.current = setTimeout(() => {
+      shareClickTimerRef.current = null;
+      window.open(buildWhatsAppShareUrl(item), "_blank", "noopener,noreferrer");
+    }, 280);
+  }
+
+  useEffect(() => () => {
+    if (shareClickTimerRef.current) clearTimeout(shareClickTimerRef.current);
+  }, []);
 
   useEffect(() => {
     if (item?._scrollToQA) {
@@ -932,30 +953,12 @@ function DetailPage({
             </button>
 
             <button
-              onClick={() => window.open(buildWhatsAppShareUrl(item), "_blank", "noopener,noreferrer")}
-              style={DS.whatsappShareButton}
-              aria-label="مشاركة الإعلان عبر واتساب"
-              title="مشاركة الإعلان عبر واتساب"
+              onClick={handleShareClick}
+              style={DS.shareButton}
+              aria-label="مشاركة الإعلان: نقرة لواتساب ونقرتان لخيارات المشاركة"
+              title="نقرة: مشاركة واتساب — نقرتان: خيارات المشاركة"
             >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-                focusable="false"
-              >
-                <circle cx="18" cy="5" r="3" />
-                <circle cx="6" cy="12" r="3" />
-                <circle cx="18" cy="19" r="3" />
-                <path d="m8.6 10.6 6.8-4.2" />
-                <path d="m8.6 13.4 6.8 4.2" />
-              </svg>
-              مشاركة واتساب
+              مشاركة
             </button>
           </div>
 
@@ -1379,6 +1382,8 @@ function DetailPage({
           )}
         </div>
       </div>
+
+      {showShare && <ShareModal item={item} onClose={() => setShowShare(false)} DC={DC} />}
 
       {showReport && (
         <ReportModal
