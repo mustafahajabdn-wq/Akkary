@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { getAllCategoryTypeDefinitions, getCategoryTypeDefinition } from "../shared/categoryTypeSlugs.js";
+import { getAllCategoryTypeDefinitions, getCategoryTypeDefinition, getCategoryTypeSlug } from "../shared/categoryTypeSlugs.js";
 
 const SITE_URL = "https://www.blabladar.com";
 const MIN_AREA_LISTINGS = 1;
@@ -170,6 +170,26 @@ async function fetchAreaListings(city, district, categoryDefinition = null) {
   return Array.isArray(rows) ? rows : [];
 }
 
+// صفوف خفيفة لحساب الإحصاء الحقيقي وروابط الفئات/الأحياء الموجودة فعلاً،
+// حتى لا نشير أبداً إلى صفحة فئة فارغة ترد 404.
+async function fetchAreaStats(city, district) {
+  const today = new Date().toISOString().slice(0, 10);
+  const params = new URLSearchParams();
+
+  params.set("select", "category,type,district,price,currency,net_area,total_area");
+  params.set("status", "eq.active");
+  params.set("admin_status", "eq.approved");
+  params.set("or", `(expires_at.is.null,expires_at.gte.${today})`);
+  params.set("type", "in.(sell,rent)");
+  params.set("limit", "1000");
+
+  if (city) params.set("city", `ilike.${city}`);
+  if (district) params.set("district", `ilike.${district}`);
+
+  const rows = await fetchJson(`${SUPABASE_URL}/rest/v1/listings?${params.toString()}`);
+  return Array.isArray(rows) ? rows : [];
+}
+
 async function loadIndexHtml() {
   const localPath = path.join(process.cwd(), "dist", "index.html");
 
@@ -261,13 +281,6 @@ function getLocationText(city, district) {
   return district ? `${district} ${city}` : city;
 }
 
-function getSeoTerms(categoryDefinition, locationText) {
-  const baseTerms = Array.isArray(categoryDefinition?.seoTerms) ? categoryDefinition.seoTerms : [];
-  return baseTerms
-    .map((term) => `${term} في ${locationText}`)
-    .slice(0, 14);
-}
-
 function buildDescription({ city, district, categoryDefinition, listings, sampleCategories }) {
   const locationText = getLocationText(city, district);
   const listingCountText = listings.length ? `، مع ${listings.length} إعلان فعال` : "";
@@ -302,25 +315,50 @@ function buildIntroParagraph({ city, district, categoryDefinition, listings }) {
     .slice(0, 10)
     .join("، ");
 
-  const terms = getSeoTerms(categoryDefinition, locationText).slice(0, 5).join("، ");
-
   return [
     `هذه صفحة ${categoryDefinition.titlePlural} ${categoryDefinition.action} في ${locationText}.`,
     `تساعدك على مقارنة الأسعار والمواصفات مثل ${specs || "المساحة، السعر، الغرف، الطابق والملكية"}.`,
-    terms ? `وتغطي عبارات بحث شائعة مثل: ${terms}.` : "",
     listings.length ? `يتم عرض أحدث الإعلانات الفعالة فقط، مع رابط مباشر لكل إعلان.` : "",
   ].filter(Boolean).join(" ");
 }
 
-function buildRelatedLinks({ city, district, categoryType }) {
-  const current = String(categoryType || "").trim();
+// روابط قريبة للفئات الموجودة فعلاً في الحي فقط (من بيانات الإحصاء)،
+// وعلى صفحة المحافظة روابط لأحيائها الأكثر إعلانات.
+function buildRelatedLinks({ city, district, categoryType, stats }) {
   const cityName = cleanText(city, 60);
   const districtName = cleanText(district, 80);
+  if (!cityName || !Array.isArray(stats) || stats.length === 0) return "";
 
-  if (!cityName || !districtName) return "";
+  if (!districtName) {
+    const counts = new Map();
+    for (const row of stats) {
+      const name = cleanText(row?.district, 80);
+      if (!name) continue;
+      counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    const links = [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 12)
+      .map(([name, count]) => {
+        const href = areaUrl(cityName, name);
+        return `<li><a href="${escapeHtml(href)}">${escapeHtml(`عقارات ${name} ${cityName}`)}</a> (${count} إعلان)</li>`;
+      })
+      .join("\n");
+    return links ? `<h2>أحياء ${escapeHtml(cityName)}</h2><ul>${links}</ul>` : "";
+  }
 
+  const present = new Set();
+  for (const row of stats) {
+    const slug = getCategoryTypeSlug(
+      String(row?.category || "").trim(),
+      String(row?.type || "").trim()
+    );
+    if (slug) present.add(slug);
+  }
+
+  const current = String(categoryType || "").trim();
   const links = getAllCategoryTypeDefinitions()
-    .filter((def) => def.slug !== current)
+    .filter((def) => def.slug !== current && present.has(def.slug))
     .slice(0, 10)
     .map((def) => {
       const href = areaUrl(cityName, districtName, def.slug);
@@ -331,28 +369,45 @@ function buildRelatedLinks({ city, district, categoryType }) {
   return links ? `<h2>روابط بحث قريبة</h2><ul>${links}</ul>` : "";
 }
 
-function buildSeoTermsBlock({ categoryDefinition, city, district }) {
-  if (!categoryDefinition) return "";
+// إحصاء حقيقي من بيانات المنطقة بدل عبارات مفتاحية محشوة.
+function buildStatsBlock({ city, district, stats }) {
+  if (!Array.isArray(stats) || stats.length === 0) return "";
 
   const locationText = getLocationText(city, district);
-  const terms = getSeoTerms(categoryDefinition, locationText);
-  const specs = Array.isArray(categoryDefinition.specTerms) ? categoryDefinition.specTerms : [];
+  const sellCount = stats.filter((row) => row?.type === "sell").length;
+  const rentCount = stats.filter((row) => row?.type === "rent").length;
+  const capped = stats.length >= 1000;
+  const totalText = capped ? `أكثر من ${stats.length}` : `${stats.length}`;
 
-  const termsHtml = terms
-    .map((term) => `<li>${escapeHtml(term)}</li>`)
-    .join("\n");
+  const perMeter = stats
+    .filter((row) => row?.type === "sell" && getPriceCurrency(row) === "USD")
+    .map((row) => {
+      const price = getPriceNumber(row);
+      const area = getListingArea(row);
+      return price > 0 && area ? price / area : null;
+    })
+    .filter((value) => value !== null && value >= 20 && value <= 20000)
+    .sort((a, b) => a - b);
 
-  const specsHtml = specs
-    .map((term) => `<li>${escapeHtml(term)}</li>`)
-    .join("\n");
+  let medianText = "";
+  if (perMeter.length >= 3) {
+    const mid = Math.floor(perMeter.length / 2);
+    const median =
+      perMeter.length % 2
+        ? perMeter[mid]
+        : (perMeter[mid - 1] + perMeter[mid]) / 2;
+    medianText = `<li>وسيط سعر المتر للبيع: نحو ${Math.round(median).toLocaleString("en-US")} دولار/م² (من ${perMeter.length} إعلاناً بسعر ومساحة معلنين)</li>`;
+  }
 
   return `
-  <h2>مصطلحات يبحث عنها المستخدمون</h2>
-  <ul>${termsHtml}</ul>
-  ${specsHtml ? `<h2>مواصفات مهمة للمقارنة</h2><ul>${specsHtml}</ul>` : ""}`;
+  <h2>أرقام ${escapeHtml(locationText)}</h2>
+  <ul>
+    <li>إعلانات فعالة: ${totalText} (${sellCount} للبيع، ${rentCount} للإيجار)</li>
+    ${medianText}
+  </ul>`;
 }
 
-function buildAreaSeo({ city, district, categoryType, categoryDefinition, listings }) {
+function buildAreaSeo({ city, district, categoryType, categoryDefinition, listings, stats = [] }) {
   const areaName = district || city;
   const locationText = district ? `${district} - ${city}` : city;
   const url = areaUrl(city, district, categoryType);
@@ -378,7 +433,6 @@ function buildAreaSeo({ city, district, categoryType, categoryDefinition, listin
 
   const breadcrumbItems = [
     { name: "الرئيسية", url: SITE_URL },
-    { name: "العقارات", url: `${SITE_URL}/real-estate` },
     city ? { name: city, url: areaUrl(city) } : null,
     district ? { name: district, url: areaUrl(city, district) } : null,
     categoryDefinition ? { name: `${categoryDefinition.titlePlural} ${categoryDefinition.action}`, url } : null,
@@ -442,8 +496,8 @@ function buildAreaSeo({ city, district, categoryType, categoryDefinition, listin
 
   const h1 = pageTitle.replace(" | أسعار ومواصفات | طابو أخضر", "").replace(" | طابو أخضر", "").replace(" - طابو أخضر", "");
   const intro = buildIntroParagraph({ city, district, categoryDefinition, listings });
-  const seoTermsBlock = buildSeoTermsBlock({ categoryDefinition, city, district });
-  const relatedLinks = buildRelatedLinks({ city, district, categoryType });
+  const statsBlock = buildStatsBlock({ city, district, stats });
+  const relatedLinks = buildRelatedLinks({ city, district, categoryType, stats });
 
   const fallbackContent = `
 <section id="seo-area-content" style="max-width:980px;margin:24px auto;padding:16px;font-family:Tajawal,Arial,sans-serif;line-height:1.9;direction:rtl">
@@ -451,7 +505,7 @@ function buildAreaSeo({ city, district, categoryType, categoryDefinition, listin
   <p>${escapeHtml(intro)}</p>
   <p>${escapeHtml(description)}</p>
   ${listingLinks ? `<h2>أحدث الإعلانات في ${escapeHtml(areaName)}</h2><ul>${listingLinks}</ul>` : ""}
-  ${seoTermsBlock}
+  ${statsBlock}
   ${relatedLinks}
 </section>`;
 
@@ -477,7 +531,7 @@ function buildAreaSeo({ city, district, categoryType, categoryDefinition, listin
 }
 
 function buildNoIndexSeo(city, district, categoryType = "") {
-  const url = city ? areaUrl(city, district, categoryType) : `${SITE_URL}/real-estate`;
+  const url = city ? areaUrl(city, district, categoryType) : `${SITE_URL}/search`;
   return `
 <title>المنطقة غير متاحة - طابو أخضر</title>
 <meta name="robots" content="noindex, follow">
@@ -499,7 +553,11 @@ export default async function handler(req, res) {
   try {
     const htmlTemplate = await loadIndexHtml();
     const cleanedHtml = removeOldSeo(htmlTemplate);
-    const listings = await fetchAreaListings(city, district, categoryDefinition);
+    const [listings, stats] = await Promise.all([
+      fetchAreaListings(city, district, categoryDefinition),
+      // الإحصاء تحسيني: فشله لا يُسقط الصفحة.
+      fetchAreaStats(city, district).catch(() => []),
+    ]);
 
     // إذا كان الرابط لمنطقة لا يوجد فيها إعلانات فعالة، لا نطلب من Google فهرسته.
     if (listings.length < MIN_AREA_LISTINGS) {
@@ -513,7 +571,7 @@ export default async function handler(req, res) {
       return;
     }
 
-    const { seo, fallbackContent } = buildAreaSeo({ city, district, categoryType, categoryDefinition, listings });
+    const { seo, fallbackContent } = buildAreaSeo({ city, district, categoryType, categoryDefinition, listings, stats });
     let html = cleanedHtml.replace("</head>", `${seo}\n</head>`);
     html = html.replace("</body>", `${fallbackContent}\n</body>`);
 
