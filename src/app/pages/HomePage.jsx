@@ -191,6 +191,19 @@ const readViewedStoriesState = (userId) => {
   }
 };
 
+// حالة قائمة الرئيسية محفوظة خارج المكوّن حتى لا تضيع عند فتح إعلان
+// والرجوع: الصفحة تُعاد تهيئتها عند كل تنقل، وبدون الحفظ تعود الفلاتر
+// وعدد الإعلانات الظاهرة إلى البداية فلا يصل موضع التمرير المحفوظ إلى مكانه.
+const homeListState = {
+  visibleCount: 20,
+  activeType: "الكل",
+  activeCity: "الكل",
+  activeDistrict: "الكل",
+  activeVillage: "الكل",
+  filters: {},
+  listingSort: "newest"
+};
+
 function HomePage({
   setPage,
   setDetail,
@@ -242,8 +255,8 @@ function HomePage({
   const [villagesError, setVillagesError] = useState("");
   const [activeSearchId, setActiveSearchId] = useState(null);
   const [cityOptions, setCityOptions] = useState(() => ["الكل", ...cities]);
-  const [visibleCount, setVisibleCount] = useState(20);
-  const [listingSort, setListingSort] = useState("newest");
+  const [visibleCount, setVisibleCount] = useState(homeListState.visibleCount);
+  const [listingSort, setListingSort] = useState(homeListState.listingSort);
   const [internalLoadingMore, setInternalLoadingMore] = useState(false);
 
   // Pull to Refresh
@@ -275,12 +288,12 @@ function HomePage({
   const [viewedStoryIds, setViewedStoryIds] = useState([]);
   const [viewedUsersMap, setViewedUsersMap] = useState({});
   const [showAddStory, setShowAddStory] = useState(false);
-  const [activeType, setActiveType] = useState("الكل");
-  const [activeCity, setActiveCity] = useState("الكل");
-  const [activeDistrict, setActiveDistrict] = useState("الكل");
-  const [activeVillage, setActiveVillage] = useState("الكل");
+  const [activeType, setActiveType] = useState(homeListState.activeType);
+  const [activeCity, setActiveCity] = useState(homeListState.activeCity);
+  const [activeDistrict, setActiveDistrict] = useState(homeListState.activeDistrict);
+  const [activeVillage, setActiveVillage] = useState(homeListState.activeVillage);
   const [activeSheet, setActiveSheet] = useState(null);
-  const [filters, setFilters] = useState({});
+  const [filters, setFilters] = useState(homeListState.filters);
 
   const followIdsSet = useMemo(() => {
     return new Set((follows || []).map(normalizeFollowId).filter(Boolean));
@@ -668,9 +681,29 @@ function HomePage({
     });
   }, [activeCity, activeDistrict, filterDistricts]);
 
+  const isFirstVisibleReset = useRef(true);
+
   useEffect(() => {
+    // أول تشغيل بعد إعادة تهيئة الصفحة: لا نمسح العدد المستعاد.
+    if (isFirstVisibleReset.current) {
+      isFirstVisibleReset.current = false;
+      return;
+    }
     setVisibleCount(20);
   }, [activeType, activeCity, activeDistrict, activeVillage, filters]);
+
+  // مزامنة حالة القائمة إلى الحفظ الخارجي لاستعادتها عند الرجوع من إعلان.
+  useEffect(() => {
+    Object.assign(homeListState, {
+      visibleCount,
+      activeType,
+      activeCity,
+      activeDistrict,
+      activeVillage,
+      filters,
+      listingSort
+    });
+  }, [visibleCount, activeType, activeCity, activeDistrict, activeVillage, filters, listingSort]);
 
   const serverFilters = useMemo(() => ({
     activeType,
