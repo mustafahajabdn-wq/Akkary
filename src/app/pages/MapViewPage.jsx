@@ -32,8 +32,17 @@ const MAP_ACTIVE_TYPE_KEY = "aqari_active_type";
 
 function toNumber(value, fallback = 0) {
   if (value === null || value === undefined || value === "") return fallback;
-  const n = Number(String(value).replace(/,/g, ""));
+  const western = String(value)
+    .replace(/[٠-٩]/g, d => "0123456789"["٠١٢٣٤٥٦٧٨٩".indexOf(d)])
+    .replace(/[۰-۹]/g, d => "0123456789"["۰۱۲۳۴۵۶۷۸۹".indexOf(d)])
+    .replace(/,/g, "");
+  const n = Number(western);
   return Number.isFinite(n) ? n : fallback;
+}
+function filterNumber(value) {
+  if (!isFilledFilterValue(value)) return null;
+  const n = toNumber(value, NaN);
+  return Number.isFinite(n) ? n : null;
 }
 
 function filterValueToArray(value) {
@@ -61,8 +70,9 @@ function getCategoryFilterValues(value) {
 }
 
 function buildAreaRangeOrFilter(minArea, maxArea) {
-  const min = isFilledFilterValue(minArea) ? Number(minArea) : null;
-  const max = isFilledFilterValue(maxArea) ? Number(maxArea) : null;
+  let min = filterNumber(minArea);
+  let max = filterNumber(maxArea);
+  if (min !== null && max !== null && min > max) [min, max] = [max, min];
 
   if ((min !== null && !Number.isFinite(min)) || (max !== null && !Number.isFinite(max))) return "";
   if (min === null && max === null) return "";
@@ -292,16 +302,18 @@ function applyServerFilters(query, { activeType, activeCity, activeDistrict, act
   if (filters?.heating && filters.heating !== "الكل") q = q.eq("heating", filters.heating);
 
   if (filters?.elevator === "يوجد") q = q.eq("elevator", true);
-  if (filters?.elevator === "لا يوجد") q = q.eq("elevator", false);
+  if (filters?.elevator === "لا يوجد") q = q.or("elevator.is.null,elevator.eq.false");
 
   if (filters?.parking === "يوجد") q = q.eq("parking", true);
-  if (filters?.parking === "لا يوجد") q = q.eq("parking", false);
+  if (filters?.parking === "لا يوجد") q = q.or("parking.is.null,parking.eq.false");
 
-  // عند تفعيل خيار "إظهار فقط الإعلانات المذكور سعرها" أو استعمال أي فلتر سعر،
-  // لا تُعرض إعلانات السعر عند التواصل لأنها مخزنة بسعر 0.
-  if (pricedOnly || hasPriceRange || hasCurrencyFilter) q = q.gt("price", 0);
-  if (filters?.minPrice) q = q.gte("price", Number(filters.minPrice));
-  if (filters?.maxPrice) q = q.lte("price", Number(filters.maxPrice));
+  // اختيار العملة وحده لا يحذف «السعر عند التواصل» (0).
+  if (pricedOnly || hasPriceRange) q = q.gt("price", 0);
+  let minPrice = filterNumber(filters?.minPrice);
+  let maxPrice = filterNumber(filters?.maxPrice);
+  if (minPrice !== null && maxPrice !== null && minPrice > maxPrice) [minPrice, maxPrice] = [maxPrice, minPrice];
+  if (minPrice !== null) q = q.gte("price", minPrice);
+  if (maxPrice !== null) q = q.lte("price", maxPrice);
 
   const areaRangeOr = buildAreaRangeOrFilter(filters?.minArea, filters?.maxArea);
   if (areaRangeOr) q = q.or(areaRangeOr);
@@ -316,7 +328,12 @@ function applyServerFilters(query, { activeType, activeCity, activeDistrict, act
   else if (floorList.length > 1) q = q.in("floor", floorList);
 
   if (filters?.ownership && filters.ownership !== "الكل") {
-    q = q.ilike("ownership", `%${String(filters.ownership).split("(")[0].trim()}%`);
+    const ownership = String(filters.ownership).split("(")[0].trim();
+    if (ownership.includes("نظامي") || ownership.includes("أخضر") || ownership.includes("اخضر")) {
+      q = q.or("ownership.ilike.%نظامي%,ownership.ilike.%أخضر%,ownership.ilike.%اخضر%");
+    } else {
+      q = q.ilike("ownership", `%${ownership}%`);
+    }
   }
 
   // الجهة: نطابق مرادفات "شمالي" مع "شمال" وغيرها حتى تعمل مع بيانات الإضافة القديمة.
@@ -383,11 +400,13 @@ async function fetchMapListingsInBounds({
       ownership,
       facing_dir,
       total_floors,
-      created_at
+      created_at,
+      expires_at
     `)
     .eq("status", "active")
     .eq("admin_status", "approved")
     .lte("created_at", new Date().toISOString())
+    .or(`expires_at.is.null,expires_at.gte.${new Date().toISOString().slice(0, 10)}`)
     .not("map_lat", "is", null)
     .not("map_lng", "is", null)
     .gte("map_lat", bounds.south)
