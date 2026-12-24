@@ -659,6 +659,162 @@ function ReportModal({
     </CenterOverlay>;
 }
 
+// ---- OwnershipReportModal ----
+// بلاغ إشكال ملكية في منطقة الإعلان (أوقاف، استملاك، وضع يد...).
+// يُرسل إلى /api/ownership-report الذي يكتب خادمياً في جدول
+// ownership_reports؛ إن لم تُفعَّل الخدمة بعد تظهر رسالتها كما هي.
+const OWNERSHIP_REPORT_TYPES = [
+  ["awqaf", "أوقاف"],
+  ["expropriation", "استملاك/مصادرة"],
+  ["possession", "وضع يد/حيازة"],
+  ["court", "حكم محكمة/كاتب عدل"],
+  ["disputed", "منطقة متنازع عليها"],
+  ["other", "غير ذلك"]
+];
+
+function OwnershipReportModal({
+  onClose,
+  itemTitle,
+  itemId,
+  DC,
+  onReported
+}) {
+  if (!DC) DC = C;
+
+  const [reportType, setReportType] = useState("");
+  const [description, setDescription] = useState("");
+  const [contactPhone, setContactPhone] = useState("");
+  const [done, setDone] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const labelStyle = {
+    fontSize: 12,
+    fontWeight: 700,
+    color: DC.text,
+    marginBottom: 8,
+    marginTop: 12
+  };
+
+  const submit = async () => {
+    if (!reportType || loading) return;
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch("/api/ownership-report", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          listing_id: itemId,
+          report_type: reportType,
+          description: description.trim(),
+          contact_phone: contactPhone.trim()
+        })
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.ok) {
+        setError(data?.message || "تعذر إرسال البلاغ الآن؛ حاول مرة أخرى.");
+        setLoading(false);
+        return;
+      }
+      onReported && onReported();
+      setLoading(false);
+      setDone(true);
+    } catch {
+      setError("تعذر إرسال البلاغ الآن؛ تحقق من الاتصال وحاول مرة أخرى.");
+      setLoading(false);
+    }
+  };
+
+  if (done) return <CenterOverlay onClose={onClose}>
+      <div style={mergeStyles(M.centerCard, {
+      background: DC.white,
+      padding: "30px 24px",
+      textAlign: "center"
+    })}>
+        <div style={S.font52}>{"✅"}</div>
+        <div style={S.modalTitle17}>تم إرسال بلاغ إشكال الملكية</div>
+        <div style={M.bodyText(DC, {
+        marginTop: 6,
+        lineHeight: 1.6
+      })}>سيُراجع من الإدارة، وإن تكررت البلاغات على الإعلان يُخفى تلقائياً. شكراً لك.</div>
+        <PrimaryButton onClick={onClose} style={{ marginTop: 20 }}>إغلاق</PrimaryButton>
+      </div>
+    </CenterOverlay>;
+
+  return <CenterOverlay onClose={onClose} overlayStyle={S.overlay50}>
+      <div style={mergeStyles(M.centerCardWide, {
+      background: DC.white,
+      padding: "20px"
+    })}>
+        <div style={M.titleCenter}>⚖️ إبلاغ عن إشكال ملكية في المنطقة</div>
+        {itemTitle && <div style={mergeStyles(M.subtitleCenter(DC, {
+        fontSize: 12,
+        marginBottom: 6
+      }))}>{itemTitle}</div>}
+        <div style={M.bodyText(DC, {
+        textAlign: "center",
+        lineHeight: 1.7
+      })}>إن كانت منطقة هذا العقار عليها إشكال ملكية، أخبرنا لنراجع الإعلان ونحمي حقوق الناس.</div>
+
+        <div style={labelStyle}>نوع الإشكال *</div>
+        <select
+          value={reportType}
+          onChange={e => setReportType(e.target.value)}
+          aria-label="نوع إشكال الملكية"
+          style={M.input(DC)}
+        >
+          <option value="">اختر نوع الإشكال...</option>
+          {OWNERSHIP_REPORT_TYPES.map(([value, label]) => (
+            <option key={value} value={value}>{label}</option>
+          ))}
+        </select>
+
+        <div style={labelStyle}>الوصف (اختياري)</div>
+        <textarea
+          value={description}
+          onChange={e => setDescription(e.target.value)}
+          maxLength={1000}
+          placeholder="ما تعرفه عن إشكال الملكية في هذه المنطقة..."
+          style={M.textarea(DC, 70)}
+        />
+
+        <div style={labelStyle}>رقم تواصل (اختياري)</div>
+        <input
+          value={contactPhone}
+          onChange={e => setContactPhone(e.target.value)}
+          inputMode="tel"
+          placeholder="09xxxxxxxx"
+          aria-label="رقم تواصل اختياري"
+          style={M.input(DC)}
+        />
+
+        {error && <div style={M.errorBox}>⚠️ {error}</div>}
+
+        <div style={M.footerRow}>
+          <SecondaryButton onClick={onClose} theme={DC} style={{
+          flex: 1,
+          border: `1.5px solid ${DC.border}`,
+          fontFamily: "inherit"
+        }}>
+            إلغاء
+          </SecondaryButton>
+
+          <button onClick={submit} disabled={!reportType || loading} style={mergeStyles(M.sheetButton(C), {
+          flex: 2,
+          border: "none",
+          background: reportType && !loading ? "#92400E" : "#D1D5DB",
+          color: "white",
+          cursor: reportType ? "pointer" : "default",
+          fontFamily: "inherit"
+        })}>
+            {loading ? "جاري الإرسال..." : "إرسال البلاغ ⚖️"}
+          </button>
+        </div>
+      </div>
+    </CenterOverlay>;
+}
+
 // ---- ShareModal ----
 function ShareModal({
   item,
@@ -1323,6 +1479,7 @@ export {
   EditListingModal,
   DeleteConfirmModal,
   ReportModal,
+  OwnershipReportModal,
   AddUpdateModal,
   AddStoryModal,
   ShareModal,
