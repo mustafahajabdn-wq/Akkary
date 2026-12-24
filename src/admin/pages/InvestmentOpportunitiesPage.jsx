@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, Navigate } from "react-router-dom";
-import { adminGet, adminPost } from "../services/adminApi.js";
+import { adminFetchJson, adminGet, adminPost } from "../services/adminApi.js";
 import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import { C } from "../../shared/constants/colors.js";
 import { S } from "../../shared/styles/primitives.js";
@@ -138,8 +138,9 @@ function ListingMini({ item }) {
 export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
   const [listings, setListings] = useState([]);
   const [reviews, setReviews] = useState({});
-  const [optouts, setOptouts] = useState({ stopped_searches: {}, blocked_phones: {}, tokens: {}, more_requests: {} });
+  const [optouts, setOptouts] = useState({ stopped_searches: {}, blocked_phones: {}, more_requests: {} });
   const [sentMatches, setSentMatches] = useState({});
+  const [matchTokens, setMatchTokens] = useState({});
   const [savingOptout, setSavingOptout] = useState(false);
   const [savingSent, setSavingSent] = useState(false);
   const [approvedSnapshot, setApprovedSnapshot] = useState([]);
@@ -169,7 +170,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
       const reviewRows = await adminGet("/rest/v1/app_settings?select=key,value&key=like.investment_*", []);
       const reviewMap = {};
       let savedSnapshot = [];
-      let savedOptouts = { stopped_searches: {}, blocked_phones: {}, tokens: {}, more_requests: {} };
+      let savedOptouts = { stopped_searches: {}, blocked_phones: {}, more_requests: {} };
       let savedSent = {};
       (Array.isArray(reviewRows) ? reviewRows : []).forEach(row => {
         const parsedValue = parseJsonValue(row?.value);
@@ -177,7 +178,6 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
           savedOptouts = {
             stopped_searches: parsedValue.stopped_searches && typeof parsedValue.stopped_searches === "object" ? parsedValue.stopped_searches : {},
             blocked_phones: parsedValue.blocked_phones && typeof parsedValue.blocked_phones === "object" ? parsedValue.blocked_phones : {},
-            tokens: parsedValue.tokens && typeof parsedValue.tokens === "object" ? parsedValue.tokens : {},
             more_requests: parsedValue.more_requests && typeof parsedValue.more_requests === "object" ? parsedValue.more_requests : {}
           };
         } else if (row?.key === SENT_KEY && parsedValue && typeof parsedValue === "object") {
@@ -480,35 +480,23 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
   }, [listings, tab]);
 
   useEffect(() => {
-    // رمز سرّي لكل طلب تُبنى به روابط خيارات الرسالة (المزيد/إيقاف/احذف رقمي)،
-    // يُحفظ مع بيانات الإيقاف ويتحقق منه الخادم في api/match-action.js.
+    // رموز روابط خيارات الرسالة (المزيد/إيقاف/احذف رقمي) يصدرها الخادم
+    // للإدارة فقط ولا تُحفظ في قاعدة البيانات؛ يتحقق منها api/match-action.js.
     if (!reviewsLoaded || !analysis.pairs.length) return;
-    const current = optoutsRef.current;
-    const missing = new Map();
-    analysis.pairs.forEach(pair => {
-      const id = String(pair.demand.id);
-      if (current.tokens?.[id]?.token || tokenAttemptedRef.current.has(id)) return;
-      const phone = whatsappNumberOf(pair.demand);
-      if (phone) missing.set(id, phone);
-    });
-    if (!missing.size) return;
-    missing.forEach((_, id) => tokenAttemptedRef.current.add(id));
-    const tokens = { ...(current.tokens || {}) };
-    missing.forEach((phone, id) => {
-      const bytes = new Uint8Array(24);
-      window.crypto.getRandomValues(bytes);
-      const token = [...bytes].map(byte => byte.toString(16).padStart(2, "0")).join("");
-      tokens[id] = { token, phone, created_at: new Date().toISOString() };
-    });
-    const next = { ...optoutsRef.current, tokens };
-    adminPost(
-      "/rest/v1/app_settings?on_conflict=key",
-      { key: OPTOUTS_KEY, value: JSON.stringify(next) },
-      { prefer: "resolution=merge-duplicates,return=minimal", responseType: "none" }
-    ).then(() => setOptouts(next)).catch(e => {
-      setError(e?.message || "تعذر حفظ رموز روابط خيارات التطابقات؛ ستُرسل الرسالة بكلمات الرد فقط.");
-    });
-  }, [analysis, reviewsLoaded]);
+    const missing = [...new Set(analysis.pairs
+      .filter(pair => whatsappNumberOf(pair.demand))
+      .map(pair => String(pair.demand.id)))]
+      .filter(id => !matchTokens[id] && !tokenAttemptedRef.current.has(id));
+    if (!missing.length) return;
+    missing.forEach(id => tokenAttemptedRef.current.add(id));
+    adminFetchJson("/api/match-token", { demand_ids: missing })
+      .then(data => {
+        if (data?.tokens) setMatchTokens(previous => ({ ...previous, ...data.tokens }));
+      })
+      .catch(e => {
+        setError(e?.message || "تعذر جلب رموز روابط خيارات التطابقات؛ ستُرسل الرسالة بكلمات الرد فقط.");
+      });
+  }, [analysis, reviewsLoaded, matchTokens]);
 
   const allRows = useMemo(() => {
     const visiblePairs = analysis.pairs.filter(row => reviews[row.key]?.status !== "rejected" && phoneAllowed(row.demand) && phoneAllowed(row.supply));
@@ -661,7 +649,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
                         const firstBatch = sentCount === 0 ? unsentPairs.slice(0, SENT_BATCH_SIZE) : [];
                         const moreBatch = sentCount > 0 ? unsentPairs.slice(0, SENT_BATCH_SIZE) : [];
                         const sendBlocked = searchStopped || phoneBlocked || !demandNumber || savingSent;
-                        const demandToken = optouts.tokens?.[String(row.anchor.id)]?.token || "";
+                        const demandToken = matchTokens[String(row.anchor.id)] || "";
                         const moreRequested = optouts.more_requests?.[String(row.anchor.id)];
                         const whatsappUrl = !sendBlocked && firstBatch.length ? matchesWhatsappUrl(row.anchor, firstBatch, false, demandToken) : "";
                         const moreUrl = !sendBlocked && moreBatch.length ? matchesWhatsappUrl(row.anchor, moreBatch, true, demandToken) : "";
