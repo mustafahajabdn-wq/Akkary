@@ -13,7 +13,9 @@ const SUPABASE_URL =
   process.env.SUPABASE_URL ||
   process.env.VITE_SUPABASE_URL;
 
+// مثل بقية دوال api: service_role أولاً (يتجاوز RLS وأسرع)، ثم anon احتياطاً.
 const SUPABASE_KEY =
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
   process.env.SUPABASE_ANON_KEY ||
   process.env.VITE_SUPABASE_ANON_KEY;
 
@@ -72,20 +74,43 @@ function getSupabase() {
   });
 }
 
+function activeListingsQuery(supabase, today, columns, options) {
+  return supabase
+    .from("listings")
+    .select(columns, options)
+    .eq("status", "active")
+    .eq("admin_status", "approved")
+    .or(`expires_at.is.null,expires_at.gte.${today}`);
+}
+
 async function fetchActiveListings() {
   const supabase = getSupabase();
   const today = new Date().toISOString().slice(0, 10);
-  const listings = [];
-  let from = 0;
+  const columns = "id,created_at,updated_at,city,district,category,type";
 
-  while (listings.length < MAX_SITEMAP_URLS) {
-    const to = from + PAGE_SIZE - 1;
-    const { data, error } = await supabase
-      .from("listings")
-      .select("id,created_at,updated_at,city,district,category,type")
-      .eq("status", "active")
-      .eq("admin_status", "approved")
-      .or(`expires_at.is.null,expires_at.gte.${today}`)
+  // العدد أولاً حتى تُجلب الصفحات بالتوازي لا بالتتابع؛ التتابع مع نمو
+  // الإعلانات تجاوز مهلة الدالة فصار Google يرد «Couldn't fetch».
+  const { count, error: countError } = await activeListingsQuery(
+    supabase,
+    today,
+    "id",
+    { count: "exact", head: true }
+  );
+
+  if (countError) {
+    throw new Error(`Sitemap listings count failed: ${countError.message}`);
+  }
+
+  const total = Math.min(count || 0, MAX_SITEMAP_URLS);
+  const pageCount = Math.ceil(total / PAGE_SIZE);
+  const listings = new Array(total);
+  const CONCURRENCY = 6;
+  let nextPage = 0;
+
+  async function fetchPage(pageIndex) {
+    const from = pageIndex * PAGE_SIZE;
+    const to = Math.min(from + PAGE_SIZE, total) - 1;
+    const { data, error } = await activeListingsQuery(supabase, today, columns)
       .order("id", { ascending: true })
       .range(from, to);
 
@@ -94,15 +119,24 @@ async function fetchActiveListings() {
     }
 
     const page = Array.isArray(data) ? data : [];
-    if (page.length === 0) break;
-
-    listings.push(...page);
-    if (page.length < PAGE_SIZE) break;
-
-    from += PAGE_SIZE;
+    page.forEach((item, index) => {
+      listings[from + index] = item;
+    });
   }
 
-  return listings.slice(0, MAX_SITEMAP_URLS);
+  async function worker() {
+    while (nextPage < pageCount) {
+      const pageIndex = nextPage;
+      nextPage += 1;
+      await fetchPage(pageIndex);
+    }
+  }
+
+  await Promise.all(
+    Array.from({ length: Math.min(CONCURRENCY, pageCount) }, () => worker())
+  );
+
+  return listings.filter(Boolean);
 }
 
 function getItemLastmod(item) {
@@ -206,15 +240,30 @@ function buildAreaUrls(listings) {
   return [...cityUrls, ...generalAreaUrls, ...categoryAreaUrls];
 }
 
+function staticSitemapUrls() {
+  return [
+    sitemapUrl(`${SITE_URL}/`, null, "1.0"),
+    sitemapUrl(`${SITE_URL}/search`, null, "0.9"),
+    sitemapUrl(`${SITE_URL}/about`, null, "0.8"),
+  ];
+}
+
+function sendSitemap(res, urls, cacheControl) {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.join("\n")}
+</urlset>`;
+
+  res.setHeader("Content-Type", "application/xml; charset=utf-8");
+  res.setHeader("Cache-Control", cacheControl);
+  res.status(200).send(xml);
+}
+
 export default async function handler(req, res) {
   try {
     const listings = await fetchActiveListings();
 
-    const staticUrls = [
-      sitemapUrl(`${SITE_URL}/`, null, "1.0"),
-      sitemapUrl(`${SITE_URL}/search`, null, "0.9"),
-      sitemapUrl(`${SITE_URL}/about`, null, "0.8"),
-    ];
+    const staticUrls = staticSitemapUrls();
 
     const listingUrls = listings
       .filter((item) => item?.id)
@@ -232,22 +281,18 @@ export default async function handler(req, res) {
       MAX_SITEMAP_URLS
     );
 
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${allUrls.join("\n")}
-</urlset>`;
-
-    res.setHeader("Content-Type", "application/xml; charset=utf-8");
-    res.setHeader(
-      "Cache-Control",
-      "public, max-age=300, s-maxage=1800, stale-while-revalidate=3600"
+    // كاش CDN ساعة، وبعدها تُقدَّم النسخة القديمة أثناء التجديد حتى يوم،
+    // فلا يصطدم زاحف Google بتجديد بطيء أو فاشل.
+    sendSitemap(
+      res,
+      allUrls,
+      "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400"
     );
-    res.status(200).send(xml);
   } catch (error) {
     console.error("sitemap error:", error);
 
-    res.setHeader("Content-Type", "text/plain; charset=utf-8");
-    res.setHeader("Cache-Control", "no-store");
-    res.status(503).send("Sitemap temporarily unavailable");
+    // سايت ماب متدهور بالصفحات الثابتة خير من 503 يقرأه Google فشل جلب،
+    // وكاشه قصير حتى تُعاد المحاولة الكاملة قريباً.
+    sendSitemap(res, staticSitemapUrls(), "public, max-age=60, s-maxage=60");
   }
 }
