@@ -1249,22 +1249,26 @@ function HomePage({
               const sellerId = storyUser.id;
               if (!sellerId || sellerId === user.id) return;
 
-              const result = await findOrCreateConversation(user.id, sellerId);
-              const conv = result?.conv;
+              try {
+                const result = await findOrCreateConversation(user.id, sellerId);
+                const conv = result?.conv;
 
-              if (!conv?.id) return;
+                if (!conv?.id) return;
 
-              const msg = `↩️ رد على حالتك:"${story.text.slice(0, 40)}${story.text.length > 40 ? "..." : ""}" — ${text}`;
+                const msg = `↩️ رد على حالتك:"${story.text.slice(0, 40)}${story.text.length > 40 ? "..." : ""}" — ${text}`;
 
-              await sendConversationText({
-                conversationId: conv.id,
-                senderId: user.id,
-                receiverId: sellerId,
-                content: msg,
-                senderName: user.name
-              });
+                await sendConversationText({
+                  conversationId: conv.id,
+                  senderId: user.id,
+                  receiverId: sellerId,
+                  content: msg,
+                  senderName: user.name
+                });
 
-              if (window._reloadConvs) window._reloadConvs();
+                if (window._reloadConvs) window._reloadConvs();
+              } catch (replyError) {
+                alert(replyError?.message || "تعذر إرسال الرد");
+              }
             }}
             onViewed={markStoryViewed}
           />
