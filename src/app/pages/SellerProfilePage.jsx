@@ -1020,7 +1020,7 @@ function SellerProfilePage({
             favs={favs}
             toggleFav={toggleFav}
             DC={DC}
-            highlightLastOpened
+            highlightViewed
           />
         ))}
 
