@@ -1344,37 +1344,77 @@ function DetailPage({
             if (canSeeContactNumbers && !ph) return null;
             const contactLabel = canSeeContactNumbers ? ph : "سجل دخول لعرض الرقم";
 
+            // شارة «N إعلان» زر مستقل فوق زر الاتصال/الواتساب: نقرها يفتح
+            // كل إعلانات هذا الرقم، ولا يفتح الاتصال ولا محادثة واتساب.
+            const phoneAdBadge = (badgeStyle) =>
+              canSeeContactNumbers && phoneAdCount !== null ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    navigate(`/phone-listings/${encodeURIComponent(ph)}`, {
+                      state: { fromListingId: item?.id }
+                    });
+                  }}
+                  aria-label={`عرض كل إعلانات هذا الرقم (${phoneAdCount} إعلان)`}
+                  title="عرض كل إعلانات هذا الرقم"
+                  style={{
+                    position: "absolute",
+                    top: 5,
+                    left: 5,
+                    zIndex: 2,
+                    padding: "3px 7px",
+                    border: "none",
+                    borderRadius: 8,
+                    fontSize: 9,
+                    lineHeight: 1,
+                    fontWeight: 800,
+                    fontFamily: "inherit",
+                    whiteSpace: "nowrap",
+                    cursor: "pointer",
+                    ...badgeStyle
+                  }}
+                >
+                  {`${phoneAdCount} إعلان`}
+                </button>
+              ) : null;
+
             return (
               <>
-                <button
-                  onClick={() => {
-                    if (!canSeeContactNumbers) { setPage("login"); return; }
-                    trackContactClick(item, "phone");
-                    window.open("tel:" + ph);
-                    if (item?.id) incrementPhoneClicks(item.id);
-                  }}
-                  style={DS.phoneButton(DC)}
-                >
-                  <span>{"📞"}</span>
-                  {canSeeContactNumbers && <span style={{ position: "absolute", top: 5, left: 5, padding: "2px 5px", borderRadius: 8, fontSize: 8, lineHeight: 1, fontWeight: 800, background: "#E8F4F0", color: "#1A4A2E", whiteSpace: "nowrap", pointerEvents: "none" }}>{phoneAdCount === null ? "" : `${phoneAdCount} إعلان`}</span>}
-                  <span style={DS.phoneLabel}>{contactLabel}</span>
-                </button>
+                <div style={{ position: "relative", flex: 1, display: "flex" }}>
+                  <button
+                    onClick={() => {
+                      if (!canSeeContactNumbers) { setPage("login"); return; }
+                      trackContactClick(item, "phone");
+                      window.open("tel:" + ph);
+                      if (item?.id) incrementPhoneClicks(item.id);
+                    }}
+                    style={{ ...DS.phoneButton(DC), width: "100%" }}
+                  >
+                    <span>{"📞"}</span>
+                    <span style={DS.phoneLabel}>{contactLabel}</span>
+                  </button>
+                  {phoneAdBadge({ background: "#E8F4F0", color: "#1A4A2E" })}
+                </div>
 
-                <button
-                  onClick={() => {
-                    if (!canSeeContactNumbers) { setPage("login"); return; }
-                    trackContactClick(item, "whatsapp");
-                    const waNumber = toWhatsAppNumber(ph);
-                    if (!waNumber) { alert("رقم الواتساب غير صحيح"); return; }
-                    window.open("https://wa.me/" + waNumber, "_blank", "noopener,noreferrer");
-                    if (item?.id) incrementWhatsappClicks(item.id);
-                  }}
-                  style={DS.whatsappButton}
-                >
-                  <span>{"💬"}</span>
-                  {canSeeContactNumbers && <span style={{ position: "absolute", top: 5, left: 5, padding: "2px 5px", borderRadius: 8, fontSize: 8, lineHeight: 1, fontWeight: 800, background: "rgba(255,255,255,0.24)", color: "white", whiteSpace: "nowrap", pointerEvents: "none" }}>{phoneAdCount === null ? "" : `${phoneAdCount} إعلان`}</span>}
-                  <span style={DS.phoneLabel}>{contactLabel}</span>
-                </button>
+                <div style={{ position: "relative", flex: 1, display: "flex" }}>
+                  <button
+                    onClick={() => {
+                      if (!canSeeContactNumbers) { setPage("login"); return; }
+                      trackContactClick(item, "whatsapp");
+                      const waNumber = toWhatsAppNumber(ph);
+                      if (!waNumber) { alert("رقم الواتساب غير صحيح"); return; }
+                      window.open("https://wa.me/" + waNumber, "_blank", "noopener,noreferrer");
+                      if (item?.id) incrementWhatsappClicks(item.id);
+                    }}
+                    style={{ ...DS.whatsappButton, width: "100%" }}
+                  >
+                    <span>{"💬"}</span>
+                    <span style={DS.phoneLabel}>{contactLabel}</span>
+                  </button>
+                  {phoneAdBadge({ background: "rgba(255,255,255,0.24)", color: "white" })}
+                </div>
               </>
             );
           })()}
