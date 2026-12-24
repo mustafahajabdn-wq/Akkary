@@ -71,6 +71,12 @@ export function buildAdminProfileMenu(user, counts = {}) {
       show: isFullAdmin
     },
     {
+      icon: "⚖️",
+      label: "بلاغات الملكية",
+      action: "adminOwnershipReports",
+      show: isFullAdmin
+    },
+    {
       icon: "🗑️",
       label: "حذف إعلانات اليوم",
       action: "adminDeleteToday",
