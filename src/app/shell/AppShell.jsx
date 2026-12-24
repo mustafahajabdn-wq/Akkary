@@ -14,7 +14,7 @@ import { fetchApprovedListingsPage, subscribeToListingsChanges } from "../servic
 import PageLoader from "../../shared/components/ui/PageLoader.jsx";
 import { useInstallPrompt } from "../hooks/useInstallPrompt.js";
 import { useScrollRestoration } from "../hooks/useScrollRestoration.js";
-import { setLastOpenedListingId } from "../../shared/utils/lastOpenedListing.js";
+import { markListingViewed } from "../../shared/utils/viewedListings.js";
 import "../../shared/services/supabaseClient.js";
 import { getListingsCache, setListingsCache, mergeListingsCache, getDetailCache, setDetailCache, migrateLegacyCache } from "../../shared/utils/cache.js";
 import { LoginGateSheet, DeniedNotificationSheet } from "./AppShellModals.jsx";
@@ -705,7 +705,7 @@ export default function AppShell() {
   const openDetail = useCallback((item, prevPage = "home") => {
     if (!item?.id) return;
 
-    setLastOpenedListingId(item.id);
+    markListingViewed(item.id);
 
     const cached = detailCacheRef.current[item.id] || getDetailCache(item.id, {
       allowStale: true
