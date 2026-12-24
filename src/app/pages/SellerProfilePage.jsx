@@ -597,9 +597,19 @@ function SellerProfilePage({
       return;
     }
 
-    if (!sellerId || sellerId === user.id) return;
+    if (!sellerId) return;
+    if (sellerId === user.id) {
+      alert("لا يمكنك مراسلة نفسك");
+      return;
+    }
 
-    const result = await findOrCreateConversation(user.id, sellerId);
+    let result;
+    try {
+      result = await findOrCreateConversation(user.id, sellerId);
+    } catch (chatError) {
+      alert(chatError?.message || "تعذر فتح المحادثة");
+      return;
+    }
     if (!result) return;
 
     setChat &&
