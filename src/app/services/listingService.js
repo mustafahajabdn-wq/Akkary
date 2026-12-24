@@ -380,9 +380,10 @@ export async function incrementWhatsappClicks(listingId) {
   });
 }
 
-export async function countActiveListingsByPhone(phone) {
+// صيغ الرقم السوري نفسه كما قد تكون محفوظة: 09… أو 963… أو 00963…
+function phoneVariants(phone) {
   const digits = String(phone || "").replace(/\D/g, "");
-  if (!digits) return 0;
+  if (!digits) return [];
 
   const variants = new Set([digits]);
   if (digits.startsWith("0")) {
@@ -396,7 +397,12 @@ export async function countActiveListingsByPhone(phone) {
     variants.add("963" + digits);
   }
 
-  const values = [...variants].filter(Boolean).join(",");
+  return [...variants].filter(Boolean);
+}
+
+export async function countActiveListingsByPhone(phone) {
+  const values = phoneVariants(phone).join(",");
+  if (!values) return 0;
   const sb = getSupabase();
   if (!sb) return 0;
 
@@ -414,6 +420,37 @@ export async function countActiveListingsByPhone(phone) {
   }
 
   return count || 0;
+}
+
+// كل الإعلانات النشطة المعتمدة لهذا الرقم (phone أو phone2)، بنفس معيار العدّ أعلاه.
+// أعمدة عامة فقط: لا هاتف ولا extra_fields في حمولة الزائر.
+export async function fetchActiveListingsByPhone(phone, { limit = 50, offset = 0 } = {}) {
+  const values = phoneVariants(phone).join(",");
+  if (!values) return { items: [], total: 0 };
+
+  const sb = getSupabase();
+  if (!sb) return { items: [], total: 0 };
+
+  const { data, count, error } = await sb
+    .from("listings")
+    .select(
+      "id,title,price,currency,type,category,city,district,rooms,salle,net_area,total_area,land_area,ownership,created_at,expires_at,status,admin_status,video_url,profiles(name,verified,account_type),listing_images(url,is_main)",
+      { count: "exact" }
+    )
+    .eq("status", "active")
+    .eq("admin_status", "approved")
+    .lte("created_at", new Date().toISOString())
+    .or(`phone.in.(${values}),phone2.in.(${values})`)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(offset, offset + limit - 1);
+
+  if (error) {
+    console.warn("[listingService] fetchActiveListingsByPhone", error);
+    throw new Error(error.message || "fetchActiveListingsByPhone");
+  }
+
+  return { items: (data || []).map(mapListingSummary), total: count || 0 };
 }
 
 export async function fetchApprovedActiveListingsCount() {
