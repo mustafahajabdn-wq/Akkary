@@ -17,6 +17,10 @@ import {
 } from "../services/listingService.js";
 import { S, mergeStyles } from "../../shared/styles/primitives.js";
 
+// عدد الإعلانات الظاهرة محفوظ خارج المكوّن حتى لا تعود القائمة قصيرة
+// عند فتح إعلان والرجوع إليها.
+let myListingsVisibleCount = 20;
+
 function MyListingsPage({
   setPage,
   DC,
@@ -145,7 +149,8 @@ function MyListingsPage({
 
   if (!DC) DC = C;
 
-  const [visibleCount, setVisibleCount] = React.useState(20);
+  const [visibleCount, setVisibleCount] = React.useState(myListingsVisibleCount);
+  useEffect(() => { myListingsVisibleCount = visibleCount; }, [visibleCount]);
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [showRpt, setShowRpt] = useState(false);
