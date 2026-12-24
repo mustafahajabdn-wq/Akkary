@@ -8,7 +8,16 @@ import { fetchProfile } from "../services/profileService.js";
 import { fetchAppSetting, fetchPropertyTypes, fetchPropertyFields } from "../services/propertyService.js";
 import { getAllGeoCoords, getCities, getDistricts as getDistrictsCache, getVillageNamesByDistrictId } from "../services/geoCache.js";
 import { getCurrentAuthUser, getAccessToken } from "../services/authService.js";
-import { uploadToListingImages, uploadListingFileWithFallback } from "../services/mediaService.js";
+import { uploadListingFileWithFallback } from "../services/mediaService.js";
+import {
+  processImageFile, listingImagePath, uploadListingImageReliable,
+  runPool, cleanupUploadedImages,
+} from "../services/listingImageUpload.js";
+import {
+  MAX_LISTING_IMAGES, IMAGE_ACCEPT_ATTR, validateImageSelection,
+  fileFingerprint, formatBytes, moveItem, setMainImage, ensureMainImage,
+  weightedUploadProgress, IMAGE_UPLOAD_CONCURRENCY, IMAGE_PROCESS_CONCURRENCY,
+} from "../services/imageUploadUtils.js";
 import { ensureLeafletLoaded } from "../../shared/utils/leafletLoader.js";
 import { S, mergeStyles } from "../../shared/styles/primitives.js";
 import { AW } from "../../shared/styles/addWant.styles.js";
@@ -90,83 +99,6 @@ function mergeProfileContactDefaults(base, profile) {
     if (next[key] === undefined || next[key] === null || next[key] === "") next[key] = value;
   });
   return next;
-}
-
-const waitImageLoad = img => new Promise((resolve, reject) => { img.onload = () => resolve(); img.onerror = () => reject(new Error("تعذر قراءة الصورة")); });
-const canvasToBlob = (canvas, type, quality) => new Promise((resolve, reject) => {
-  canvas.toBlob(blob => { if (!blob) return reject(new Error("تعذر ضغط الصورة")); resolve(blob); }, type, quality);
-});
-
-function drawRoundedRect(ctx, x, y, width, height, radius) {
-  const r = Math.min(radius, width / 2, height / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + width - r, y);
-  ctx.quadraticCurveTo(x + width, y, x + width, y + r);
-  ctx.lineTo(x + width, y + height - r);
-  ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
-  ctx.lineTo(x + r, y + height);
-  ctx.quadraticCurveTo(x, y + height, x, y + height - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.closePath();
-}
-
-function addWatermark(ctx, width, height) {
-  const label = "طابو أخضر";
-  const fontSize = Math.max(22, Math.round(Math.min(width, height) * 0.04));
-  const padX = Math.round(fontSize * 0.7);
-  const padY = Math.round(fontSize * 0.45);
-  const margin = Math.max(18, Math.round(fontSize * 0.8));
-  ctx.save();
-  ctx.direction = "rtl";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.font = `700 ${fontSize}px Arial, Tahoma, sans-serif`;
-  const textWidth = ctx.measureText(label).width;
-  const boxWidth = Math.round(textWidth + padX * 2);
-  const boxHeight = Math.round(fontSize + padY * 2);
-  const x = Math.round((width - boxWidth) / 2);
-  const y = height - boxHeight - margin;
-  const radius = Math.round(boxHeight / 2);
-  ctx.shadowColor = "rgba(0,0,0,0.18)";
-  ctx.shadowBlur = Math.max(8, Math.round(fontSize * 0.35));
-  ctx.fillStyle = "rgba(22, 163, 74, 0.82)";
-  drawRoundedRect(ctx, x, y, boxWidth, boxHeight, radius);
-  ctx.fill();
-  ctx.shadowColor = "transparent";
-  ctx.fillStyle = "rgba(255,255,255,0.98)";
-  ctx.fillText(label, x + boxWidth / 2, y + boxHeight / 2 + 1);
-  ctx.restore();
-}
-
-async function compressImage(file) {
-  if (!file.type.startsWith("image/")) return file;
-  const url = URL.createObjectURL(file);
-  const img = new Image();
-  img.decoding = "async";
-  img.src = url;
-  try {
-    await waitImageLoad(img);
-    const maxSide = 1600;
-    const ratio = Math.min(1, maxSide / Math.max(img.width, img.height));
-    const width = Math.max(1, Math.round(img.width * ratio));
-    const height = Math.max(1, Math.round(img.height * ratio));
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d", { alpha: false });
-    if (!ctx) throw new Error("تعذر تجهيز canvas");
-    ctx.drawImage(img, 0, 0, width, height);
-    addWatermark(ctx, width, height);
-    const blob = await canvasToBlob(canvas, "image/jpeg", 0.82);
-    canvas.width = 1;
-    canvas.height = 1;
-    return new File([blob], `${file.name.replace(/\.[^.]+$/, "") || "image"}.jpg`, { type: "image/jpeg", lastModified: Date.now() });
-  } finally {
-    URL.revokeObjectURL(url);
-    img.src = "";
-  }
 }
 
 function FacingPicker({ value, onChange }) {
@@ -557,6 +489,12 @@ function AddPage({ user, onPublished }) {
   const [propTypes, setPropTypes] = useState([]);
   const [propFields, setPropFields] = useState([]);
   const [images, setImages] = useState([]);
+  const imagesRef = React.useRef([]);
+  const [imageNotice, setImageNotice] = useState("");
+  const [publishStage, setPublishStage] = useState("");
+  const [hasUnfinishedPublish, setHasUnfinishedPublish] = useState(false);
+  const publishRef = React.useRef(null);
+  const imageInputRef = React.useRef(null);
   const [videoFile, setVideoFile] = useState(null);
   const videoInputRef = React.useRef(null);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -567,6 +505,36 @@ function AddPage({ user, onPublished }) {
   const [geoCoords, setGeoCoords] = useState({ districts: {}, villages: {} });
   const [triedSubmit, setTriedSubmit] = useState(false);
   const listingTypeStyle = getListingTypeStyle(dynValues.type || "sell");
+
+  React.useEffect(() => { imagesRef.current = images; }, [images]);
+
+  const updateImage = (id, patch) =>
+    setImages(prev => prev.map(it => (it.id === id ? { ...it, ...patch } : it)));
+
+  const persistPublish = uid => {
+    const id = uid || currentUserId;
+    if (!id || !publishRef.current) return;
+    try { localStorage.setItem(`addpage_publish:${id}`, JSON.stringify(publishRef.current)); } catch {}
+    setHasUnfinishedPublish(!!publishRef.current.listingId);
+  };
+
+  // تجهيز الصور فور اختيارها: تحويل لJPEG بعلامة مائية وبلا EXIF/GPS،
+  // بتوازٍ محدود، حتى يُعرف الفشل مبكراً ويكون النشر رفعاً فقط.
+  const processItems = async items => {
+    await runPool(items, IMAGE_PROCESS_CONCURRENCY, async item => {
+      try {
+        const processedFile = await processImageFile(item.file);
+        const previewUrl = URL.createObjectURL(processedFile);
+        setImages(prev => prev.map(it => {
+          if (it.id !== item.id) return it;
+          if (it.previewUrl) URL.revokeObjectURL(it.previewUrl);
+          return { ...it, processedFile, previewUrl, status: "ready", error: "" };
+        }));
+      } catch (err) {
+        updateImage(item.id, { status: "failed", error: err?.message || "تعذر تجهيز الصورة" });
+      }
+    });
+  };
 
   const handleBack = () => {
     if (window.history.length > 1) navigate(-1);
@@ -599,6 +567,16 @@ function AddPage({ user, onPublished }) {
         const base = hasSavedDraft ? { ...prev, ...draft } : prev;
         return mergeProfileContactDefaults(base, profile);
       });
+      try {
+        const savedPublish = localStorage.getItem(`addpage_publish:${uid}`);
+        if (savedPublish) {
+          const parsed = JSON.parse(savedPublish);
+          if (parsed?.key) {
+            publishRef.current = { uploaded: {}, videoUrl: null, listingId: null, ...parsed };
+            setHasUnfinishedPublish(!!parsed.listingId);
+          }
+        }
+      } catch {}
       setCurrentUserId(uid);
       setHasDraft(hasSavedDraft);
     };
@@ -675,8 +653,98 @@ function AddPage({ user, onPublished }) {
   };
 
   const onSelectImages = e => {
-    const files = Array.from(e.target.files || []).filter(f => f.type.startsWith("image/"));
-    setImages(files.slice(0, 10));
+    const incoming = Array.from(e.target.files || []);
+    if (imageInputRef.current) imageInputRef.current.value = "";
+    if (!incoming.length) return;
+    // إضافة تراكمية فوق الموجود، مع تنبيه واضح بكل مرفوض وسببه.
+    const { accepted, rejected } = validateImageSelection(imagesRef.current, incoming);
+    setImageNotice(rejected.map(r => r.message).join(" • "));
+    if (!accepted.length) return;
+    const newItems = accepted.map(file => ({
+      id: `${fileFingerprint(file)}#${Math.random().toString(36).slice(2, 8)}`,
+      file,
+      fingerprint: fileFingerprint(file),
+      previewUrl: URL.createObjectURL(file),
+      processedFile: null,
+      status: "processing",
+      progress: 0,
+      error: "",
+      url: null,
+      path: null,
+      isMain: false,
+    }));
+    setImages(prev => ensureMainImage([...prev, ...newItems]));
+    processItems(newItems);
+  };
+
+  const removeImage = item => {
+    if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+    // صورة رُفعت ثم أُزيلت: احذف ملفها حتى لا يبقى يتيماً في التخزين.
+    if (item.path) cleanupUploadedImages([item.path]);
+    if (publishRef.current?.uploaded?.[item.fingerprint]) {
+      delete publishRef.current.uploaded[item.fingerprint];
+      persistPublish();
+    }
+    setImages(prev => ensureMainImage(prev.filter(it => it.id !== item.id)));
+  };
+
+  const retryImage = async item => {
+    setImageNotice("");
+    if (!item.processedFile) {
+      updateImage(item.id, { status: "processing", error: "" });
+      processItems([{ ...item }]);
+      return;
+    }
+    const publish = publishRef.current;
+    if (!publish?.listingId || !currentUserId) {
+      setImageNotice("اضغط «نشر الإعلان» وستُرفع الصورة مع بقية الإعلان.");
+      return;
+    }
+    // إعادة رفع هذه الصورة وحدها ثم إعادة مزامنة صور الإعلان.
+    updateImage(item.id, { status: "uploading", progress: 0, error: "" });
+    try {
+      const path = item.path || listingImagePath(currentUserId, publish.listingId, item.file);
+      const url = await uploadListingImageReliable(path, item.processedFile, {
+        getToken: force => getAccessToken(force),
+        onProgress: p => updateImage(item.id, { progress: p }),
+      });
+      publish.uploaded[item.fingerprint] = { path, url, isMain: !!item.isMain };
+      persistPublish();
+      const next = imagesRef.current.map(it =>
+        it.id === item.id ? { ...it, status: "done", progress: 100, url, path, error: "" } : it
+      );
+      setImages(next);
+      await listingService.syncImages(
+        publish.listingId,
+        ensureMainImage(next.filter(it => it.status === "done" && it.url))
+          .map(it => ({ url: it.url, is_main: !!it.isMain }))
+      );
+    } catch (err) {
+      updateImage(item.id, { status: "failed", error: err?.message || "فشل رفع الصورة" });
+    }
+  };
+
+  // إلغاء نشر غير مكتمل: حذف المسودة وملفاتها المرفوعة وحالة الاستئناف.
+  const cancelUnfinishedPublish = async () => {
+    const publish = publishRef.current;
+    if (!publish) return;
+    if (!window.confirm("حذف الإعلان غير المكتمل وصوره المرفوعة نهائياً؟")) return;
+    try {
+      const paths = Object.values(publish.uploaded || {}).map(u => u.path).filter(Boolean);
+      if (publish.listingId) {
+        await listingService.deleteListing(publish.listingId).catch(async () => {
+          await cleanupUploadedImages(paths);
+        });
+      } else {
+        await cleanupUploadedImages(paths);
+      }
+    } finally {
+      publishRef.current = null;
+      setHasUnfinishedPublish(false);
+      setImages(prev => prev.map(it => ({ ...it, status: it.processedFile ? "ready" : it.status, url: null, path: null, progress: 0 })));
+      try { if (currentUserId) localStorage.removeItem(`addpage_publish:${currentUserId}`); } catch {}
+      setImageNotice("حُذف النشر غير المكتمل. يمكنك النشر من جديد.");
+    }
   };
 
   const goToMyListingsAfterReviewMessage = message => {
@@ -693,6 +761,7 @@ function AddPage({ user, onPublished }) {
     setSuccessMessage("");
     setLoading(true);
     setTriedSubmit(true);
+    setUploadProgress(0);
 
     if (!dynValues.title || String(dynValues.title).trim() === "") {
       setError("⚠️ الرجاء إدخال عنوان الإعلان");
@@ -702,6 +771,13 @@ function AddPage({ user, onPublished }) {
 
     if (!dynValues.city || String(dynValues.city).trim() === "") {
       setError("⚠️ الرجاء اختيار المدينة");
+      setLoading(false);
+      return;
+    }
+
+    // صور ما زالت تُعالج: انتظرها بدل نشر إعلان ناقص أو فاشل.
+    if (imagesRef.current.some(it => it.status === "processing")) {
+      setError("⏳ انتظر انتهاء تجهيز الصور ثم اضغط نشر");
       setLoading(false);
       return;
     }
@@ -752,6 +828,19 @@ function AddPage({ user, onPublished }) {
         geoCoords
       });
 
+      // مفتاح منع تكرار ثابت لهذه المحاولة: يُحفظ محلياً وفي extra_fields
+      // (ظهوره admin) فلا ينشأ إعلان ثانٍ عند إعادة الضغط أو ضياع الرد.
+      if (!publishRef.current?.key) {
+        publishRef.current = {
+          key: `pub_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`,
+          listingId: null,
+          uploaded: {},
+          videoUrl: null,
+        };
+      }
+      const publish = publishRef.current;
+      persistPublish(authUser.id);
+
       const payload = {
         user_id: authUser.id,
         title: dynValues.title || "",
@@ -761,72 +850,157 @@ function AddPage({ user, onPublished }) {
         phone: onlyDigits(dynValues.phone || ""),
         ...fixedDyn,
         ...mapLocation,
-        extra_fields: Object.keys(extraFields).length ? extraFields : null
+        extra_fields: {
+          ...extraFields,
+          _publish_key: publish.key,
+          visibility: { ...(extraFields.visibility || {}), _publish_key: "admin" },
+        },
       };
 
       // حماية نهائية: لا ترسل whatsapp إلى جدول listings لأنه Boolean في قاعدة البيانات.
       delete payload.whatsapp;
       delete payload.whatsapp2;
 
-      const listing = await listingService.createListing(payload, { status: "draft" });
-      if (!listing?.id) throw new Error("تعذر إنشاء الإعلان");
+      // 1) إنشاء أو استئناف: لا إعلان جديد إن وُجدت مسودة المحاولة نفسها.
+      setPublishStage(publish.listingId ? "استئناف النشر من حيث توقف…" : "إنشاء الإعلان…");
+      setUploadProgress(3);
+      let listingId = publish.listingId;
+      if (!listingId) {
+        const existing = await listingService.findDraftByPublishKey(authUser.id, publish.key);
+        if (existing?.id) listingId = existing.id;
+      }
+      if (listingId) {
+        // حدّث بيانات المسودة بما عدّله المستخدم قبل إعادة المحاولة.
+        const { user_id, ...patch } = payload;
+        await listingService.updateListing(listingId, patch);
+      } else {
+        const listing = await listingService.createListing(payload, { status: "draft" });
+        if (!listing?.id) throw new Error("تعذر إنشاء الإعلان");
+        listingId = listing.id;
+      }
+      publish.listingId = listingId;
+      persistPublish(authUser.id);
+      setUploadProgress(6);
 
-      const imageRows = [];
-      let uploadFailed = false;
-      setUploadProgress(0);
+      // 2) رفع الصور بتوازٍ محدود وإعادة محاولة تلقائية.
+      // ما رُفع سابقاً (استئناف) لا يُرفع مجدداً، ومسار كل صورة حتمي.
+      const readyItems = ensureMainImage(imagesRef.current.filter(it => it.processedFile));
+      const failedProcess = imagesRef.current.filter(it => it.status === "failed" && !it.processedFile);
+      let uploadFailed = failedProcess.length > 0;
 
-      for (let i = 0; i < images.length; i++) {
-        setUploadProgress(Math.round((i / images.length) * 80));
-        try {
-          const original = images[i];
-          let compressed = await compressImage(original).catch(() => null);
-          const useOriginal = !compressed || compressed.size >= original.size;
-          const finalFile = useOriginal ? original : compressed;
-          const safeExts = ["jpg","jpeg","png","webp","gif","bmp","heic","heif"];
-          const origExt = (original.name.split(".").pop() || "jpg").toLowerCase();
-          const ext = useOriginal ? (safeExts.includes(origExt) ? origExt : "jpg") : "jpg";
-          const ct = useOriginal ? original.type || "image/jpeg" : "image/jpeg";
-          const path = `${authUser.id}/${listing.id}-${Date.now()}-${i}.${ext}`;
-          const publicUrl = await uploadToListingImages(path, finalFile, { upsert: true, contentType: ct });
-          imageRows.push({ listing_id: listing.id, url: publicUrl, is_main: i === 0 });
-        } catch { uploadFailed = true; }
+      if (readyItems.length) {
+        setPublishStage(`رفع الصور (0/${readyItems.length})…`);
+        let doneCount = 0;
+        const reportProgress = () => {
+          const items = readyItems.map(it => {
+            const cur = imagesRef.current.find(x => x.id === it.id) || it;
+            return { size: cur.processedFile?.size || cur.file.size, progress: cur.progress, status: cur.status };
+          });
+          setUploadProgress(6 + Math.round(weightedUploadProgress(items) * 0.74));
+          setPublishStage(`رفع الصور (${doneCount}/${readyItems.length})…`);
+        };
+
+        const results = await runPool(readyItems, IMAGE_UPLOAD_CONCURRENCY, async item => {
+          const prior = publish.uploaded[item.fingerprint];
+          if (prior?.url) {
+            updateImage(item.id, { status: "done", progress: 100, url: prior.url, path: prior.path, error: "" });
+            doneCount += 1;
+            reportProgress();
+            return prior.url;
+          }
+          const path = listingImagePath(authUser.id, listingId, item.file);
+          updateImage(item.id, { status: "uploading", progress: 0, error: "", path });
+          try {
+            const url = await uploadListingImageReliable(path, item.processedFile, {
+              getToken: force => getAccessToken(force),
+              onProgress: p => { updateImage(item.id, { progress: p }); reportProgress(); },
+              onAttempt: n => {
+                if (n > 1) updateImage(item.id, { error: `إعادة محاولة ${n}…` });
+              },
+            });
+            publish.uploaded[item.fingerprint] = { path, url, isMain: !!item.isMain };
+            persistPublish(authUser.id);
+            updateImage(item.id, { status: "done", progress: 100, url, error: "" });
+            doneCount += 1;
+            reportProgress();
+            return url;
+          } catch (err) {
+            updateImage(item.id, {
+              status: "failed",
+              error: err?.message || "فشل رفع الصورة — اضغط إعادة المحاولة عليها",
+            });
+            throw err;
+          }
+        });
+
+        if (results.some(r => !r.ok)) uploadFailed = true;
+      }
+      setUploadProgress(82);
+
+      // صور مختارة ولم تنجح أي واحدة: أبقِ المسودة وحالة الاستئناف
+      // ليضغط المستخدم نشر مجدداً فيكمل من هنا، بدل حذف كل شيء.
+      // استئناف بعد إعادة تحميل الصفحة: لا صور مختارة الآن لكن توجد
+      // صور رُفعت في المحاولة السابقة — أبقها ولا تحذفها بالمزامنة.
+      const priorUploaded = Object.values(publish.uploaded || {}).filter(u => u?.url);
+      const doneItems = imagesRef.current.length === 0 && priorUploaded.length
+        ? ensureMainImage(priorUploaded.map(u => ({ url: u.url, isMain: !!u.isMain })))
+        : ensureMainImage(
+            imagesRef.current.filter(it => it.status === "done" && it.url)
+          );
+      if (imagesRef.current.length > 0 && doneItems.length === 0) {
+        throw new Error("فشل رفع الصور. تحقق من الاتصال ثم اضغط «نشر الإعلان» مجدداً — سيُستأنف من حيث توقف دون إنشاء إعلان جديد.");
       }
 
-      setUploadProgress(images.length > 0 ? 80 : 0);
+      // 3) إرفاق الصور الناجحة بمزامنة لا تكرّر عند الإعادة.
+      setPublishStage("إرفاق الصور بالإعلان…");
+      await listingService.syncImages(
+        listingId,
+        doneItems.map(it => ({ url: it.url, is_main: !!it.isMain }))
+      );
+      setUploadProgress(88);
 
-      if (images.length > 0 && imageRows.length === 0) {
-        await listingService.deleteListing(listing.id);
-        throw new Error("فشل رفع الصور — تم حذف الإعلان");
-      }
-
-      if (imageRows.length) await listingService.attachImages(listing.id, imageRows);
-
-      if (videoFile && listing?.id) {
+      // 4) الفيديو (اختياري): مسار حتمي وإعادة محاولة، وفشله لا يلغي الإعلان.
+      if (videoFile && !publish.videoUrl) {
         try {
-          setUploadProgress(82);
+          setPublishStage("رفع الفيديو…");
           const ext = (videoFile.name.split(".").pop() || "mp4").toLowerCase();
           const safeExt = ["mp4","mov","webm","m4v"].includes(ext) ? ext : "mp4";
-          const rnd = Math.random().toString(36).slice(2, 7);
-          const vPath = `videos/${authUser.id}/${listing.id}-${Date.now()}-${rnd}.${safeExt}`;
+          const vPath = `videos/${authUser.id}/${listingId}-${publish.key}.${safeExt}`;
           const vType = videoFile.type || "video/mp4";
-          const accessToken = await getAccessToken();
-          let videoUrl = null;
-          try { videoUrl = await uploadListingFileWithFallback(vPath, videoFile, { contentType: vType, cacheControl: "3600", accessToken }); } catch {}
-          if (!videoUrl && accessToken) {
-            const retryPath = `videos/${authUser.id}/${listing.id}-retry-${Date.now()}.${safeExt}`;
-            videoUrl = await uploadListingFileWithFallback(retryPath, videoFile, { contentType: vType, cacheControl: "3600", accessToken });
+          let lastVideoError = null;
+          for (let attempt = 0; attempt < 3 && !publish.videoUrl; attempt++) {
+            try {
+              const accessToken = await getAccessToken(attempt > 0);
+              publish.videoUrl = await uploadListingFileWithFallback(vPath, videoFile, {
+                contentType: vType, cacheControl: "3600", accessToken,
+              });
+            } catch (ve) {
+              lastVideoError = ve;
+              if (attempt < 2) await new Promise(r => setTimeout(r, 2000 * (attempt + 1)));
+            }
           }
-          if (videoUrl) await listingService.attachVideo(listing.id, videoUrl);
-          setUploadProgress(100);
-          setVideoFile(null);
+          if (!publish.videoUrl) throw lastVideoError || new Error("فشل رفع الفيديو");
+          persistPublish(authUser.id);
         } catch (ve) {
           alert(`⚠️ فشل رفع الفيديو\n${ve.message}\n\nتم نشر الإعلان بدون فيديو — يمكنك تعديله لاحقاً.`);
         }
       }
+      if (publish.videoUrl) {
+        await listingService.attachVideo(listingId, publish.videoUrl);
+        setVideoFile(null);
+      }
+      setUploadProgress(96);
 
-      try { if (authUser?.id) localStorage.removeItem(`addpage_draft:${authUser.id}`); } catch {}
-
-      await listingService.activateListing(listing.id);
+      // 5) تفعيل ثم تنظيف حالة الاستئناف والمسودة.
+      setPublishStage("إرسال الإعلان للمراجعة…");
+      await listingService.activateListing(listingId);
+      setUploadProgress(100);
+      publishRef.current = null;
+      setHasUnfinishedPublish(false);
+      try {
+        localStorage.removeItem(`addpage_draft:${authUser.id}`);
+        localStorage.removeItem(`addpage_publish:${authUser.id}`);
+      } catch {}
       onPublished?.();
 
       if (uploadFailed) { goToMyListingsAfterReviewMessage(REVIEW_MESSAGE_WITH_IMAGE_WARNING); return; }
@@ -835,11 +1009,12 @@ function AddPage({ user, onPublished }) {
     } catch (err) {
       console.error(err);
       const msg = err?.message || "حدث خطأ أثناء نشر الإعلان";
-      alert("❌ " + msg);
       setSuccessMessage("");
       setError(msg);
+      // لا alert مكرر: الخطأ ظاهر في الصفحة مع بقاء حالة الاستئناف.
     } finally {
       setLoading(false);
+      setPublishStage("");
       setTimeout(() => setUploadProgress(0), 1500);
     }
   };
@@ -945,12 +1120,68 @@ function AddPage({ user, onPublished }) {
             );
           })}
 
-          <label style={{ ...AW.input(), display: "block", cursor: "pointer", textAlign: "center", color: C.text2 }}>
-            📸 اختر الصور
-            <input type="file" accept="image/*" multiple onChange={onSelectImages} style={sx.hidden} />
-          </label>
+          {hasUnfinishedPublish && !loading && (
+            <div style={AP.resumeBox}>
+              <span>يوجد نشر غير مكتمل محفوظ. الضغط على «نشر الإعلان» يستأنفه من حيث توقف دون إنشاء إعلان جديد، والصور المرفوعة لا تُرفع مجدداً.</span>
+              <button type="button" onClick={cancelUnfinishedPublish} style={AP.resumeCancelButton}>حذف غير المكتمل</button>
+            </div>
+          )}
 
-          {images.length > 0 && <div style={AP.uploadCount}>{images.length} صورة مختارة</div>}
+          <label style={{ ...AW.input(), display: "block", cursor: images.length >= MAX_LISTING_IMAGES ? "not-allowed" : "pointer", textAlign: "center", color: C.text2, opacity: images.length >= MAX_LISTING_IMAGES ? 0.55 : 1 }}>
+            {images.length >= MAX_LISTING_IMAGES
+              ? `📸 وصلت للحد الأقصى (${MAX_LISTING_IMAGES} صور)`
+              : `📸 ${images.length ? "إضافة صور أخرى" : "اختر الصور"} (${images.length}/${MAX_LISTING_IMAGES})`}
+            <input ref={imageInputRef} type="file" accept={IMAGE_ACCEPT_ATTR} multiple onChange={onSelectImages} disabled={images.length >= MAX_LISTING_IMAGES} style={sx.hidden} />
+          </label>
+          <div style={AP.uploadHint}>تُضغط الصور وتُختم بعلامة «طابو أخضر» وتُنزع منها بيانات الموقع قبل الرفع. الحد {MAX_LISTING_IMAGES} صور، و{formatBytes(25 * 1024 * 1024)} للصورة الواحدة.</div>
+
+          {imageNotice && <div style={AP.imageNoticeBox}>{imageNotice}</div>}
+
+          {images.length > 0 && (
+            <div style={AP.thumbGrid}>
+              {images.map((item, index) => (
+                <div key={item.id} style={AP.thumbCard(item.isMain)}>
+                  <div style={AP.thumbMediaWrap}>
+                    {item.previewUrl ? (
+                      <img src={item.previewUrl} alt={item.file.name} style={AP.thumbImg}
+                        onError={e => { e.currentTarget.style.display = "none"; }} />
+                    ) : <span style={AP.thumbPlaceholder}>📷</span>}
+                    {item.isMain && <span style={AP.mainBadge}>⭐ رئيسية</span>}
+                    <button type="button" aria-label="حذف الصورة" disabled={loading}
+                      onClick={() => removeImage(item)} style={AP.thumbRemove}>✕</button>
+                    {(item.status === "processing" || item.status === "uploading") && (
+                      <div style={AP.thumbProgressTrack}>
+                        <div style={AP.thumbProgressFill(item.status === "processing" ? 40 : item.progress)} />
+                      </div>
+                    )}
+                  </div>
+                  <div style={AP.thumbStatus(item.status)}>
+                    {item.status === "processing" && "⏳ جارٍ التجهيز…"}
+                    {item.status === "ready" && `جاهزة • ${formatBytes(item.processedFile?.size || item.file.size)}`}
+                    {item.status === "uploading" && `⬆️ رفع ${item.progress}٪`}
+                    {item.status === "done" && "✅ رُفعت"}
+                    {item.status === "failed" && "❌ فشلت"}
+                  </div>
+                  {item.error && <div style={AP.thumbError}>{item.error}</div>}
+                  <div style={AP.thumbActions}>
+                    <button type="button" disabled={loading || index === 0} aria-label="تقديم الصورة"
+                      onClick={() => setImages(prev => moveItem(prev, index, -1))} style={AP.thumbActionBtn(index === 0)}>‹</button>
+                    <button type="button" disabled={loading || item.isMain}
+                      onClick={() => setImages(prev => setMainImage(prev, item.id))} style={AP.thumbMainBtn(item.isMain)}>
+                      {item.isMain ? "رئيسية" : "اجعلها رئيسية"}
+                    </button>
+                    <button type="button" disabled={loading || index === images.length - 1} aria-label="تأخير الصورة"
+                      onClick={() => setImages(prev => moveItem(prev, index, 1))} style={AP.thumbActionBtn(index === images.length - 1)}>›</button>
+                  </div>
+                  {item.status === "failed" && (
+                    <button type="button" disabled={loading} onClick={() => retryImage(item)} style={AP.thumbRetryBtn}>
+                      🔄 إعادة محاولة هذه الصورة
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
 
           <label style={{ ...AW.input(), display: "block", cursor: "pointer", textAlign: "center", color: C.text2, borderStyle: videoFile ? "solid" : "dashed", borderColor: videoFile ? listingTypeStyle.color : C.border }}>
             {videoFile ? (
@@ -967,9 +1198,13 @@ function AddPage({ user, onPublished }) {
           {successMessage && <div style={AP.successBox}>{successMessage}</div>}
           {error && <div style={AP.errorBox}>{error}</div>}
 
-          {loading && uploadProgress > 0 && (
-            <div style={AP.uploadProgressWrap}>
-              <div style={AP.uploadProgressTrack}>
+          {loading && (
+            <div style={AP.publishProgressBox}>
+              <div style={AP.publishProgressRow}>
+                <span>{publishStage || "جارٍ النشر…"}</span>
+                <span>{uploadProgress}٪</span>
+              </div>
+              <div style={AP.publishProgressTrack}>
                 <div style={sx.progressFill(uploadProgress)} />
               </div>
             </div>
@@ -977,7 +1212,7 @@ function AddPage({ user, onPublished }) {
 
           <div style={sx.submitWrap}>
             <button type="submit" disabled={loading} style={AW.submitButton({ loading, color: listingTypeStyle.color })}>
-              {loading ? "جارٍ النشر..." : "نشر الإعلان"}
+              {loading ? `جارٍ النشر… ${uploadProgress}٪` : hasUnfinishedPublish ? "استئناف النشر" : "نشر الإعلان"}
             </button>
           </div>
         </form>
