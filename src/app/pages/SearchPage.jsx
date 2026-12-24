@@ -1203,7 +1203,7 @@ export default function SearchPage({
         {results && <>
           <div style={sx.s17}>
             <div>
-              <div style={sx.s18(DC)}>{results.length ? `${results.length} نتيجة` : "لا توجد نتائج"}</div>
+              <div style={sx.s18(DC)}>{!results.length ? "لا توجد نتائج" : canLoadMore ? `عرض ${visibleResults.length} من النتائج` : `${results.length} نتيجة`}</div>
               {tags.length > 0 && <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 6 }}>{tags.slice(0, 8).map(t => <span key={t} style={{ background: "#E8F4F0", color: C.primary, borderRadius: 12, padding: "3px 8px", fontSize: 10, fontWeight: 700 }}>{t}</span>)}</div>}
             </div>
             {query && <button onClick={handleSaveSearch} disabled={savingSearch} style={sx.s19(C)}>{savingSearch ? "..." : "🔔 حفظ"}</button>}
@@ -1212,6 +1212,11 @@ export default function SearchPage({
           {visibleResults.length > 0 ? visibleResults.map(item => <ListingCard key={item.id} item={item} favs={favs} toggleFav={toggleFav} DC={DC} highlightViewed onClick={() => { if (openDetail) openDetail(item, "search"); else { setDetail(item); setDetailPrevPage("search"); setPage("detail"); } }} />) : <div style={sx.s13(C)}>لم نجد إعلاناً مطابقاً. جرّب توسيع البحث أو حذف بعض الشروط.<div style={sx.s22}><button onClick={() => { setQuery(""); setResults(null); setTags([]); }} style={sx.s20(DC)}>بحث جديد</button></div></div>}
 
           {canLoadMore && <LoadMoreButton loading={loadingMore} onPress={handleLoadMore} label="تحميل المزيد" />}
+          {results.length > 0 && !canLoadMore && (
+            <div style={{ textAlign: "center", padding: "16px 0", color: DC.text3, fontSize: 13, fontWeight: 700 }}>
+              انتهت النتائج
+            </div>
+          )}
         </>}
 
         {loading && <div style={sx.s21(C)}>⏳ جارٍ البحث...</div>}
