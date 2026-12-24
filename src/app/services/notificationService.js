@@ -65,11 +65,18 @@ export async function fetchNotificationConversationMap(userId, notifications = [
   const map = {};
   (data || []).forEach((c) => {
     const other = c.buyer_id === userId ? c.seller : c.buyer;
+    const otherId = c.buyer_id === userId ? c.seller_id : c.buyer_id;
+    // buyer_id/seller_id/name ضرورية لصفحة المحادثة: بدونها كان الرد من الإشعار مكسوراً.
     map[c.id] = {
       id: c.id,
-      otherId: c.buyer_id === userId ? c.seller_id : c.buyer_id,
+      buyer_id: c.buyer_id,
+      seller_id: c.seller_id,
+      sellerId: otherId,
+      otherId,
+      name: other?.name || "مستخدم",
       otherName: other?.name || "مستخدم",
       otherType: other?.account_type || "individual",
+      accountType: other?.account_type || "individual",
       property: c.listings?.title || "",
       listing_id: c.listing_id,
     };
