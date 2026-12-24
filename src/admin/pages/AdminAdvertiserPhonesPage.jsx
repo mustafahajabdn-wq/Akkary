@@ -10,7 +10,7 @@ import { S } from "../../shared/styles/primitives.js";
 // الرقم الواحد بصيغ مختلفة.
 const PAGE_SIZE = 1000;
 const VISIBLE_STEP = 100;
-const OFFICE_THRESHOLD = 10;
+const OFFICE_THRESHOLD = 5;
 const COLUMNS = "id,title,type,city,district,created_at,phone,phone2";
 
 const TYPE_LABELS = {
@@ -57,6 +57,7 @@ export default function AdminAdvertiserPhonesPage({ setPage, DC, user }) {
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("most");
+  const [countFilter, setCountFilter] = useState("all");
   const [visibleCount, setVisibleCount] = useState(VISIBLE_STEP);
 
   const load = useCallback(async () => {
@@ -87,7 +88,7 @@ export default function AdminAdvertiserPhonesPage({ setPage, DC, user }) {
 
   useEffect(() => {
     setVisibleCount(VISIBLE_STEP);
-  }, [query, sort]);
+  }, [query, sort, countFilter]);
 
   const advertisers = useMemo(() => {
     const byPhone = new Map();
@@ -137,6 +138,11 @@ export default function AdminAdvertiserPhonesPage({ setPage, DC, user }) {
   const filtered = useMemo(() => {
     const digits = query.replace(/\D/g, "");
     const rows = advertisers.filter(advertiser => {
+      if (countFilter === "more") {
+        if (advertiser.count <= 5) return false;
+      } else if (countFilter !== "all" && advertiser.count !== Number(countFilter)) {
+        return false;
+      }
       if (!digits) return true;
       return advertiser.phone.includes(digits) || localPhone(advertiser.phone).includes(digits);
     });
@@ -150,7 +156,7 @@ export default function AdminAdvertiserPhonesPage({ setPage, DC, user }) {
       }
       return b.count - a.count || listingTime(b.latest) - listingTime(a.latest);
     });
-  }, [advertisers, query, sort]);
+  }, [advertisers, query, sort, countFilter]);
 
   const counts = useMemo(() => ({
     phones: advertisers.length,
@@ -233,6 +239,20 @@ export default function AdminAdvertiserPhonesPage({ setPage, DC, user }) {
             <option value="most">الأكثر إعلانات أولاً</option>
             <option value="latest">الأحدث إعلاناً أولاً</option>
             <option value="fewest">الأقل إعلانات أولاً</option>
+          </select>
+          <select
+            aria-label="فلترة أرقام المعلنين بعدد الإعلانات"
+            value={countFilter}
+            onChange={event => setCountFilter(event.target.value)}
+            style={{ ...inputStyle, flex: "0 1 190px", fontWeight: 800, cursor: "pointer" }}
+          >
+            <option value="all">عدد الإعلانات: الكل</option>
+            <option value="1">إعلان واحد</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+            <option value="more">أكثر من ذلك</option>
           </select>
           <button
             type="button"
