@@ -61,6 +61,22 @@ function normalizeCategoryKey(value) {
 
 const ACTIVE_TYPE_STORAGE_KEY = "aqari_active_type";
 
+function normalizeNumericInput(value) {
+  return String(value ?? "")
+    .replace(/[٠-٩]/g, d => "0123456789"["٠١٢٣٤٥٦٧٨٩".indexOf(d)])
+    .replace(/[۰-۹]/g, d => "0123456789"["۰۱۲۳۴۵۶۷۸۹".indexOf(d)])
+    .replace(/[^0-9.]/g, "")
+    .replace(/(\..*)\./g, "$1");
+}
+function swapReversedRange(filters, minKey, maxKey) {
+  const min = Number(filters[minKey]);
+  const max = Number(filters[maxKey]);
+  if (filters[minKey] && filters[maxKey] && Number.isFinite(min) && Number.isFinite(max) && min > max) {
+    return { ...filters, [minKey]: filters[maxKey], [maxKey]: filters[minKey] };
+  }
+  return filters;
+}
+
 // =====================================================================
 //  بيانات ثابتة للقوائم — استُخرجت من الـ JSX
 // =====================================================================
@@ -377,8 +393,8 @@ function QuickFilters({ activeType, setActiveType, filters = {}, setFilters }) {
       active: !!filters._newOnly,
       onClick: () => setFilters(f => ({ ...f, _newOnly: !f._newOnly }))
     },
-    { key: "apartment", label: " شقة", type: "للبيع", category: "شقة" },
-    { key: "shop", label: " محل", type: "للبيع", category: "محل تجاري" }
+    { key: "apartment", label: " شقة", category: "شقة" },
+    { key: "shop", label: " محل", category: "محل تجاري" }
   ];
 
   return (
@@ -393,7 +409,7 @@ function QuickFilters({ activeType, setActiveType, filters = {}, setFilters }) {
       {quickItems.map(item => {
         const isActive = item.key === "new"
           ? item.active
-          : getActiveTypeKey(activeType) === getActiveTypeKey(item.type) && normalizeCategoryKey(filters.category) === normalizeCategoryKey(item.category);
+          : normalizeCategoryKey(filters.category) === normalizeCategoryKey(item.category);
 
         return (
           <button
@@ -402,10 +418,11 @@ function QuickFilters({ activeType, setActiveType, filters = {}, setFilters }) {
             onClick={() => {
               if (item.key === "new") { item.onClick(); return; }
               if (isActive) {
-                setActiveType("الكل");
                 setFilters(p => ({ ...p, category: undefined }));
               } else {
-                setActiveType(item.type);
+                // لا نفرض «للبيع» على من يتصفح الإيجار أو المطلوب؛
+                // الافتراضي للبيع فقط عند عدم اختيار نوع.
+                if (getActiveTypeKey(activeType) === "all") setActiveType("للبيع");
                 setFilters(p => ({ ...p, category: item.category }));
               }
             }}
@@ -505,6 +522,9 @@ function FilterBar({
   const togglePriceCurrency = value => setFilters(f => ({
     ...f,
     priceMode: "",
+    // تبديل العملة يصفّر النطاق حتى لا تُقرأ أرقام عملة بعملة أخرى.
+    minPrice: "",
+    maxPrice: "",
     currency: (f.currency || "الكل") === value ? "الكل" : value
   }));
 
@@ -832,10 +852,11 @@ function FilterBar({
               onChange={e => setFilters(f => ({
                 ...f,
                 priceMode: "",
-                [key]: e.target.value
+                [key]: normalizeNumericInput(e.target.value)
               }))}
+              onBlur={() => setFilters(f => swapReversedRange(f, "minPrice", "maxPrice"))}
               placeholder={label}
-              type="number"
+              type="text"
               inputMode="numeric"
               style={{
                 width: "100%", boxSizing: "border-box", minWidth: 0, minHeight: 48,
@@ -911,7 +932,11 @@ function FilterBar({
                 idleBg={DC.bg}
                 active={activeRange}
                 onClick={() => {
-                  setFilters(f => ({ ...f, priceMode: "", minPrice: mn, maxPrice: mx }));
+                  // النطاق الجاهز يثبّت عملته حتى لا تختلط الليرة بالدولار.
+                  setFilters(f => ({
+                    ...f, priceMode: "", minPrice: mn, maxPrice: mx,
+                    currency: priceCurrency === "SYP" ? "SYP" : "USD"
+                  }));
                   closeSheet();
                 }}
               >
@@ -931,9 +956,10 @@ function FilterBar({
             <input
               key={key}
               value={filters[key] || ""}
-              onChange={e => setFilters(f => ({ ...f, [key]: e.target.value }))}
+              onChange={e => setFilters(f => ({ ...f, [key]: normalizeNumericInput(e.target.value) }))}
+              onBlur={() => setFilters(f => swapReversedRange(f, "minArea", "maxArea"))}
               placeholder={label + " م²"}
-              type="number"
+              type="text"
               inputMode="numeric"
               style={{
                 width: "100%", boxSizing: "border-box", minWidth: 0, minHeight: 48,
@@ -1130,9 +1156,8 @@ function FilterBar({
                         // يتعامل مع sell/rent/lease/want_* بشكل موحد
                         setActiveType(s.type ? normalizeStoredActiveType(s.type) : "الكل");
 
-                        // البحث المحفوظ: استبدال كامل للحالة (لا يرث القيم الحالية)
-                        setFilters(f => ({
-                          ...f,
+                        // البحث المحفوظ: استبدال كامل للحالة، لا يرث فلاتر «مزيد» الحالية.
+                        setFilters({
                           category: s.category || "الكل",
                           minPrice: s.min_price || "",
                           maxPrice: s.max_price || "",
@@ -1144,8 +1169,16 @@ function FilterBar({
                           floor: toArray(s.floor),
                           facing: toArray(s.facing),
                           beds: s.beds || "الكل",
-                          ownership: s.ownership_type || "الكل"
-                        }));
+                          ownership: s.ownership_type || "",
+                          condition: "",
+                          finishing: "",
+                          elevator: "",
+                          parking: "",
+                          furnished: "",
+                          heating: "",
+                          sortBy: "newest",
+                          _newOnly: false
+                        });
 
                         closeSheet();
                       }}
