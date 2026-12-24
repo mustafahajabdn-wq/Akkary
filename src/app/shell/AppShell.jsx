@@ -24,6 +24,7 @@ import AppRoutes from "./AppShell.routes.jsx";
 import SeoAreaLinks from "../components/SeoAreaLinks.jsx";
 import { AdminApp } from "./adminBoundary.jsx";
 import { trackPageView } from "../../shared/services/metaPixel.js";
+import { subscribeConversationsChanged } from "../services/messaging.js";
 
 function runDeferredTask(task, timeout = 250) {
   if (typeof window === "undefined") return () => {};
@@ -469,11 +470,21 @@ export default function AppShell() {
 
     const cancelInitialLoad = runDeferredTask(load, 700);
     const unsubscribe = subscribeToNotifications(user.id, load);
+    // قراءة محادثة تعلّم إشعاراتها مقروءة أيضاً — حدّث الشارة فوراً.
+    const unsubscribeLocal = subscribeConversationsChanged(load);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", load);
 
     return () => {
       cancelled = true;
       cancelInitialLoad?.();
       unsubscribe?.();
+      unsubscribeLocal?.();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", load);
     };
   }, [user?.id]);
 
@@ -488,11 +499,22 @@ export default function AppShell() {
 
     const cancelInitialLoad = runDeferredTask(load, 900);
     const unsubscribe = subscribeToUnreadMessages(user.id, load);
+    // الشارة تتحدث حياً عند إرسال/قراءة/حذف رسالة في نفس الجلسة،
+    // وعند عودة التبويب للظهور — لا عند إعادة التحميل فقط.
+    const unsubscribeLocal = subscribeConversationsChanged(load);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", load);
 
     return () => {
       cancelled = true;
       cancelInitialLoad?.();
       unsubscribe?.();
+      unsubscribeLocal?.();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", load);
     };
   }, [user?.id]);
 
