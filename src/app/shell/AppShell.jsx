@@ -13,6 +13,7 @@ import { buildOptimisticUser, getCurrentSession, markGoogleSessionAvailable, mar
 import { fetchApprovedListingsPage, subscribeToListingsChanges } from "../services/listingService.js";
 import PageLoader from "../../shared/components/ui/PageLoader.jsx";
 import { useInstallPrompt } from "../hooks/useInstallPrompt.js";
+import { useScrollRestoration } from "../hooks/useScrollRestoration.js";
 import "../../shared/services/supabaseClient.js";
 import { getListingsCache, setListingsCache, mergeListingsCache, getDetailCache, setDetailCache, migrateLegacyCache } from "../../shared/utils/cache.js";
 import { LoginGateSheet, DeniedNotificationSheet } from "./AppShellModals.jsx";
@@ -39,6 +40,7 @@ function runDeferredTask(task, timeout = 250) {
 
 export default function AppShell() {
   const location = useLocation();
+  useScrollRestoration();
 
   const {
     show: showInstall,
@@ -708,7 +710,9 @@ export default function AppShell() {
 
     setDetail(cached || item);
     setDetailPrevPage(prevPage);
-    navigate(`/listing/${item.id}`);
+    // fromApp تعني أن الرجوع من الإعلان يكون رجوعاً فعلياً في السجل،
+    // فتستعيد القائمة موضع تمريرها بدل فتحها من الأعلى.
+    navigate(`/listing/${item.id}`, { state: { fromApp: true } });
   }, [navigate]);
 
   const cacheDetail = useCallback(item => {
