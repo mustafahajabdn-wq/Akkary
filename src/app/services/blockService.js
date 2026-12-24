@@ -131,6 +131,32 @@ export async function isUserBlocked(blockerId, blockedId) {
 }
 
 /**
+ * هل يوجد حظر بين مستخدمين بأي اتجاه؟
+ * يُستخدم قبل فتح محادثة أو إرسال رسالة حتى يوقف الحظرُ المراسلةَ فعلياً.
+ */
+export async function isBlockedEitherWay(userA, userB) {
+  if (!userA || !userB || userA === userB) return false;
+
+  const sb = getSupabase();
+  if (!sb) return false;
+
+  const { data, error } = await sb
+    .from("blocked_users")
+    .select("id")
+    .or(
+      `and(blocker_id.eq.${userA},blocked_id.eq.${userB}),and(blocker_id.eq.${userB},blocked_id.eq.${userA})`
+    )
+    .limit(1);
+
+  if (error) {
+    console.error("isBlockedEitherWay error:", error);
+    return false;
+  }
+
+  return (data || []).length > 0;
+}
+
+/**
  * حظر مستخدم + إلغاء المتابعة بين الطرفين تلقائياً
  * يُستخدم في صفحة البائع: "حظر هذا الحساب"
  */
