@@ -187,3 +187,41 @@ export function scaledDimensions(width, height, maxSide = MAX_IMAGE_SIDE) {
 export function qualitySteps() {
   return [0.82, 0.74, 0.66, 0.58];
 }
+
+// جودة المحاولة الثانية مباشرة من حجم المحاولة الأولى، بدل ترميز الصورة
+// أربع مرات متتالية على هاتف المستخدم. علاقة حجم JPEG بالجودة تقريبية،
+// والجذر التربيعي يعطي قفزة واحدة قريبة من الهدف دون هدم الوضوح.
+export function nextJpegQuality(currentQuality, currentBytes, targetBytes = TARGET_IMAGE_BYTES) {
+  const q = Number(currentQuality) || 0.82;
+  const bytes = Math.max(1, Number(currentBytes) || 1);
+  const target = Math.max(1, Number(targetBytes) || TARGET_IMAGE_BYTES);
+  if (bytes <= target) return q;
+  return Math.min(q - 0.04, Math.max(0.52, q * Math.sqrt(target / bytes)));
+}
+
+// مسار رفع فوري قبل إنشاء الإعلان: أول مقطع هو معرّف المستخدم (كما تتوقع
+// سياسات التخزين)، والمفتاح يجعل إعادة المحاولة تكتب فوق الملف نفسه.
+export function preuploadImagePath(userId, publishKey, file) {
+  const key = String(publishKey || "draft").replace(/[^a-zA-Z0-9_-]/g, "");
+  return `${userId}/preupload-${key}-${shortHash(fileFingerprint(file))}.jpg`;
+}
+
+// تقدّم خط الصور كاملاً من لحظة الاختيار: التجهيز جزء صغير، والرفع هو
+// الجزء الأكبر. يعطي شريطاً واحداً سلساً بدل قفزات بين المراحل.
+export function imagePipelineProgress(items) {
+  const list = items || [];
+  if (!list.length) return 100;
+  let total = 0;
+  let done = 0;
+  for (const it of list) {
+    const size = Math.max(1, Number(it.processedFile?.size || it.size || it.file?.size) || 1);
+    total += size;
+    let p = 0;
+    if (it.status === "done") p = 100;
+    else if (it.status === "uploading" || it.status === "failed") p = 15 + Math.min(100, Math.max(0, Number(it.progress) || 0)) * 0.85;
+    else if (it.status === "ready") p = 15;
+    else if (it.status === "processing") p = 7;
+    done += (size * p) / 100;
+  }
+  return total ? Math.round((done / total) * 100) : 0;
+}
