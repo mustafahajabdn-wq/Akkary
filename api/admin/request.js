@@ -25,6 +25,7 @@ const ALLOWED_REST_TABLES = new Set([
   "listing_images",
   "listings",
   "match_optouts",
+  "ownership_reports",
   "messages",
   "notifications",
   "profiles",
@@ -156,6 +157,12 @@ function assertAllowedAdminRequest({ path, method, role, allowedPages }) {
     if (tableName === "match_optouts" && upperMethod !== "GET" && !isFullAdmin) {
       if (!hasAllowedPage(allowedPages, "adminPropertyFields", "adminSettings")) {
         fail(403, "Updating match opt-outs requires the property fields permission");
+      }
+    }
+    // بلاغات إشكال الملكية: الكتابة بنفس صلاحية إعدادات التطبيق.
+    if (tableName === "ownership_reports" && upperMethod !== "GET" && !isFullAdmin) {
+      if (!hasAllowedPage(allowedPages, "adminPropertyFields", "adminSettings")) {
+        fail(403, "Updating ownership reports requires the property fields permission");
       }
     }
     if (tableName === "app_settings" && upperMethod !== "GET" && !isFullAdmin) {
