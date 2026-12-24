@@ -140,6 +140,53 @@ function matchesWhatsappUrl(demand, pairs, isMore = false, token = "") {
   );
   return "https://wa.me/" + number + "?text=" + encodeURIComponent(lines.join("\n"));
 }
+function formatSentDateTime(value) {
+  if (!value) return "غير معروف";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "غير معروف";
+  return date.toLocaleString("ar-SY-u-nu-latn", {
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit"
+  });
+}
+function sentSupplySnapshot(supply) {
+  return {
+    id: String(supply.id),
+    title: scrubOwnPhones(listingLabel(supply), supply),
+    url: "https://www.blabladar.com/listing/" + encodeURIComponent(supply.id)
+  };
+}
+// تطبيع سجل الإرسال المحفوظ في investment_match_sent_v1:
+// الصيغة القديمة {supply_ids, updated_at, sent_by} تُقرأ كدفعة واحدة سابقة،
+// والصيغة الجديدة تضيف batches: [{sent_at, sent_by, supplies:[{id,title,url}]}].
+function normalizeSentEntry(entry) {
+  const supplyIds = Array.isArray(entry?.supply_ids) ? entry.supply_ids.map(String) : [];
+  let batches = Array.isArray(entry?.batches) ? entry.batches
+    .filter(batch => batch && Array.isArray(batch.supplies) && batch.supplies.length)
+    .map(batch => ({
+      sent_at: batch.sent_at || null,
+      sent_by: batch.sent_by || null,
+      legacy: !!batch.legacy,
+      supplies: batch.supplies.map(supply => ({
+        id: String(supply?.id ?? ""),
+        title: String(supply?.title || ""),
+        url: String(supply?.url || ("https://www.blabladar.com/listing/" + encodeURIComponent(supply?.id ?? "")))
+      })).filter(supply => supply.id)
+    }))
+    .filter(batch => batch.supplies.length) : [];
+  if (!batches.length && supplyIds.length) {
+    batches = [{
+      sent_at: entry?.updated_at || null,
+      sent_by: entry?.sent_by || null,
+      legacy: true,
+      supplies: supplyIds.map(id => ({ id, title: "", url: "https://www.blabladar.com/listing/" + encodeURIComponent(id) }))
+    }];
+  }
+  const lastSentAt = batches.reduce((latest, batch) => {
+    if (!batch.sent_at) return latest;
+    return !latest || String(batch.sent_at) > String(latest) ? batch.sent_at : latest;
+  }, entry?.updated_at || null);
+  return { supplyIds, batches, lastSentAt };
+}
 function listingKey(kind, ids) {
   const clean = ids.map(String).sort((a, b) => a.localeCompare(b, "en"));
   return REVIEW_PREFIX + kind + "_" + clean.join("_");
@@ -181,6 +228,8 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
   const [matchTokens, setMatchTokens] = useState({});
   const [savingOptout, setSavingOptout] = useState(false);
   const [savingSent, setSavingSent] = useState(false);
+  const [pendingSends, setPendingSends] = useState({});
+  const [expandedSentLogs, setExpandedSentLogs] = useState({});
   const [approvedSnapshot, setApprovedSnapshot] = useState([]);
   const [reviewsLoaded, setReviewsLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -448,16 +497,51 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
     }
   }
 
-  async function recordSentMatches(demand, pairs) {
-    // Remember which supplies already went to this demand, so «إرسال المزيد»
-    // only ever sends the next unsent batch.
-    if (savingSent || !pairs.length) return;
+  // الضغط على زر الإرسال يفتح واتساب فقط ولا يُسجَّل شيء؛
+  // التسجيل يحدث بعد تأكيد «هل أرسلت الرسالة فعلاً؟» حتى لا يُحسب إرسال لم يحدث.
+  function queuePendingSend(demand, pairs, isMore) {
     const id = String(demand.id);
-    const previousIds = Array.isArray(sentMatches[id]?.supply_ids) ? sentMatches[id].supply_ids.map(String) : [];
-    const mergedIds = [...new Set([...previousIds, ...pairs.map(pair => String(pair.supply.id))])];
+    if (!pairs.length || pendingSends[id]) return;
+    setError("");
+    setNotice("");
+    setPendingSends(previous => ({
+      ...previous,
+      [id]: {
+        demand,
+        isMore,
+        opened_at: new Date().toISOString(),
+        supplies: pairs.map(pair => sentSupplySnapshot(pair.supply))
+      }
+    }));
+  }
+
+  function cancelPendingSend(demandId) {
+    const id = String(demandId);
+    setPendingSends(previous => {
+      const next = { ...previous };
+      delete next[id];
+      return next;
+    });
+    setNotice("لم يُسجَّل الإرسال، وستبقى هذه التطابقات في الدفعة التالية.");
+  }
+
+  async function confirmPendingSend(pending) {
+    // Remember which supplies already went to this demand, with a per-batch
+    // log, so «إرسال المزيد» only ever sends the next unsent batch.
+    if (savingSent || !pending?.supplies?.length) return;
+    const demand = pending.demand;
+    const id = String(demand.id);
+    const previous = normalizeSentEntry(sentMatches[id]);
+    const sentAt = new Date().toISOString();
+    const mergedIds = [...new Set([...previous.supplyIds, ...pending.supplies.map(supply => supply.id)])];
     const next = {
       ...sentMatches,
-      [id]: { supply_ids: mergedIds, updated_at: new Date().toISOString(), sent_by: user?.id || null }
+      [id]: {
+        supply_ids: mergedIds,
+        batches: [...previous.batches, { sent_at: sentAt, sent_by: user?.id || null, supplies: pending.supplies }],
+        updated_at: sentAt,
+        sent_by: user?.id || null
+      }
     };
     setSavingSent(true);
     setError("");
@@ -468,7 +552,12 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
         { prefer: "resolution=merge-duplicates,return=minimal", responseType: "none" }
       );
       setSentMatches(next);
-      setNotice(`تم تسجيل إرسال ${pairs.length} ${pairs.length === 1 ? "تطابق" : "تطابقات"} لهذا الطلب.`);
+      setPendingSends(previousPending => {
+        const nextPending = { ...previousPending };
+        delete nextPending[id];
+        return nextPending;
+      });
+      setNotice(`تم تسجيل إرسال ${pending.supplies.length} ${pending.supplies.length === 1 ? "تطابق" : "تطابقات"} لهذا الطلب.`);
       if (optoutsRef.current.more_requests?.[id]) {
         const moreRequests = { ...optoutsRef.current.more_requests };
         delete moreRequests[id];
@@ -489,7 +578,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
         } catch { /* يبقى «طلب المزيد» ظاهراً ويمكن تجاهله */ }
       }
     } catch (e) {
-      setError(e?.message || "فُتح واتساب، لكن تعذر تسجيل التطابقات المرسلة؛ قد تتكرر في الدفعة التالية.");
+      setError(e?.message || "تعذر تسجيل التطابقات المرسلة؛ اضغط تأكيد الإرسال مجدداً حتى لا تتكرر في الدفعة التالية.");
     } finally {
       setSavingSent(false);
     }
@@ -725,6 +814,20 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
       </div>
       {notice && <div role="status" style={{ background: "#F0FDF4", color: "#166534", borderRadius: 10, padding: 10, fontSize: 11, marginBottom: 10 }}>{notice}</div>}
       {error && <div role="alert" style={{ background: "#FEF2F2", color: "#991B1B", borderRadius: 10, padding: 10, fontSize: 11, marginBottom: 10 }}>{error}</div>}
+      {Object.values(pendingSends).map(pending => <div key={String(pending.demand.id)} role="alertdialog" aria-label="تأكيد إرسال التطابقات" style={{ background: "#FFFBEB", border: "1px solid #FCD34D", borderRadius: 12, padding: 12, marginBottom: 10 }}>
+        <div style={{ fontSize: 12, fontWeight: 900, color: "#92400E" }}>هل أرسلت الرسالة فعلاً؟</div>
+        <div style={{ fontSize: 11, color: "#78350F", lineHeight: 1.8, marginTop: 4 }}>
+          فُتح واتساب لإرسال {pending.supplies.length} {pending.supplies.length === 1 ? "تطابق" : "تطابقات"} إلى صاحب الطلب: {listingLabel(pending.demand)}. لن يُسجَّل الإرسال إلا بعد تأكيدك.
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 7, marginTop: 9 }}>
+          <button type="button" disabled={savingSent} onClick={() => confirmPendingSend(pending)} style={{ border: "none", borderRadius: 20, padding: "8px 14px", background: "#128C4B", color: "#fff", fontFamily: "inherit", fontSize: 11, fontWeight: 900, cursor: savingSent ? "wait" : "pointer", opacity: savingSent ? .6 : 1 }}>
+            {savingSent ? "جارٍ التسجيل..." : "✓ نعم، أرسلتها — سجّل"}
+          </button>
+          <button type="button" disabled={savingSent} onClick={() => cancelPendingSend(pending.demand.id)} style={{ border: "1px solid #FCD34D", borderRadius: 20, padding: "8px 14px", background: "#fff", color: "#92400E", fontFamily: "inherit", fontSize: 11, fontWeight: 900, cursor: savingSent ? "wait" : "pointer", opacity: savingSent ? .6 : 1 }}>
+            لا، لم أرسلها
+          </button>
+        </div>
+      </div>)}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
         {[
           ["all", "الكل"], ["matches", "المطابقات"], ["opportunities", "الفرص المستقلة"],
@@ -762,28 +865,38 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
             const isGroup = row.kind === "match_group";
             const review = reviews[row.key];
             const isMatch = row.kind === "match";
+            const demandSend = isGroup && row.grouping === "demand" ? (() => {
+              const demandId = String(row.anchor.id);
+              const demandNumber = whatsappNumberOf(row.anchor);
+              const searchStopped = !!optouts.stopped_searches[demandId];
+              const phoneBlocked = !!demandNumber && !!optouts.blocked_phones[demandNumber];
+              const sortedPairs = [...row.pairs].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+              const sentEntry = normalizeSentEntry(sentMatches[demandId]);
+              const sentIds = new Set(sentEntry.supplyIds);
+              const sentCount = sortedPairs.filter(pair => sentIds.has(String(pair.supply.id))).length;
+              const unsentPairs = sortedPairs.filter(pair => !sentIds.has(String(pair.supply.id)));
+              const pending = pendingSends[demandId] || null;
+              const firstBatch = sentCount === 0 ? unsentPairs.slice(0, SENT_BATCH_SIZE) : [];
+              const moreBatch = sentCount > 0 ? unsentPairs.slice(0, SENT_BATCH_SIZE) : [];
+              const sendBlocked = searchStopped || phoneBlocked || !demandNumber || savingSent || !!pending;
+              const demandToken = matchTokens[demandId] || "";
+              return {
+                demandId, demandNumber, searchStopped, phoneBlocked, sortedPairs,
+                sentEntry, sentCount, totalSent: sentIds.size,
+                remainingCount: unsentPairs.length, pending, firstBatch, moreBatch,
+                moreRequested: optouts.more_requests?.[demandId],
+                whatsappUrl: !sendBlocked && firstBatch.length ? matchesWhatsappUrl(row.anchor, firstBatch, false, demandToken) : "",
+                moreUrl: !sendBlocked && moreBatch.length ? matchesWhatsappUrl(row.anchor, moreBatch, true, demandToken) : ""
+              };
+            })() : null;
             return <div key={row.key} style={{ background: "#fff", border: "1px solid #DDE8E1", borderRadius: 14, padding: 12 }}>
               {isGroup ? <>
                 <div style={{ borderRight: "3px solid #16A34A", paddingRight: 10 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
                     <strong style={{ color: "#173B29", fontSize: 12 }}>{row.grouping === "demand" ? "🔎 الطلب الرئيسي" : "🏠 العرض الرئيسي"}</strong>
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                      {row.grouping === "demand" && (() => {
-                        const demandNumber = whatsappNumberOf(row.anchor);
-                        const searchStopped = !!optouts.stopped_searches[String(row.anchor.id)];
-                        const phoneBlocked = !!demandNumber && !!optouts.blocked_phones[demandNumber];
-                        const sortedPairs = [...row.pairs].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
-                        const sentIds = new Set((Array.isArray(sentMatches[String(row.anchor.id)]?.supply_ids) ? sentMatches[String(row.anchor.id)].supply_ids : []).map(String));
-                        const sentCount = sortedPairs.filter(pair => sentIds.has(String(pair.supply.id))).length;
-                        const unsentPairs = sortedPairs.filter(pair => !sentIds.has(String(pair.supply.id)));
-                        const remainingCount = unsentPairs.length;
-                        const firstBatch = sentCount === 0 ? unsentPairs.slice(0, SENT_BATCH_SIZE) : [];
-                        const moreBatch = sentCount > 0 ? unsentPairs.slice(0, SENT_BATCH_SIZE) : [];
-                        const sendBlocked = searchStopped || phoneBlocked || !demandNumber || savingSent;
-                        const demandToken = matchTokens[String(row.anchor.id)] || "";
-                        const moreRequested = optouts.more_requests?.[String(row.anchor.id)];
-                        const whatsappUrl = !sendBlocked && firstBatch.length ? matchesWhatsappUrl(row.anchor, firstBatch, false, demandToken) : "";
-                        const moreUrl = !sendBlocked && moreBatch.length ? matchesWhatsappUrl(row.anchor, moreBatch, true, demandToken) : "";
+                      {demandSend && (() => {
+                        const { demandNumber, searchStopped, phoneBlocked, sentCount, remainingCount, pending, firstBatch, moreBatch, moreRequested, whatsappUrl, moreUrl } = demandSend;
                         const whatsappStyle = { border: "none", borderRadius: 20, padding: "6px 11px", fontSize: 10, fontWeight: 900, whiteSpace: "nowrap", textDecoration: "none", fontFamily: "inherit" };
                         const optoutStyle = (active, danger) => ({
                           border: "1px solid " + (active ? (danger ? "#FCA5A5" : "#FCD34D") : "#E2E8F0"),
@@ -793,14 +906,17 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
                           whiteSpace: "nowrap", fontFamily: "inherit",
                           cursor: savingOptout ? "wait" : "pointer", opacity: savingOptout ? .6 : 1
                         });
+                        const blockedReason = pending ? "بانتظار تأكيد الإرسال السابق"
+                          : phoneBlocked ? "الرقم محذوف نهائياً من رسائل التطابقات"
+                          : searchStopped ? "التطابقات موقوفة لهذا البحث"
+                          : !demandNumber ? "رقم هاتف الطلب الرئيسي مفقود أو وهمي" : "";
                         return <>
                           {whatsappUrl
-                            ? <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" onClick={() => recordSentMatches(row.anchor, firstBatch)} title={`يرسل أفضل ${firstBatch.length} تطابقات`} style={{ ...whatsappStyle, background: "#128C4B", color: "#fff", cursor: "pointer" }}>إرسال التطابقات واتساب</a>
-                            : <button type="button" disabled title={phoneBlocked ? "الرقم محذوف نهائياً من رسائل التطابقات" : searchStopped ? "التطابقات موقوفة لهذا البحث" : !demandNumber ? "رقم هاتف الطلب الرئيسي مفقود أو وهمي" : sentCount > 0 ? "أُرسلت الدفعة الأولى؛ استخدم «إرسال المزيد» للدفعة التالية" : "لا توجد تطابقات لإرسالها"} style={{ ...whatsappStyle, background: "#E2E8F0", color: "#94A3B8", cursor: "not-allowed" }}>{phoneBlocked ? "الرقم محذوف نهائياً" : searchStopped ? "الإرسال موقوف لهذا البحث" : "إرسال التطابقات واتساب"}</button>}
+                            ? <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" onClick={() => queuePendingSend(row.anchor, firstBatch, false)} title={`يفتح واتساب بأفضل ${firstBatch.length} تطابقات، ويُسجَّل الإرسال بعد تأكيدك`} style={{ ...whatsappStyle, background: "#128C4B", color: "#fff", cursor: "pointer" }}>إرسال التطابقات واتساب</a>
+                            : <button type="button" disabled title={blockedReason || (sentCount > 0 ? "أُرسلت الدفعة الأولى؛ استخدم «إرسال المزيد» للدفعة التالية" : "لا توجد تطابقات لإرسالها")} style={{ ...whatsappStyle, background: "#E2E8F0", color: "#94A3B8", cursor: "not-allowed" }}>{phoneBlocked ? "الرقم محذوف نهائياً" : searchStopped ? "الإرسال موقوف لهذا البحث" : pending ? "بانتظار التأكيد" : "إرسال التطابقات واتساب"}</button>}
                           {moreUrl
-                            ? <a href={moreUrl} target="_blank" rel="noopener noreferrer" onClick={() => recordSentMatches(row.anchor, moreBatch)} title={`يرسل الدفعة التالية: ${moreBatch.length} تطابقات لم تُرسل بعد`} style={{ ...whatsappStyle, background: "#fff", color: "#128C4B", border: "1px solid #128C4B", cursor: "pointer" }}>إرسال المزيد</a>
-                            : <button type="button" disabled title={phoneBlocked ? "الرقم محذوف نهائياً من رسائل التطابقات" : searchStopped ? "التطابقات موقوفة لهذا البحث" : !demandNumber ? "رقم هاتف الطلب الرئيسي مفقود أو وهمي" : sentCount === 0 ? "أرسل الدفعة الأولى أولاً" : "لا توجد تطابقات جديدة لم تُرسل بعد"} style={{ ...whatsappStyle, background: "#F8FAFC", color: "#94A3B8", border: "1px solid #E2E8F0", cursor: "not-allowed" }}>إرسال المزيد</button>}
-                          <span style={{ fontSize: 10, color: "#64748B", fontWeight: 800, whiteSpace: "nowrap" }}>أُرسل {sentCount} · بقي {remainingCount}</span>
+                            ? <a href={moreUrl} target="_blank" rel="noopener noreferrer" onClick={() => queuePendingSend(row.anchor, moreBatch, true)} title={`يفتح واتساب بالدفعة التالية: ${moreBatch.length} تطابقات لم تُرسل بعد، ويُسجَّل الإرسال بعد تأكيدك`} style={{ ...whatsappStyle, background: "#fff", color: "#128C4B", border: "1px solid #128C4B", cursor: "pointer" }}>إرسال المزيد</a>
+                            : <button type="button" disabled title={blockedReason || (sentCount === 0 ? "أرسل الدفعة الأولى أولاً" : "لا توجد تطابقات جديدة لم تُرسل بعد")} style={{ ...whatsappStyle, background: "#F8FAFC", color: "#94A3B8", border: "1px solid #E2E8F0", cursor: "not-allowed" }}>{pending ? "بانتظار التأكيد" : "إرسال المزيد"}</button>}
                           {moreRequested && !searchStopped && !phoneBlocked && <span title={moreRequested.requested_at ? "طلب المزيد في " + new Date(moreRequested.requested_at).toLocaleString("ar-SY") : undefined} style={{ background: "#FEF3C7", color: "#92400E", borderRadius: 20, padding: "5px 9px", fontSize: 10, fontWeight: 900, whiteSpace: "nowrap" }}>📩 طلب المزيد</span>}
                           <button type="button" disabled={savingOptout} onClick={() => toggleStopSearch(row.anchor)} style={optoutStyle(searchStopped, false)}>
                             {searchStopped ? "إلغاء الإيقاف" : "إيقاف لهذا البحث"}
@@ -815,6 +931,34 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
                       </button>
                     </div>
                   </div>
+                  {demandSend && <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 8, padding: "8px 10px", background: "#F8FAFC", border: "1px solid #E2E8F0", borderRadius: 10 }}>
+                    <span style={{ fontSize: 11, color: "#334155", fontWeight: 900 }}>
+                      {demandSend.totalSent > 0
+                        ? <>📤 أُرسل {demandSend.totalSent} · بقي {demandSend.remainingCount} · آخر إرسال: {formatSentDateTime(demandSend.sentEntry.lastSentAt)}</>
+                        : <>📭 لم يُرسل بعد · بقي {demandSend.remainingCount}</>}
+                    </span>
+                    {demandSend.pending && <span style={{ fontSize: 10, color: "#92400E", fontWeight: 900 }}>⏳ بانتظار تأكيد الإرسال</span>}
+                    {demandSend.sentEntry.batches.length > 0 && <button type="button" aria-expanded={!!expandedSentLogs[demandSend.demandId]} onClick={() => setExpandedSentLogs(prev => ({ ...prev, [demandSend.demandId]: !prev[demandSend.demandId] }))} style={{ border: "1px solid #CFE3D6", background: expandedSentLogs[demandSend.demandId] ? "#E8F4F0" : "#fff", color: "#155B3A", borderRadius: 20, padding: "5px 10px", fontSize: 10, fontWeight: 900, cursor: "pointer", fontFamily: "inherit" }}>
+                      {expandedSentLogs[demandSend.demandId] ? "− إخفاء سجل الإرسال" : `+ سجل الإرسال (${demandSend.sentEntry.batches.length} ${demandSend.sentEntry.batches.length === 1 ? "دفعة" : "دفعات"})`}
+                    </button>}
+                    {expandedSentLogs[demandSend.demandId] && <div style={{ flexBasis: "100%", display: "grid", gap: 8 }}>
+                      {[...demandSend.sentEntry.batches].reverse().map((batch, batchIndex) => {
+                        const batchNumber = demandSend.sentEntry.batches.length - batchIndex;
+                        const titleById = new Map(demandSend.sortedPairs.map(pair => [String(pair.supply.id), listingLabel(pair.supply)]));
+                        return <div key={batchNumber + "-" + (batch.sent_at || "")} style={{ background: "#fff", border: "1px solid #E2E8F0", borderRadius: 10, padding: 10 }}>
+                          <div style={{ fontSize: 11, fontWeight: 900, color: "#173B29" }}>
+                            الدفعة {batchNumber} · {formatSentDateTime(batch.sent_at)} · {batch.supplies.length} {batch.supplies.length === 1 ? "تطابق" : "تطابقات"}
+                            {batch.legacy && <span style={{ color: "#94A3B8", fontWeight: 700 }}> · دفعة سابقة قبل السجل التفصيلي</span>}
+                          </div>
+                          <div style={{ display: "grid", gap: 4, marginTop: 7 }}>
+                            {batch.supplies.map((supply, supplyIndex) => <a key={supply.id + "-" + supplyIndex} href={supply.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 11, color: "#166534", fontWeight: 800, textDecoration: "none", lineHeight: 1.7 }}>
+                              {supplyIndex + 1}) {supply.title || titleById.get(supply.id) || ("إعلان رقم " + supply.id)} 🔗
+                            </a>)}
+                          </div>
+                        </div>;
+                      })}
+                    </div>}
+                  </div>}
                   <ListingMini item={row.anchor} />
                   {expandedMatchGroups[row.key] && <div style={{ marginTop: 10, marginRight: 12, paddingRight: 13, borderRight: "2px solid #D7E8DE", display: "grid", gap: 9 }}>
                     {row.pairs.map(pair => <div key={pair.key} style={{ position: "relative", border: "1px solid #E2E8F0", borderRadius: 11, padding: 9, background: "#FBFDFC" }}>
