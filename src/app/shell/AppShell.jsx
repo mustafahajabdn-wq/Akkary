@@ -674,6 +674,7 @@ export default function AppShell() {
     "add",
     "chat",
     "sellerProfile",
+    "phoneListings",
     "settings",
     "notifications",
     "loginHistory",
@@ -788,7 +789,7 @@ export default function AppShell() {
   ]);
 
   const transitionClass =
-    SLIDE_UP_PAGES.has(location.pathname) || location.pathname.startsWith("/listing/")
+    SLIDE_UP_PAGES.has(location.pathname) || location.pathname.startsWith("/listing/") || location.pathname.startsWith("/phone-listings/")
       ? "page-slide-up"
       : "page-fade-in";
 
