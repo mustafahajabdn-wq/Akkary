@@ -18,6 +18,7 @@ const FavsPage = lazy(() => import("../pages/FavsPage.jsx"));
 const MessagesPage = lazy(() => import("../pages/MessagesPage.jsx"));
 const ChatPage = lazy(() => import("../pages/ChatPage.jsx"));
 const SellerProfilePage = lazy(() => import("../pages/SellerProfilePage.jsx"));
+const PhoneListingsPage = lazy(() => import("../pages/PhoneListingsPage.jsx"));
 const ProfilePage = lazy(() => import("../pages/ProfilePage.jsx"));
 const FollowingPage = lazy(() => import("../pages/FollowingPage.jsx"));
 const MyListingsPage = lazy(() => import("../pages/MyListingsPage.jsx"));
@@ -237,6 +238,22 @@ export default function AppRoutes({
       <Route
         path="/chat/:id"
         element={<Protected element={<ChatPage {...common} conv={chat} setSeller={setSeller} />} />}
+      />
+
+      <Route
+        path="/phone-listings/:phone"
+        element={
+          <Protected
+            element={
+              <PhoneListingsPage
+                {...common}
+                openDetail={openDetail}
+                favs={favs}
+                toggleFav={toggleFav}
+              />
+            }
+          />
+        }
       />
 
       <Route
