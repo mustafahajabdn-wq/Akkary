@@ -807,7 +807,15 @@ function HomePage({
     return items.sort((a, b) => dateValue(b) - dateValue(a));
   }, [filtered, listingSort]);
 
-  // فرز شريط الفلاتر وقائمة الترتيب الثانية حالة واحدة.
+  const shownCount = Math.min(visibleCount, filtered.length);
+  const canLoadMoreHome = filtered.length > visibleCount || hasMoreListings;
+  const resultCountLabel = filtered.length === 0
+    ? "0 نتيجة"
+    : canLoadMoreHome
+      ? `عرض ${shownCount} من النتائج`
+      : `${filtered.length} نتيجة`;
+
+  // الفرز واحد فقط: زر «فرز» في شريط الفلاتر.
   useEffect(() => {
     if (filters.sortBy && filters.sortBy !== listingSort) setListingSort(filters.sortBy);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1277,48 +1285,7 @@ function HomePage({
             <span style={sx.s22(DC)}>أحدث الإعلانات</span>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
-            <span style={sx.s23(DC)}>{filtered.length} نتيجة</span>
-            <span style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
-              <select
-                aria-label="ترتيب الإعلانات"
-                value={listingSort}
-                onChange={event => { setListingSort(event.target.value); setFilters(f => ({ ...f, sortBy: event.target.value })); }}
-                style={{
-                  appearance: "none",
-                  WebkitAppearance: "none",
-                  border: "none",
-                  borderRadius: 0,
-                  background: "transparent",
-                  color: DC.text,
-                  fontFamily: "inherit",
-                  fontSize: 12,
-                  fontWeight: 700,
-                  padding: "2px 13px 2px 0",
-                  outline: "none",
-                  maxWidth: 94,
-                  cursor: "pointer"
-                }}
-              >
-                <option style={{ fontFamily: "inherit" }} value="newest">الأحدث</option>
-                <option style={{ fontFamily: "inherit" }} value="oldest">الأقدم</option>
-                <option style={{ fontFamily: "inherit" }} value="price_asc">الأقل سعراً</option>
-                <option style={{ fontFamily: "inherit" }} value="price_desc">الأعلى سعراً</option>
-              </select>
-              <span aria-hidden="true" style={{
-                position: "absolute",
-                right: 0,
-                top: "50%",
-                transform: "translateY(-35%)",
-                width: 0,
-                height: 0,
-                borderLeft: "4px solid transparent",
-                borderRight: "4px solid transparent",
-                borderTop: "5px solid " + DC.text3,
-                pointerEvents: "none"
-              }} />
-            </span>
-          </div>
+          <span style={sx.s23(DC)}>{resultCountLabel}</span>
         </div>
 
         <InstallCard
@@ -1372,10 +1339,16 @@ function HomePage({
         ))}
 
         <LoadMoreButton
-          hasMore={filtered.length > visibleCount || hasMoreListings}
+          hasMore={canLoadMoreHome}
           loading={loadingMore || internalLoadingMore}
           onPress={handleLoadMorePress}
         />
+
+        {filtered.length > 0 && !canLoadMoreHome && (
+          <div style={{ textAlign: "center", padding: "16px 0", color: DC.text3, fontSize: 13, fontWeight: 700 }}>
+            انتهت النتائج
+          </div>
+        )}
 
         {filtered.length === 0 && (
           <div style={sx.s24(DC)}>
