@@ -166,6 +166,7 @@ function PhoneListingsPage({ openDetail, favs, toggleFav, DC }) {
                 favs={favs}
                 toggleFav={toggleFav}
                 DC={DC}
+                highlightLastOpened
               />
             ))}
             <LoadMoreButton
