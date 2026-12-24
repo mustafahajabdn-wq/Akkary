@@ -1,6 +1,5 @@
 import React, { useState, useRef } from "react";
 import { C } from "../../../shared/constants/colors.js";
-import { markMessagesRead } from "../../services/messaging.js";
 function SwipeableConvItem({
   c,
   DC,
@@ -9,12 +8,16 @@ function SwipeableConvItem({
   onDelete,
   onOpen,
   onAvatarClick,
+  onLongPress,
+  pinned = false,
+  muted = false,
   children
 }) {
   const [offset, setOffset] = useState(0);
   const [pressed, setPressed] = useState(false);
   const startXRef = useRef(null);
   const dragged = useRef(false);
+  const longPressTimerRef = useRef(null);
   const BTN_W = 80;
   const sx = {
     s1: DC => ({
@@ -127,30 +130,45 @@ function SwipeableConvItem({
           <span style={sx.s3}>حذف</span>
         </div>}
 
-      <div onTouchStart={e => {
+      <div onContextMenu={e => {
+      if (onLongPress) {
+        e.preventDefault();
+        onLongPress(c);
+      }
+    }} onTouchStart={e => {
       startXRef.current = e.touches[0].clientX;
       dragged.current = false;
       setPressed(true);
+      if (onLongPress) {
+        clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = setTimeout(() => {
+          dragged.current = true;
+          setPressed(false);
+          onLongPress(c);
+        }, 550);
+      }
     }} onTouchMove={e => {
       if (startXRef.current === null) return;
       const dx = e.touches[0].clientX - startXRef.current;
       if (Math.abs(dx) > 8) {
         dragged.current = true;
         setPressed(false);
+        clearTimeout(longPressTimerRef.current);
       }
       if (dx > 0) setOffset(Math.min(dx, BTN_W));else setOffset(o => Math.max(0, o + dx));
     }} onTouchEnd={() => {
       startXRef.current = null;
       setPressed(false);
+      clearTimeout(longPressTimerRef.current);
       setOffset(o => o > BTN_W / 2 ? BTN_W : 0);
-    }} onClick={async () => {
+    }} onTouchCancel={() => clearTimeout(longPressTimerRef.current)} onClick={() => {
       if (!dragged.current) {
+        // تعليم المقروء يتم في openConversation بشرط receiver_id — لا هنا،
+        // حتى لا تُعلَّم رسائل الطرف الآخر التي لم يرها بعد كمقروءة.
         if (onOpen) onOpen(c);else {
           setChat(c);
           setPage("chat");
         }
-        await markMessagesRead(c.id);
-        setTimeout(() => window._reloadConvs?.(), 300);
       } else {
         setOffset(0);
       }
@@ -165,7 +183,7 @@ function SwipeableConvItem({
         {/* محتوى الصف — كله يفتح المحادثة */}
         <div style={sx.s6}>
           <div style={sx.s7}>
-            <div style={sx.s8(c, DC)}>{c.name}</div>
+            <div style={sx.s8(c, DC)}>{pinned && "📌 "}{c.name}{muted && " 🔕"}</div>
             <div style={sx.s9(DC)}>{c.time}</div>
           </div>
           <div style={sx.s10(c, DC)}>
