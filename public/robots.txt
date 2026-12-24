@@ -17,5 +17,6 @@ Disallow: /saved-searches
 Disallow: /login-history
 Disallow: /following
 Disallow: /blocked
+Disallow: /phone-listings
 
 Sitemap: https://www.blabladar.com/sitemap.xml
