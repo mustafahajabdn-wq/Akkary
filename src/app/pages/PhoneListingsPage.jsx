@@ -10,6 +10,11 @@ import { fetchActiveListingsByPhone } from "../services/listingService.js";
 
 const PAGE_SIZE = 50;
 
+// إعلانات كل رقم محفوظة خارج المكوّن حتى لا تضيع عند فتح إعلان والرجوع:
+// الصفحة تُعاد تهيئتها عند كل تنقل، وبدون الحفظ تعود القائمة قصيرة من
+// الأعلى بدل موضع الإعلان الذي فُتح.
+const phoneListingsCache = new Map();
+
 // كل الإعلانات النشطة المعتمدة لرقم هاتف واحد، تُفتح من شارة «N إعلان»
 // على زري الهاتف والواتساب في صفحة تفاصيل الإعلان.
 function PhoneListingsPage({ openDetail, favs, toggleFav, DC }) {
@@ -20,9 +25,10 @@ function PhoneListingsPage({ openDetail, favs, toggleFav, DC }) {
   const location = useLocation();
   const phone = decodeURIComponent(phoneParam || "");
 
-  const [items, setItems] = useState([]);
-  const [total, setTotal] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const cached = phoneListingsCache.get(phone);
+  const [items, setItems] = useState(cached?.items || []);
+  const [total, setTotal] = useState(cached?.total ?? null);
+  const [loading, setLoading] = useState(!cached);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(false);
 
@@ -54,14 +60,22 @@ function PhoneListingsPage({ openDetail, favs, toggleFav, DC }) {
   );
 
   useEffect(() => {
+    // عند الرجوع من إعلان تكون القائمة محفوظة كما تركها المستخدم،
+    // فلا نمسحها ولا نعيد جلبها من الصفر.
+    if (phoneListingsCache.get(phone)?.items?.length) return;
     setItems([]);
     setTotal(null);
     load(0);
-  }, [load]);
+  }, [load, phone]);
+
+  useEffect(() => {
+    if (items.length) phoneListingsCache.set(phone, { items, total });
+  }, [items, total, phone]);
 
   const goBack = () => {
     const fromListingId = location.state?.fromListingId;
-    if (fromListingId) navigate(`/listing/${fromListingId}`);
+    // جئنا من إعلان داخل التطبيق: رجوع فعلي في السجل بدل دفع نسخة جديدة منه.
+    if (fromListingId) navigate(-1);
     else navigate("/");
   };
 
