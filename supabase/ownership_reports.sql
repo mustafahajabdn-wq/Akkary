@@ -11,7 +11,7 @@ create table if not exists public.ownership_reports (
   city text,
   district text,
   report_type text not null
-    check (report_type in ('awqaf', 'expropriation', 'possession', 'disputed', 'other')),
+    check (report_type in ('awqaf', 'expropriation', 'possession', 'agrarian_reform', 'disputed', 'other')),
   description text check (description is null or char_length(description) <= 1000),
   contact_phone text check (contact_phone is null or contact_phone ~ '^9639[0-9]{8}$'),
   status text not null default 'new'
@@ -21,10 +21,18 @@ create table if not exists public.ownership_reports (
   updated_at timestamptz not null default now()
 );
 
+-- تحديث قيد الأنواع إن كان الجدول منشأ قبل إضافة «إصلاح زراعي/أرض انتفاع»:
+-- إعادة تشغيل هذا الملف كاملاً تنفّذ هذا التحديث، أو نفّذ السطرين التاليين فقط.
+alter table public.ownership_reports
+  drop constraint if exists ownership_reports_report_type_check;
+alter table public.ownership_reports
+  add constraint ownership_reports_report_type_check
+  check (report_type in ('awqaf', 'expropriation', 'possession', 'agrarian_reform', 'disputed', 'other'));
+
 comment on table public.ownership_reports is
-  'بلاغات إشكال ملكية في منطقة الإعلان: أوقاف، استملاك، وضع يد، متنازع عليها';
+  'بلاغات إشكال ملكية في منطقة الإعلان: أوقاف، استملاك، وضع يد، إصلاح زراعي، متنازع عليها';
 comment on column public.ownership_reports.report_type is
-  'awqaf / expropriation / possession / disputed / other';
+  'awqaf / expropriation / possession / agrarian_reform / disputed / other';
 comment on column public.ownership_reports.status is 'new / reviewing / done';
 comment on column public.ownership_reports.reporter_ip_hash is
   'بصمة مشفرة لعنوان المبلّغ لمنع الإغراق، لا العنوان نفسه';
