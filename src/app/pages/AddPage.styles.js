@@ -353,6 +353,194 @@ export const AP = {
     color: C.text2,
     fontSize: 14
   },
+  uploadHint: {
+    color: C.text2,
+    fontSize: 12,
+    lineHeight: 1.7
+  },
+  imageNoticeBox: {
+    background: "#FEF3C7",
+    color: "#92400E",
+    border: "1px solid #FCD34D",
+    borderRadius: 14,
+    padding: "10px 12px",
+    fontSize: 13,
+    lineHeight: 1.8
+  },
+  resumeBox: {
+    background: "#EFF6FF",
+    color: "#1E40AF",
+    border: "1px solid #93C5FD",
+    borderRadius: 14,
+    padding: "10px 12px",
+    fontSize: 13,
+    lineHeight: 1.8,
+    display: "flex",
+    flexDirection: "column",
+    gap: 8
+  },
+  resumeCancelButton: {
+    alignSelf: "flex-start",
+    background: "white",
+    color: "#B91C1C",
+    border: "1px solid #FCA5A5",
+    borderRadius: 10,
+    padding: "6px 12px",
+    fontFamily: "inherit",
+    fontWeight: 700,
+    cursor: "pointer"
+  },
+  thumbGrid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(3, 1fr)",
+    gap: 10
+  },
+  thumbCard: isMain => ({
+    border: isMain ? `2px solid ${C.primary}` : "1px solid #E2E8F0",
+    borderRadius: 14,
+    padding: 6,
+    background: "white",
+    display: "flex",
+    flexDirection: "column",
+    gap: 6,
+    minWidth: 0
+  }),
+  thumbMediaWrap: {
+    position: "relative",
+    borderRadius: 10,
+    overflow: "hidden",
+    background: "#F1F5F9",
+    aspectRatio: "1 / 1",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center"
+  },
+  thumbImg: {
+    width: "100%",
+    height: "100%",
+    objectFit: "cover",
+    display: "block"
+  },
+  thumbPlaceholder: {
+    fontSize: 34
+  },
+  mainBadge: {
+    position: "absolute",
+    top: 6,
+    insetInlineStart: 6,
+    background: "rgba(22,163,74,0.92)",
+    color: "white",
+    fontSize: 11,
+    fontWeight: 800,
+    borderRadius: 999,
+    padding: "2px 8px"
+  },
+  thumbRemove: {
+    position: "absolute",
+    top: 6,
+    insetInlineEnd: 6,
+    width: 28,
+    height: 28,
+    borderRadius: "50%",
+    border: "none",
+    background: "rgba(15,23,42,0.65)",
+    color: "white",
+    fontSize: 14,
+    cursor: "pointer",
+    lineHeight: 1
+  },
+  thumbProgressTrack: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 6,
+    background: "rgba(226,232,240,0.9)"
+  },
+  thumbProgressFill: pct => ({
+    height: "100%",
+    width: `${Math.min(100, Math.max(0, pct))}%`,
+    background: C.primary,
+    transition: "width 0.3s ease"
+  }),
+  thumbStatus: status => ({
+    fontSize: 12,
+    fontWeight: 700,
+    color: status === "failed" ? "#B91C1C" : status === "done" ? "#15803D" : C.text2,
+    textAlign: "center"
+  }),
+  thumbError: {
+    fontSize: 11,
+    color: "#B91C1C",
+    lineHeight: 1.6,
+    textAlign: "center",
+    wordBreak: "break-word"
+  },
+  thumbActions: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 4
+  },
+  thumbActionBtn: disabled => ({
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    border: "1px solid #E2E8F0",
+    background: "white",
+    fontSize: 18,
+    lineHeight: 1,
+    cursor: disabled ? "not-allowed" : "pointer",
+    opacity: disabled ? 0.35 : 1,
+    fontFamily: "inherit"
+  }),
+  thumbMainBtn: isMain => ({
+    flex: 1,
+    height: 30,
+    borderRadius: 8,
+    border: isMain ? `1px solid ${C.primary}` : "1px solid #E2E8F0",
+    background: isMain ? "#DCFCE7" : "white",
+    color: isMain ? "#15803D" : C.text2,
+    fontSize: 11,
+    fontWeight: 800,
+    cursor: isMain ? "default" : "pointer",
+    fontFamily: "inherit",
+    padding: "0 4px"
+  }),
+  thumbRetryBtn: {
+    width: "100%",
+    minHeight: 34,
+    borderRadius: 10,
+    border: "1px solid #FCA5A5",
+    background: "#FEF2F2",
+    color: "#B91C1C",
+    fontSize: 12,
+    fontWeight: 800,
+    cursor: "pointer",
+    fontFamily: "inherit"
+  },
+  publishProgressBox: {
+    background: "white",
+    border: "1px solid #E2E8F0",
+    borderRadius: 14,
+    padding: "12px 14px",
+    display: "flex",
+    flexDirection: "column",
+    gap: 8
+  },
+  publishProgressRow: {
+    display: "flex",
+    justifyContent: "space-between",
+    fontSize: 14,
+    fontWeight: 800,
+    color: C.text1 || "#0F172A"
+  },
+  publishProgressTrack: {
+    height: 10,
+    borderRadius: 999,
+    background: "#E2E8F0",
+    overflow: "hidden"
+  },
   videoRow: {
     display: "flex",
     alignItems: "center",
