@@ -33,6 +33,58 @@ function listingLabel(item) {
 function listingLocation(item) {
   return [item.city, item.district].filter(Boolean).join(" · ") || "الموقع غير محدد";
 }
+function whatsappNumberOf(item) {
+  // Syrian local 09xxxxxxxx becomes 9639xxxxxxxx for wa.me; the dummy
+  // placeholder number and anything that is not a Syrian mobile are rejected.
+  for (const value of [item?.phone, item?.phone2]) {
+    let digits = String(value ?? "").replace(/\D/g, "");
+    if (!digits || digits === "0999999999") continue;
+    if (digits.startsWith("00963")) digits = digits.slice(2);
+    else if (digits.startsWith("09")) digits = "963" + digits.slice(1);
+    else if (/^9\d{8}$/.test(digits)) digits = "963" + digits;
+    if (/^9639\d{8}$/.test(digits) && digits !== "963999999999") return digits;
+  }
+  return "";
+}
+function scrubOwnPhones(text, item) {
+  // Never let a matched supply owner's number ride along in the message,
+  // even if it was typed into the listing title.
+  let clean = String(text ?? "");
+  for (const value of [item?.phone, item?.phone2]) {
+    const raw = String(value ?? "").trim();
+    if (raw) clean = clean.split(raw).join("");
+    const digits = raw.replace(/\D/g, "");
+    if (digits.length >= 9) clean = clean.split(digits).join("");
+  }
+  return clean.replace(/\s{2,}/g, " ").trim();
+}
+function matchesWhatsappUrl(demand, pairs) {
+  const number = whatsappNumberOf(demand);
+  if (!number || !pairs.length) return "";
+  const lines = [
+    "مرحباً، وجدنا لك عروضاً مطابقة لطلبك في طابو أخضر:",
+    "",
+    "🔎 طلبك: " + listingLabel(demand),
+    ""
+  ];
+  pairs.forEach((pair, index) => {
+    const supply = pair.supply;
+    const price = Number(supply.price) > 0
+      ? Number(supply.price).toLocaleString("en-US") + " " + (supply.currency || "")
+      : "السعر عند التواصل";
+    const location = [supply.city, supply.district].filter(Boolean).join(" — ") || "الموقع غير محدد";
+    lines.push(
+      `${index + 1}) ${scrubOwnPhones(listingLabel(supply), supply)}`,
+      "💰 السعر: " + price.trim(),
+      "📍 " + scrubOwnPhones(location, supply),
+      ...(pair.score != null ? ["🎯 نسبة التطابق: " + pair.score + "%"] : []),
+      "🔗 https://www.blabladar.com/listing/" + encodeURIComponent(supply.id),
+      ""
+    );
+  });
+  lines.push("للاستفسار عن أي عرض، ردّ على هذه الرسالة وسنساعدك.");
+  return "https://wa.me/" + number + "?text=" + encodeURIComponent(lines.join("\n"));
+}
 function listingKey(kind, ids) {
   const clean = ids.map(String).sort((a, b) => a.localeCompare(b, "en"));
   return REVIEW_PREFIX + kind + "_" + clean.join("_");
@@ -439,11 +491,20 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
             return <div key={row.key} style={{ background: "#fff", border: "1px solid #DDE8E1", borderRadius: 14, padding: 12 }}>
               {isGroup ? <>
                 <div style={{ borderRight: "3px solid #16A34A", paddingRight: 10 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", marginBottom: 8 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
                     <strong style={{ color: "#173B29", fontSize: 12 }}>{row.grouping === "demand" ? "🔎 الطلب الرئيسي" : "🏠 العرض الرئيسي"}</strong>
-                    <button type="button" onClick={() => setExpandedMatchGroups(prev => ({ ...prev, [row.key]: !prev[row.key] }))} aria-expanded={!!expandedMatchGroups[row.key]} style={{ border: "1px solid #CFE3D6", background: expandedMatchGroups[row.key] ? "#E8F4F0" : "#F8FAFC", color: "#155B3A", borderRadius: 20, padding: "5px 9px", fontSize: 10, fontWeight: 900, cursor: "pointer", whiteSpace: "nowrap" }}>
-                      {expandedMatchGroups[row.key] ? "− إخفاء" : "+ عرض"} {row.pairs.length} {row.pairs.length === 1 ? "تطابق" : "تطابقات"}
-                    </button>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                      {row.grouping === "demand" && (() => {
+                        const whatsappUrl = matchesWhatsappUrl(row.anchor, row.pairs);
+                        const whatsappStyle = { border: "none", borderRadius: 20, padding: "6px 11px", fontSize: 10, fontWeight: 900, whiteSpace: "nowrap", textDecoration: "none", fontFamily: "inherit" };
+                        return whatsappUrl
+                          ? <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" style={{ ...whatsappStyle, background: "#128C4B", color: "#fff", cursor: "pointer" }}>إرسال التطابقات واتساب</a>
+                          : <button type="button" disabled title="رقم هاتف الطلب الرئيسي مفقود أو وهمي" style={{ ...whatsappStyle, background: "#E2E8F0", color: "#94A3B8", cursor: "not-allowed" }}>إرسال التطابقات واتساب</button>;
+                      })()}
+                      <button type="button" onClick={() => setExpandedMatchGroups(prev => ({ ...prev, [row.key]: !prev[row.key] }))} aria-expanded={!!expandedMatchGroups[row.key]} style={{ border: "1px solid #CFE3D6", background: expandedMatchGroups[row.key] ? "#E8F4F0" : "#F8FAFC", color: "#155B3A", borderRadius: 20, padding: "5px 9px", fontSize: 10, fontWeight: 900, cursor: "pointer", whiteSpace: "nowrap" }}>
+                        {expandedMatchGroups[row.key] ? "− إخفاء" : "+ عرض"} {row.pairs.length} {row.pairs.length === 1 ? "تطابق" : "تطابقات"}
+                      </button>
+                    </div>
                   </div>
                   <ListingMini item={row.anchor} />
                   {expandedMatchGroups[row.key] && <div style={{ marginTop: 10, marginRight: 12, paddingRight: 13, borderRight: "2px solid #D7E8DE", display: "grid", gap: 9 }}>
