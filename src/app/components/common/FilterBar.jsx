@@ -336,6 +336,66 @@ function TypeOptionLabel({ icon, text }) {
 }
 
 // =====================================================================
+//  TypeDots
+// =====================================================================
+function TypeDots({ activeType, setActiveType }) {
+  const activeKey = getActiveTypeKey(activeType);
+
+  const dots = [
+    { key: "sell", value: "للبيع", color: TYPE_COLORS.sell.color, title: "للبيع" },
+    { key: "rent", value: "للإيجار", color: TYPE_COLORS.rent.color, title: "للإيجار" },
+    { key: "want_buy", value: "want_buy", color: TYPE_COLORS.want_buy.color, title: "مطلوب شراء" },
+    { key: "want_rent", value: "want_rent", color: TYPE_COLORS.want_rent.color, title: "مطلوب للإيجار" }
+  ];
+
+  return (
+    <div style={{
+      display: "inline-flex",
+      alignItems: "center",
+      gap: 7,
+      marginInlineStart: 8,
+      marginInlineEnd: 8,
+      flexShrink: 0
+    }}>
+      {dots.map(dot => {
+        const active = activeKey === dot.key;
+        return (
+          <button
+            key={dot.key}
+            type="button"
+            title={dot.title}
+            aria-label={dot.title}
+            onClick={() => setActiveType(active ? "الكل" : dot.value)}
+            style={{
+              width: 28,
+              height: 28,
+              borderRadius: 9,
+              border: active ? "2px solid " + dot.color : "1px solid #DADDD6",
+              background: active ? dot.color + "12" : "#FFFFFF",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 0,
+              cursor: "pointer",
+              flexShrink: 0,
+              boxShadow: active ? "0 2px 6px rgba(0,0,0,.08)" : "none"
+            }}
+          >
+            <span style={{
+              width: active ? 13 : 14,
+              height: active ? 13 : 14,
+              borderRadius: 5,
+              background: dot.color,
+              display: "block"
+            }} />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// =====================================================================
 //  QuickFilters
 // =====================================================================
 function QuickFilters({ activeType, setActiveType, filters = {}, setFilters }) {
@@ -1284,7 +1344,34 @@ function FilterBar({
 
       {extraRight}
 
+      <TypeDots activeType={activeType} setActiveType={setActiveType} />
 
+      {user && (
+        <button
+          type="button"
+          title="المحفوظة"
+          aria-label="المحفوظة"
+          onClick={() => openSavedSheet("mini")}
+          style={{
+            width: 28,
+            height: 28,
+            borderRadius: 9,
+            border: activeSheet === "saved" ? "2px solid " + C.gold : "1px solid #DADDD6",
+            background: activeSheet === "saved" ? "#FEF3C7" : "#FFFFFF",
+            color: C.gold,
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 0,
+            cursor: "pointer",
+            fontSize: 15,
+            flexShrink: 0,
+            boxShadow: activeSheet === "saved" ? "0 2px 6px rgba(0,0,0,.08)" : "none"
+          }}
+        >
+          ⭐
+        </button>
+      )}
     </div>
   </div>;
 }
