@@ -17,7 +17,7 @@ const SEARCH_COLUMNS = [
   "ownership", "furnished", "heating", "condition", "finishing", "kitchen",
   "facing_dir", "zone_class", "water_source", "location_detail",
   "warehouse_type", "shop_location", "elevator", "parking", "pool", "solar",
-  "compound", "video_url", "created_at"
+  "compound", "video_url", "created_at", "expires_at"
 ].join(",");
 
 // قيم النوع كما قد تكون مخزنة، لكل نوع موحّد.
@@ -58,30 +58,46 @@ function mapSearchRow(row) {
  */
 function applyServerFilters(qb, pq) {
   let q = qb;
-  // OR للفئات — Supabase يدعم in()
-  if (pq.categories?.length === 1) q = q.eq("category", pq.categories[0]);
-  else if (pq.categories?.length > 1) q = q.in("category", pq.categories);
-  // النوع: المطلوب صراحةً فقط، وإلا عروض بيع/إيجار حصراً.
+  // المنتهي لا يظهر؛ الفارغ غير منتهٍ.
+  const today = new Date().toISOString().slice(0, 10);
+  q = q.or(`expires_at.is.null,expires_at.gte.${today}`);
+  // OR للفئات، و«محل»/«محل تجاري» صيغتان للفئة نفسها.
+  const categories = [...new Set((pq.categories || []).flatMap(cat =>
+    cat === "محل تجاري" || cat === "محل" ? ["محل تجاري", "محل"] : [cat]))];
+  if (categories.length === 1) q = q.eq("category", categories[0]);
+  else if (categories.length > 1) q = q.in("category", categories);
   const types = (pq.listingTypes?.length ? pq.listingTypes : ["sell", "rent"])
     .flatMap(type => TYPE_VALUES[type] || [type]);
   q = q.in("type", types);
-  // المدينة مطابقة تامة حتى لا تختلط دمشق بريف دمشق.
   if (pq.city)     q = q.eq("city", pq.city);
   if (pq.district) q = q.ilike("district", `%${pq.district}%`);
-  if (pq.area.min != null)  q = q.gte("total_area", pq.area.min);
-  if (pq.area.max != null)  q = q.lte("total_area", pq.area.max);
-  if (pq.rooms.min != null) q = q.gte("rooms", pq.rooms.min);
-  if (pq.rooms.max != null) q = q.lte("rooms", pq.rooms.max);
-  // حد السعر لا يُطبق إلا على عملته إن ذُكرت في الاستعلام.
+  // المساحة في أي عمود مساحة فعلي، لا total_area فقط حتى لا تضيع الأراضي.
+  const areaCols = ["total_area", "land_area", "net_area", "build_area"];
+  if (pq.area.exact != null) {
+    q = q.or(areaCols.map(c => `${c}.eq.${pq.area.exact}`).join(","));
+  } else if (pq.area.min != null || pq.area.max != null) {
+    q = q.or(areaCols.map(c => {
+      const parts = [];
+      if (pq.area.min != null) parts.push(`${c}.${pq.area.minExclusive ? "gt" : "gte"}.${pq.area.min}`);
+      if (pq.area.max != null) parts.push(`${c}.${pq.area.maxExclusive ? "lt" : "lte"}.${pq.area.max}`);
+      return parts.length === 1 ? parts[0] : `and(${parts.join(",")})`;
+    }).join(","));
+  }
+  if (pq.rooms.exact != null) q = q.eq("rooms", pq.rooms.exact);
+  if (pq.rooms.min != null) q = pq.rooms.minExclusive ? q.gt("rooms", pq.rooms.min) : q.gte("rooms", pq.rooms.min);
+  if (pq.rooms.max != null) q = pq.rooms.maxExclusive ? q.lt("rooms", pq.rooms.max) : q.lte("rooms", pq.rooms.max);
   if (pq.currency) q = q.eq("currency", pq.currency);
-  if (pq.price.min != null) q = q.gte("price", pq.price.min);
-  if (pq.price.max != null) q = q.lte("price", pq.price.max);
+  // «السعر عند التواصل» (0) لا يمر من أي حد أو سعر دقيق.
+  if (pq.price.min != null || pq.price.max != null || pq.price.exact != null) q = q.gt("price", 0);
+  if (pq.price.exact != null) q = q.eq("price", pq.price.exact);
+  if (pq.price.min != null) q = pq.price.minExclusive ? q.gt("price", pq.price.min) : q.gte("price", pq.price.min);
+  if (pq.price.max != null) q = pq.price.maxExclusive ? q.lt("price", pq.price.max) : q.lte("price", pq.price.max);
   for (const f of ["elevator", "parking", "pool", "solar"]) {
     if (pq.features?.[f]) q = q.eq(f, true);
-    if (pq.excludedFeatures?.[f]) q = q.eq(f, false);
+    // الاستبعاد يُفحص على العميل حتى لا يُسقط الخادم من قيمته null مجهولة.
   }
-  // بحث الهاتف يتم على الخادم دون إرجاع الرقم في الحمولة.
-  if (pq.phoneQuery) q = q.ilike("phone", `%${pq.phoneQuery}%`);
+  // بحث الهاتف في الرقمين، على الخادم دون إرجاع الرقم في الحمولة.
+  if (pq.phoneQuery) q = q.or(`phone.ilike.%${pq.phoneQuery}%,phone2.ilike.%${pq.phoneQuery}%`);
   return q;
 }
 
