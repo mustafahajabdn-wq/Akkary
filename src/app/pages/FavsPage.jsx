@@ -107,7 +107,7 @@ function FavsPage({
           </div> : <>
             {items.slice(0, visibleCount).map(item => <ListingCard key={item.id} item={item} onPress={i => {
           openDetail(i, "favs");
-        }} favs={favs} toggleFav={toggleFav} DC={DC} highlightLastOpened />)}
+        }} favs={favs} toggleFav={toggleFav} DC={DC} highlightViewed />)}
             <LoadMoreButton hasMore={items.length > visibleCount} loading={false} onPress={() => setVisibleCount(p => p + 20)} />
           </>}
       </div>
