@@ -1,11 +1,12 @@
-import { timingSafeEqual } from "node:crypto";
 import { buildAdminHeaders, buildSupabaseUrl } from "./_lib/adminUtils.js";
+import { isValidDemandToken } from "./_lib/matchToken.js";
 
 // روابط خيارات رسالة التطابقات: المزيد / إيقاف / احذف رقمي.
 // GET يعرض صفحة تأكيد فقط ولا ينفّذ شيئاً، حتى لا تُفعّل معاينة واتساب
 // للرابط أو ماسحات الروابط الإجراء عند إرسال الرسالة. التنفيذ عند POST
 // من زر التأكيد، وبعد التحقق خادمياً من الرمز السرّي الخاص بالطلب
-// والمحفوظ في app_settings تحت investment_match_optouts_v1.
+// (مشتق بـHMAC خادمياً ولا يُحفظ في قاعدة البيانات). حالة الإيقاف وطلبات
+// المزيد تُحفظ في app_settings تحت investment_match_optouts_v1.
 const OPTOUTS_KEY = "investment_match_optouts_v1";
 const ACTIONS = {
   more: {
@@ -100,7 +101,6 @@ async function readOptouts() {
   return {
     stopped_searches: parsed.stopped_searches && typeof parsed.stopped_searches === "object" ? parsed.stopped_searches : {},
     blocked_phones: parsed.blocked_phones && typeof parsed.blocked_phones === "object" ? parsed.blocked_phones : {},
-    tokens: parsed.tokens && typeof parsed.tokens === "object" ? parsed.tokens : {},
     more_requests: parsed.more_requests && typeof parsed.more_requests === "object" ? parsed.more_requests : {}
   };
 }
@@ -117,9 +117,7 @@ async function writeOptouts(value) {
   if (!response.ok) throw new Error("Unable to save match opt-outs");
 }
 
-async function phoneOfDemand(demandId, tokenEntry) {
-  const saved = normalizePhone(tokenEntry?.phone);
-  if (saved) return saved;
+async function phoneOfDemand(demandId) {
   const response = await fetch(
     buildSupabaseUrl(`/rest/v1/listings?select=phone,phone2&id=eq.${encodeURIComponent(demandId)}&limit=1`),
     { headers: buildAdminHeaders() }
@@ -128,13 +126,6 @@ async function phoneOfDemand(demandId, tokenEntry) {
   const rows = await response.json().catch(() => []);
   const row = Array.isArray(rows) ? rows[0] : null;
   return normalizePhone(row?.phone) || normalizePhone(row?.phone2);
-}
-
-function tokenMatches(expected, given) {
-  if (typeof expected !== "string" || typeof given !== "string") return false;
-  const a = Buffer.from(expected);
-  const b = Buffer.from(given);
-  return a.length === b.length && a.length >= 32 && timingSafeEqual(a, b);
 }
 
 async function readParams(req) {
@@ -159,11 +150,10 @@ export default async function handler(req, res) {
       return sendPage(res, invalidPage());
     }
 
-    const optouts = await readOptouts();
-    const tokenEntry = optouts.tokens[demandId];
-    if (!tokenMatches(tokenEntry?.token, token)) {
+    if (!isValidDemandToken(demandId, token)) {
       return sendPage(res, invalidPage());
     }
+    const optouts = await readOptouts();
 
     const spec = ACTIONS[action];
     if (req.method !== "POST") {
@@ -180,12 +170,12 @@ export default async function handler(req, res) {
       optouts.stopped_searches[demandId] = { stopped_at: now, stopped_by: "user_link" };
       delete optouts.more_requests[demandId];
     } else if (action === "delete") {
-      const phone = await phoneOfDemand(demandId, tokenEntry);
+      const phone = await phoneOfDemand(demandId);
       if (!phone) return sendPage(res, invalidPage());
       optouts.blocked_phones[phone] = { blocked_at: now, blocked_by: "user_link" };
       delete optouts.more_requests[demandId];
     } else if (action === "more") {
-      const phone = normalizePhone(tokenEntry?.phone);
+      const phone = await phoneOfDemand(demandId);
       if (optouts.stopped_searches[demandId] || (phone && optouts.blocked_phones[phone])) {
         return sendPage(res, page({
           title: "الإرسال موقوف",
