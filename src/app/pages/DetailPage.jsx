@@ -3,7 +3,7 @@ import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { C } from "../../shared/constants/colors.js";
 import { ImageGallery } from "../../shared/components/common/ImageGallery.jsx";
 import { formatListingPrice, buildWhatsAppShareUrl } from "../../shared/utils/listingFormatters.js";
-import { RatingModal, ReportModal, ShareModal } from "../components/modals.jsx";
+import { RatingModal, ReportModal } from "../components/modals.jsx";
 import { QASection } from "../components/engagement.jsx";
 import { getDetailCache, setDetailCache, warmListingImages } from "../../shared/utils/cache.js";
 import { ensureLeafletLoaded } from "../../shared/utils/leafletLoader.js";
@@ -255,7 +255,6 @@ function DetailPage({
   const [tab, setTab] = useState("details");
   const [showReport, setShowReport] = useState(false);
   const [hasReported, setHasReported] = useState(false);
-  const [showShare, setShowShare] = useState(false);
   const [showRating, setShowRating] = useState(false);
   const [activePhone, setActivePhone] = useState(0);
   const [contactNumbersEnabled, setContactNumbersEnabled] = useState(true);
@@ -932,10 +931,6 @@ function DetailPage({
               {isFaved ? "❤️" : "🤍"}
             </button>
 
-            <button onClick={() => setShowShare(true)} style={DS.shareButton}>
-              مشاركة
-            </button>
-
             <button
               onClick={() => window.open(buildWhatsAppShareUrl(item), "_blank", "noopener,noreferrer")}
               style={DS.whatsappShareButton}
@@ -1384,8 +1379,6 @@ function DetailPage({
           )}
         </div>
       </div>
-
-      {showShare && <ShareModal item={item} onClose={() => setShowShare(false)} DC={DC} />}
 
       {showReport && (
         <ReportModal
