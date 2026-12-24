@@ -21,7 +21,6 @@ const REPORT_TYPES = new Set([
   "awqaf",
   "expropriation",
   "possession",
-  "court",
   "disputed",
   "other",
 ]);
