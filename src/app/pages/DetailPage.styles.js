@@ -161,16 +161,17 @@ export const DS = {
     cursor: 'pointer',
     backdropFilter: 'blur(4px)'
   },
-  whatsappShareButton: {
+  shareButton: {
     height: 34,
     padding: '0 12px',
     borderRadius: 20,
-    background: '#25D366',
+    background: 'rgba(0,0,0,0.45)',
     border: 'none',
     color: 'white',
     fontSize: 12,
-    fontWeight: 800,
+    fontWeight: 700,
     cursor: 'pointer',
+    backdropFilter: 'blur(4px)',
     fontFamily: 'Tajawal,sans-serif',
     display: 'flex',
     alignItems: 'center',
