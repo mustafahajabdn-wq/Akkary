@@ -353,13 +353,25 @@ function DetailPage({
     }
     shareClickTimerRef.current = setTimeout(() => {
       shareClickTimerRef.current = null;
-      window.open(buildWhatsAppShareUrl(item), "_blank", "noopener,noreferrer");
+      const url = buildWhatsAppShareUrl(item);
+      // الفتح بعد مهلة قد يحجبه مانع النوافذ في بعض المتصفحات؛
+      // بلا noopener نستطيع كشف الحجب (null) والرجوع للتنقّل في نفس التبويب.
+      const win = window.open(url, "_blank");
+      if (win) {
+        try { win.opener = null; } catch { /* تجاهل */ }
+      } else {
+        window.location.href = url;
+      }
     }, 280);
   }
 
+  // إلغاء نقرة معلّقة عند تغيّر الإعلان أو مغادرة الصفحة
   useEffect(() => () => {
-    if (shareClickTimerRef.current) clearTimeout(shareClickTimerRef.current);
-  }, []);
+    if (shareClickTimerRef.current) {
+      clearTimeout(shareClickTimerRef.current);
+      shareClickTimerRef.current = null;
+    }
+  }, [item?.id]);
 
   useEffect(() => {
     if (item?._scrollToQA) {
