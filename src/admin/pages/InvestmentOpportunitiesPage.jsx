@@ -8,6 +8,7 @@ import { norm, textOf, includesAny, safeObject, areaOf, assetTypeOf, matchScore 
 
 const PAGE_SIZE = 1000;
 const REVIEW_PREFIX = "investment_review_";
+const OPTOUTS_KEY = "investment_match_optouts_v1";
 const DEMAND_WORDS = ["مطلوب", "طلب شراء", "طلب استئجار", "ابحث عن", "نبحث عن", "للبحث عن", "شراء عقار", "استئجار", "مطلوب شراء", "مطلوب للايجار"];
 const SUPPLY_WORDS = ["للبيع", "للإيجار", "للايجار", "معروض", "متوفر", "للبيع", "للتأجير"];
 const ASSET_WORDS = ["أرض", "ارض", "مزرعة", "مستودع", "هنغار", "مصنع", "محل", "تجاري", "فندق", "مشروع", "بناء", "مبنى", "معمل", "مكتب", "مخزن", "ورشة"];
@@ -82,7 +83,12 @@ function matchesWhatsappUrl(demand, pairs) {
       ""
     );
   });
-  lines.push("للاستفسار عن أي عرض، ردّ على هذه الرسالة وسنساعدك.");
+  lines.push(
+    "للاستفسار عن أي عرض، ردّ على هذه الرسالة وسنساعدك.",
+    "",
+    "لإيقاف التطابقات لهذا البحث أرسل: إيقاف",
+    "لحذف رقمك نهائياً من التطبيق أرسل: احذف رقمي"
+  );
   return "https://wa.me/" + number + "?text=" + encodeURIComponent(lines.join("\n"));
 }
 function listingKey(kind, ids) {
@@ -121,6 +127,8 @@ function ListingMini({ item }) {
 export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
   const [listings, setListings] = useState([]);
   const [reviews, setReviews] = useState({});
+  const [optouts, setOptouts] = useState({ stopped_searches: {}, blocked_phones: {} });
+  const [savingOptout, setSavingOptout] = useState(false);
   const [approvedSnapshot, setApprovedSnapshot] = useState([]);
   const [reviewsLoaded, setReviewsLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -145,15 +153,22 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
       const reviewRows = await adminGet("/rest/v1/app_settings?select=key,value&key=like.investment_*", []);
       const reviewMap = {};
       let savedSnapshot = [];
+      let savedOptouts = { stopped_searches: {}, blocked_phones: {} };
       (Array.isArray(reviewRows) ? reviewRows : []).forEach(row => {
         const parsedValue = parseJsonValue(row?.value);
-        if (row?.key === "investment_approved_snapshot_v1" && Array.isArray(parsedValue?.rows)) {
+        if (row?.key === OPTOUTS_KEY && parsedValue && typeof parsedValue === "object") {
+          savedOptouts = {
+            stopped_searches: parsedValue.stopped_searches && typeof parsedValue.stopped_searches === "object" ? parsedValue.stopped_searches : {},
+            blocked_phones: parsedValue.blocked_phones && typeof parsedValue.blocked_phones === "object" ? parsedValue.blocked_phones : {}
+          };
+        } else if (row?.key === "investment_approved_snapshot_v1" && Array.isArray(parsedValue?.rows)) {
           savedSnapshot = parsedValue.rows;
         } else if (row?.key?.startsWith(REVIEW_PREFIX) && parsedValue && typeof parsedValue === "object") {
           reviewMap[row.key] = parsedValue;
         }
       });
       setReviews(reviewMap);
+      setOptouts(savedOptouts);
       setApprovedSnapshot(savedSnapshot);
       setReviewsLoaded(true);
       setLoading(false);
@@ -284,6 +299,52 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
     } finally {
       setSavingKey("");
     }
+  }
+
+  async function saveOptouts(next, noticeText) {
+    if (savingOptout) return;
+    setSavingOptout(true);
+    setError("");
+    setNotice("");
+    try {
+      await adminPost(
+        "/rest/v1/app_settings?on_conflict=key",
+        { key: OPTOUTS_KEY, value: JSON.stringify(next) },
+        { prefer: "resolution=merge-duplicates,return=minimal", responseType: "none" }
+      );
+      setOptouts(next);
+      setNotice(noticeText);
+    } catch (e) {
+      setError(e?.message || "تعذر حفظ إيقاف رسائل التطابقات");
+    } finally {
+      setSavingOptout(false);
+    }
+  }
+
+  function toggleStopSearch(demand) {
+    const id = String(demand.id);
+    const stopped = { ...optouts.stopped_searches };
+    if (stopped[id]) {
+      delete stopped[id];
+      saveOptouts({ ...optouts, stopped_searches: stopped }, "تم إلغاء إيقاف التطابقات لهذا البحث، ويمكن الإرسال له مجدداً.");
+    } else {
+      stopped[id] = { stopped_at: new Date().toISOString(), stopped_by: user?.id || null };
+      saveOptouts({ ...optouts, stopped_searches: stopped }, "تم إيقاف التطابقات لهذا البحث. لن يُرسل له شيء حتى تلغي الإيقاف.");
+    }
+  }
+
+  function toggleBlockPhone(demand) {
+    const number = whatsappNumberOf(demand);
+    if (!number) return;
+    const blocked = { ...optouts.blocked_phones };
+    if (blocked[number]) {
+      delete blocked[number];
+      saveOptouts({ ...optouts, blocked_phones: blocked }, "تم إلغاء حذف الرقم، ويمكن إرسال التطابقات له مجدداً.");
+      return;
+    }
+    if (!window.confirm("حذف هذا الرقم نهائياً من رسائل التطابقات؟ لن تُرسل أي تطابقات لأي طلب يحمل هذا الرقم. هذا لا يحذف إعلاناته من التطبيق، ويمكنك التراجع لاحقاً.")) return;
+    blocked[number] = { blocked_at: new Date().toISOString(), blocked_by: user?.id || null };
+    saveOptouts({ ...optouts, blocked_phones: blocked }, "تم حذف الرقم نهائياً من رسائل التطابقات. لن يُرسل لأي طلب يحمله حتى تلغي الحذف.");
   }
 
   const phoneAllowed = useMemo(() => {
@@ -495,11 +556,30 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
                     <strong style={{ color: "#173B29", fontSize: 12 }}>{row.grouping === "demand" ? "🔎 الطلب الرئيسي" : "🏠 العرض الرئيسي"}</strong>
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                       {row.grouping === "demand" && (() => {
-                        const whatsappUrl = matchesWhatsappUrl(row.anchor, row.pairs);
+                        const demandNumber = whatsappNumberOf(row.anchor);
+                        const searchStopped = !!optouts.stopped_searches[String(row.anchor.id)];
+                        const phoneBlocked = !!demandNumber && !!optouts.blocked_phones[demandNumber];
+                        const whatsappUrl = !searchStopped && !phoneBlocked ? matchesWhatsappUrl(row.anchor, row.pairs) : "";
                         const whatsappStyle = { border: "none", borderRadius: 20, padding: "6px 11px", fontSize: 10, fontWeight: 900, whiteSpace: "nowrap", textDecoration: "none", fontFamily: "inherit" };
-                        return whatsappUrl
-                          ? <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" style={{ ...whatsappStyle, background: "#128C4B", color: "#fff", cursor: "pointer" }}>إرسال التطابقات واتساب</a>
-                          : <button type="button" disabled title="رقم هاتف الطلب الرئيسي مفقود أو وهمي" style={{ ...whatsappStyle, background: "#E2E8F0", color: "#94A3B8", cursor: "not-allowed" }}>إرسال التطابقات واتساب</button>;
+                        const optoutStyle = (active, danger) => ({
+                          border: "1px solid " + (active ? (danger ? "#FCA5A5" : "#FCD34D") : "#E2E8F0"),
+                          background: active ? (danger ? "#FEF2F2" : "#FFFBEB") : "#fff",
+                          color: active ? (danger ? "#991B1B" : "#92400E") : "#64748B",
+                          borderRadius: 20, padding: "6px 11px", fontSize: 10, fontWeight: 900,
+                          whiteSpace: "nowrap", fontFamily: "inherit",
+                          cursor: savingOptout ? "wait" : "pointer", opacity: savingOptout ? .6 : 1
+                        });
+                        return <>
+                          {whatsappUrl
+                            ? <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" style={{ ...whatsappStyle, background: "#128C4B", color: "#fff", cursor: "pointer" }}>إرسال التطابقات واتساب</a>
+                            : <button type="button" disabled title={phoneBlocked ? "الرقم محذوف نهائياً من رسائل التطابقات" : searchStopped ? "التطابقات موقوفة لهذا البحث" : "رقم هاتف الطلب الرئيسي مفقود أو وهمي"} style={{ ...whatsappStyle, background: "#E2E8F0", color: "#94A3B8", cursor: "not-allowed" }}>{phoneBlocked ? "الرقم محذوف نهائياً" : searchStopped ? "الإرسال موقوف لهذا البحث" : "إرسال التطابقات واتساب"}</button>}
+                          <button type="button" disabled={savingOptout} onClick={() => toggleStopSearch(row.anchor)} style={optoutStyle(searchStopped, false)}>
+                            {searchStopped ? "إلغاء الإيقاف" : "إيقاف لهذا البحث"}
+                          </button>
+                          <button type="button" disabled={savingOptout || !demandNumber} title={!demandNumber ? "رقم هاتف الطلب الرئيسي مفقود أو وهمي" : undefined} onClick={() => toggleBlockPhone(row.anchor)} style={{ ...optoutStyle(phoneBlocked, true), cursor: !demandNumber ? "not-allowed" : savingOptout ? "wait" : "pointer", opacity: !demandNumber ? .5 : savingOptout ? .6 : 1 }}>
+                            {phoneBlocked ? "إلغاء حذف الرقم" : "حذف الرقم نهائياً"}
+                          </button>
+                        </>;
                       })()}
                       <button type="button" onClick={() => setExpandedMatchGroups(prev => ({ ...prev, [row.key]: !prev[row.key] }))} aria-expanded={!!expandedMatchGroups[row.key]} style={{ border: "1px solid #CFE3D6", background: expandedMatchGroups[row.key] ? "#E8F4F0" : "#F8FAFC", color: "#155B3A", borderRadius: 20, padding: "5px 9px", fontSize: 10, fontWeight: 900, cursor: "pointer", whiteSpace: "nowrap" }}>
                         {expandedMatchGroups[row.key] ? "− إخفاء" : "+ عرض"} {row.pairs.length} {row.pairs.length === 1 ? "تطابق" : "تطابقات"}
