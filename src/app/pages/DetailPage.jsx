@@ -23,6 +23,11 @@ import DetailInfoTab from "./DetailInfoTab.jsx";
 import WantMatchSection from "../components/WantMatchSection.jsx";
 
 
+function isExpiredListing(item) {
+  if (!item?.expires_at) return false;
+  return String(item.expires_at).slice(0, 10) < new Date().toISOString().slice(0, 10);
+}
+
 function resolveFacebookContact(item, isAdminViewer = false) {
   let extra = item?.extra_fields || {};
   if (typeof extra === "string") {
@@ -155,6 +160,18 @@ function DetailPage({
   }, [itemProp?.id, urlId]);
 
   useEffect(() => {
+    const isOwnerOrAdminPreviewEarly =
+      prevPage === "myListings" || prevPage === "my-listings" || prevPage === "owner" ||
+      prevPage === "admin" || prevPage === "pending" ||
+      user?.role === "admin" || user?.isAdmin === true ||
+      (itemProp?.user_id && user?.id && itemProp.user_id === user.id) ||
+      (itemProp?.sellerId && user?.id && itemProp.sellerId === user.id);
+    // المنتهي لا يظهر للعامة حتى من نسخة محفوظة أو تمرير مباشر.
+    if (!isOwnerOrAdminPreviewEarly && isExpiredListing(itemProp)) {
+      setItem(null);
+      setFetchError(true);
+      return;
+    }
     if (itemProp?._skipFetch) {
       setItem(itemProp);
       setFetchError(false);
@@ -175,7 +192,7 @@ function DetailPage({
       allowStale: true
     });
 
-    if (cached) {
+    if (cached && (isOwnerOrAdminPreviewEarly || !isExpiredListing(cached))) {
       setItem(cached);
       setFromCache(true);
     }
@@ -190,7 +207,7 @@ function DetailPage({
         allowStale: true
       });
 
-      if (c) {
+      if (c && (isOwnerOrAdminPreviewEarly || !isExpiredListing(c))) {
         setItem(c);
         setFromCache(true);
       } else {
@@ -219,7 +236,7 @@ function DetailPage({
               allowStale: true
             });
 
-            if (c) {
+            if (c && (isOwnerOrAdminPreviewEarly || !isExpiredListing(c))) {
               setItem(c);
               setFromCache(true);
             } else {
