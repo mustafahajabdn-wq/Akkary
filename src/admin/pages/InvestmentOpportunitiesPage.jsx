@@ -61,7 +61,11 @@ function scrubOwnPhones(text, item) {
   }
   return clean.replace(/\s{2,}/g, " ").trim();
 }
-function matchesWhatsappUrl(demand, pairs, isMore = false) {
+function matchActionUrl(demand, action, token) {
+  return "https://www.blabladar.com/match-action?d=" + encodeURIComponent(demand.id)
+    + "&a=" + action + "&t=" + encodeURIComponent(token);
+}
+function matchesWhatsappUrl(demand, pairs, isMore = false, token = "") {
   const number = whatsappNumberOf(demand);
   if (!number || !pairs.length) return "";
   const lines = [
@@ -88,10 +92,13 @@ function matchesWhatsappUrl(demand, pairs, isMore = false) {
   lines.push(
     "للاستفسار عن أي عرض، ردّ على هذه الرسالة وسنساعدك.",
     "",
-    "خياراتك، ردّ بكلمة واحدة:",
+    token ? "خياراتك، اضغط الرابط أو ردّ بكلمة واحدة:" : "خياراتك، ردّ بكلمة واحدة:",
     "• المزيد: لعروض مطابقة إضافية",
+    ...(token ? [matchActionUrl(demand, "more", token)] : []),
     "• إيقاف: لإيقاف التطابقات لهذا البحث",
-    "• احذف رقمي: لحذف رقمك نهائياً من التطبيق"
+    ...(token ? [matchActionUrl(demand, "stop", token)] : []),
+    "• احذف رقمي: لحذف رقمك نهائياً من التطبيق",
+    ...(token ? [matchActionUrl(demand, "delete", token)] : [])
   );
   return "https://wa.me/" + number + "?text=" + encodeURIComponent(lines.join("\n"));
 }
@@ -131,7 +138,7 @@ function ListingMini({ item }) {
 export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
   const [listings, setListings] = useState([]);
   const [reviews, setReviews] = useState({});
-  const [optouts, setOptouts] = useState({ stopped_searches: {}, blocked_phones: {} });
+  const [optouts, setOptouts] = useState({ stopped_searches: {}, blocked_phones: {}, tokens: {}, more_requests: {} });
   const [sentMatches, setSentMatches] = useState({});
   const [savingOptout, setSavingOptout] = useState(false);
   const [savingSent, setSavingSent] = useState(false);
@@ -149,6 +156,9 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
   const [maxPhoneAds, setMaxPhoneAds] = useState("1");
   const [visibleLimit, setVisibleLimit] = useState(50);
   const analysisCacheRef = useRef({ listings: null, result: null });
+  const optoutsRef = useRef(optouts);
+  optoutsRef.current = optouts;
+  const tokenAttemptedRef = useRef(new Set());
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -159,14 +169,16 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
       const reviewRows = await adminGet("/rest/v1/app_settings?select=key,value&key=like.investment_*", []);
       const reviewMap = {};
       let savedSnapshot = [];
-      let savedOptouts = { stopped_searches: {}, blocked_phones: {} };
+      let savedOptouts = { stopped_searches: {}, blocked_phones: {}, tokens: {}, more_requests: {} };
       let savedSent = {};
       (Array.isArray(reviewRows) ? reviewRows : []).forEach(row => {
         const parsedValue = parseJsonValue(row?.value);
         if (row?.key === OPTOUTS_KEY && parsedValue && typeof parsedValue === "object") {
           savedOptouts = {
             stopped_searches: parsedValue.stopped_searches && typeof parsedValue.stopped_searches === "object" ? parsedValue.stopped_searches : {},
-            blocked_phones: parsedValue.blocked_phones && typeof parsedValue.blocked_phones === "object" ? parsedValue.blocked_phones : {}
+            blocked_phones: parsedValue.blocked_phones && typeof parsedValue.blocked_phones === "object" ? parsedValue.blocked_phones : {},
+            tokens: parsedValue.tokens && typeof parsedValue.tokens === "object" ? parsedValue.tokens : {},
+            more_requests: parsedValue.more_requests && typeof parsedValue.more_requests === "object" ? parsedValue.more_requests : {}
           };
         } else if (row?.key === SENT_KEY && parsedValue && typeof parsedValue === "object") {
           savedSent = parsedValue;
@@ -352,6 +364,19 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
       );
       setSentMatches(next);
       setNotice(`تم تسجيل إرسال ${pairs.length} ${pairs.length === 1 ? "تطابق" : "تطابقات"} لهذا الطلب.`);
+      if (optoutsRef.current.more_requests?.[id]) {
+        const moreRequests = { ...optoutsRef.current.more_requests };
+        delete moreRequests[id];
+        const nextOptouts = { ...optoutsRef.current, more_requests: moreRequests };
+        try {
+          await adminPost(
+            "/rest/v1/app_settings?on_conflict=key",
+            { key: OPTOUTS_KEY, value: JSON.stringify(nextOptouts) },
+            { prefer: "resolution=merge-duplicates,return=minimal", responseType: "none" }
+          );
+          setOptouts(nextOptouts);
+        } catch { /* يبقى «طلب المزيد» ظاهراً ويمكن تجاهله */ }
+      }
     } catch (e) {
       setError(e?.message || "فُتح واتساب، لكن تعذر تسجيل التطابقات المرسلة؛ قد تتكرر في الدفعة التالية.");
     } finally {
@@ -453,6 +478,37 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
     analysisCacheRef.current = { listings, result };
     return result;
   }, [listings, tab]);
+
+  useEffect(() => {
+    // رمز سرّي لكل طلب تُبنى به روابط خيارات الرسالة (المزيد/إيقاف/احذف رقمي)،
+    // يُحفظ مع بيانات الإيقاف ويتحقق منه الخادم في api/match-action.js.
+    if (!reviewsLoaded || !analysis.pairs.length) return;
+    const current = optoutsRef.current;
+    const missing = new Map();
+    analysis.pairs.forEach(pair => {
+      const id = String(pair.demand.id);
+      if (current.tokens?.[id]?.token || tokenAttemptedRef.current.has(id)) return;
+      const phone = whatsappNumberOf(pair.demand);
+      if (phone) missing.set(id, phone);
+    });
+    if (!missing.size) return;
+    missing.forEach((_, id) => tokenAttemptedRef.current.add(id));
+    const tokens = { ...(current.tokens || {}) };
+    missing.forEach((phone, id) => {
+      const bytes = new Uint8Array(24);
+      window.crypto.getRandomValues(bytes);
+      const token = [...bytes].map(byte => byte.toString(16).padStart(2, "0")).join("");
+      tokens[id] = { token, phone, created_at: new Date().toISOString() };
+    });
+    const next = { ...optoutsRef.current, tokens };
+    adminPost(
+      "/rest/v1/app_settings?on_conflict=key",
+      { key: OPTOUTS_KEY, value: JSON.stringify(next) },
+      { prefer: "resolution=merge-duplicates,return=minimal", responseType: "none" }
+    ).then(() => setOptouts(next)).catch(e => {
+      setError(e?.message || "تعذر حفظ رموز روابط خيارات التطابقات؛ ستُرسل الرسالة بكلمات الرد فقط.");
+    });
+  }, [analysis, reviewsLoaded]);
 
   const allRows = useMemo(() => {
     const visiblePairs = analysis.pairs.filter(row => reviews[row.key]?.status !== "rejected" && phoneAllowed(row.demand) && phoneAllowed(row.supply));
@@ -605,8 +661,10 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
                         const firstBatch = sentCount === 0 ? unsentPairs.slice(0, SENT_BATCH_SIZE) : [];
                         const moreBatch = sentCount > 0 ? unsentPairs.slice(0, SENT_BATCH_SIZE) : [];
                         const sendBlocked = searchStopped || phoneBlocked || !demandNumber || savingSent;
-                        const whatsappUrl = !sendBlocked && firstBatch.length ? matchesWhatsappUrl(row.anchor, firstBatch) : "";
-                        const moreUrl = !sendBlocked && moreBatch.length ? matchesWhatsappUrl(row.anchor, moreBatch, true) : "";
+                        const demandToken = optouts.tokens?.[String(row.anchor.id)]?.token || "";
+                        const moreRequested = optouts.more_requests?.[String(row.anchor.id)];
+                        const whatsappUrl = !sendBlocked && firstBatch.length ? matchesWhatsappUrl(row.anchor, firstBatch, false, demandToken) : "";
+                        const moreUrl = !sendBlocked && moreBatch.length ? matchesWhatsappUrl(row.anchor, moreBatch, true, demandToken) : "";
                         const whatsappStyle = { border: "none", borderRadius: 20, padding: "6px 11px", fontSize: 10, fontWeight: 900, whiteSpace: "nowrap", textDecoration: "none", fontFamily: "inherit" };
                         const optoutStyle = (active, danger) => ({
                           border: "1px solid " + (active ? (danger ? "#FCA5A5" : "#FCD34D") : "#E2E8F0"),
@@ -624,6 +682,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
                             ? <a href={moreUrl} target="_blank" rel="noopener noreferrer" onClick={() => recordSentMatches(row.anchor, moreBatch)} title={`يرسل الدفعة التالية: ${moreBatch.length} تطابقات لم تُرسل بعد`} style={{ ...whatsappStyle, background: "#fff", color: "#128C4B", border: "1px solid #128C4B", cursor: "pointer" }}>إرسال المزيد</a>
                             : <button type="button" disabled title={phoneBlocked ? "الرقم محذوف نهائياً من رسائل التطابقات" : searchStopped ? "التطابقات موقوفة لهذا البحث" : !demandNumber ? "رقم هاتف الطلب الرئيسي مفقود أو وهمي" : sentCount === 0 ? "أرسل الدفعة الأولى أولاً" : "لا توجد تطابقات جديدة لم تُرسل بعد"} style={{ ...whatsappStyle, background: "#F8FAFC", color: "#94A3B8", border: "1px solid #E2E8F0", cursor: "not-allowed" }}>إرسال المزيد</button>}
                           <span style={{ fontSize: 10, color: "#64748B", fontWeight: 800, whiteSpace: "nowrap" }}>أُرسل {sentCount} · بقي {remainingCount}</span>
+                          {moreRequested && !searchStopped && !phoneBlocked && <span title={moreRequested.requested_at ? "طلب المزيد في " + new Date(moreRequested.requested_at).toLocaleString("ar-SY") : undefined} style={{ background: "#FEF3C7", color: "#92400E", borderRadius: 20, padding: "5px 9px", fontSize: 10, fontWeight: 900, whiteSpace: "nowrap" }}>📩 طلب المزيد</span>}
                           <button type="button" disabled={savingOptout} onClick={() => toggleStopSearch(row.anchor)} style={optoutStyle(searchStopped, false)}>
                             {searchStopped ? "إلغاء الإيقاف" : "إيقاف لهذا البحث"}
                           </button>
