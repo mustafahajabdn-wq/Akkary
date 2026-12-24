@@ -65,6 +65,12 @@ export function buildAdminProfileMenu(user, counts = {}) {
       show: isFullAdmin
     },
     {
+      icon: "🚫",
+      label: "إيقاف رسائل التطابقات",
+      action: "adminMatchOptouts",
+      show: isFullAdmin
+    },
+    {
       icon: "🗑️",
       label: "حذف إعلانات اليوم",
       action: "adminDeleteToday",
