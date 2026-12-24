@@ -712,6 +712,11 @@ function loadLastSearch() {
 }
 let searchNoticeTimer = null;
 
+// حالة البحث محفوظة خارج المكوّن بحسب المسار حتى لا تضيع عند فتح إعلان
+// والرجوع: الصفحة تُعاد تهيئتها عند كل تنقل، وبدون الحفظ تختفي النتائج
+// ويعود المستخدم إلى الأعلى بدل موضع الإعلان الذي فتحه.
+const searchStateCache = new Map();
+
 export default function SearchPage({
   setPage,
   setDetail,
@@ -878,17 +883,18 @@ export default function SearchPage({
   };
   if (!DC) DC = C;
   const location = useLocation();
-  const autoSearchPathRef = React.useRef("");
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState(null);
-  const [tags, setTags] = useState([]);
+  const cachedSearch = searchStateCache.get(location.pathname);
+  const autoSearchPathRef = React.useRef(cachedSearch ? location.pathname : "");
+  const [query, setQuery] = useState(cachedSearch?.query || "");
+  const [results, setResults] = useState(cachedSearch?.results ?? null);
+  const [tags, setTags] = useState(cachedSearch?.tags || []);
   const [loading, setLoading] = useState(false);
-  const [visibleCount, setVisibleCount] = useState(20);
+  const [visibleCount, setVisibleCount] = useState(cachedSearch?.visibleCount || 20);
   const [allDistricts, setAllDistricts] = useState([]);
   const [lastSearch, setLastSearch] = useState(loadLastSearch);
-  const [parsedQuery, setParsedQuery] = useState(null);
-  const [serverOffset, setServerOffset] = useState(0);
-  const [serverHasMore, setServerHasMore] = useState(false);
+  const [parsedQuery, setParsedQuery] = useState(cachedSearch?.parsedQuery ?? null);
+  const [serverOffset, setServerOffset] = useState(cachedSearch?.serverOffset || 0);
+  const [serverHasMore, setServerHasMore] = useState(cachedSearch?.serverHasMore || false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [notice, setNotice] = useState(null);
   const [savingSearch, setSavingSearch] = useState(false);
@@ -900,6 +906,22 @@ export default function SearchPage({
   useEffect(() => {
     getAllDistrictNames().then(setAllDistricts);
   }, []);
+
+  // مزامنة حالة البحث إلى الحفظ الخارجي لاستعادتها عند الرجوع من إعلان.
+  useEffect(() => {
+    searchStateCache.set(location.pathname, {
+      query,
+      results,
+      tags,
+      visibleCount,
+      parsedQuery,
+      serverOffset,
+      serverHasMore
+    });
+    if (searchStateCache.size > 5) {
+      searchStateCache.delete(searchStateCache.keys().next().value);
+    }
+  }, [location.pathname, query, results, tags, visibleCount, parsedQuery, serverOffset, serverHasMore]);
 
   // عند فتح صفحة منطقة من روابط SEO مثل /real-estate/ريف-دمشق/يلدا/apartments-sale
   // نحول الرابط إلى بحث جاهز داخل نفس صفحة البحث دون إنشاء صفحات React كثيرة.
