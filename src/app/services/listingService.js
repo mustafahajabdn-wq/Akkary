@@ -108,6 +108,86 @@ export const listingService = {
     handleError(error, "attachImages");
   },
 
+  // العثور على مسودة أُنشئت بمفتاح منع التكرار نفسه.
+  // يحمي من إنشاء إعلان ثانٍ إن نجح الإنشاء وضاع الرد بسبب الشبكة.
+  async findDraftByPublishKey(userId, publishKey) {
+    if (!userId || !publishKey) return null;
+    const sb = getSupabase();
+    const { data, error } = await sb
+      .from("listings")
+      .select("id,status")
+      .eq("user_id", userId)
+      .eq("status", "draft")
+      .eq("extra_fields->>_publish_key", publishKey)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) {
+      console.warn("[listingService] findDraftByPublishKey", error);
+      return null;
+    }
+    return data || null;
+  },
+
+  // مزامنة صور الإعلان مع القائمة المطلوبة دون تكرار:
+  // يُدرج الناقص، يحذف الزائد، ويضبط الرئيسية. آمن عند إعادة المحاولة
+  // والاستئناف بعد فشل أي خطوة سابقة.
+  async syncImages(listingId, images) {
+    const sb = getSupabase();
+    const desired = (images || [])
+      .map((img, i) => ({
+        url: typeof img === "string" ? img : img.url,
+        is_main: typeof img === "string" ? i === 0 : !!img.is_main,
+      }))
+      .filter(r => r.url);
+    // رئيسية واحدة فقط مهما وصلنا.
+    let mainSeen = false;
+    for (const r of desired) {
+      if (r.is_main && mainSeen) r.is_main = false;
+      if (r.is_main) mainSeen = true;
+    }
+    if (desired.length && !mainSeen) desired[0].is_main = true;
+
+    const { data: existing, error: fetchError } = await sb
+      .from("listing_images")
+      .select("id,url,is_main")
+      .eq("listing_id", listingId);
+    handleError(fetchError, "syncImages.fetch");
+
+    const existingByUrl = new Map((existing || []).map(r => [r.url, r]));
+    const desiredUrls = new Set(desired.map(r => r.url));
+
+    const toInsert = desired
+      .filter(r => !existingByUrl.has(r.url))
+      .map(r => ({ listing_id: listingId, url: r.url, is_main: r.is_main }));
+    if (toInsert.length) {
+      const { error } = await sb.from("listing_images").insert(toInsert);
+      handleError(error, "syncImages.insert");
+    }
+
+    const toDeleteIds = (existing || [])
+      .filter(r => !desiredUrls.has(r.url))
+      .map(r => r.id);
+    if (toDeleteIds.length) {
+      const { error } = await sb
+        .from("listing_images")
+        .delete()
+        .in("id", toDeleteIds);
+      handleError(error, "syncImages.delete");
+    }
+
+    for (const r of desired) {
+      const cur = existingByUrl.get(r.url);
+      if (cur && !!cur.is_main !== r.is_main) {
+        const { error } = await sb
+          .from("listing_images")
+          .update({ is_main: r.is_main })
+          .eq("id", cur.id);
+        handleError(error, "syncImages.main");
+      }
+    }
+  },
+
   async deleteListing(listingId) {
     return deleteListingCompletely(listingId);
   },
