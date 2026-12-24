@@ -16,7 +16,7 @@ import { findOrCreateConversationForListing } from "../services/messaging.js";
 import { S } from "../../shared/styles/primitives.js";
 import { trackPropertyView, trackContactClick } from "../../shared/services/metaPixel.js";
 import { getAppSettings } from "../../shared/services/appConfigService.js";
-import { setLastOpenedListingId } from "../../shared/utils/lastOpenedListing.js";
+import { markListingViewed } from "../../shared/utils/viewedListings.js";
 
 import { DS, getDetailStyles } from "./DetailPage.styles.js";
 import DetailInfoTab from "./DetailInfoTab.jsx";
@@ -148,10 +148,10 @@ function DetailPage({
     if (itemProp?.id) {
       sessionStorage.setItem("lastDetailId", String(itemProp.id));
     }
-    // أي إعلان يُفتح فعلاً (من قائمة أو رابط مباشر أو عرض مطابق) هو
-    // «آخر مفتوح» فتتميّز بطاقته عند الرجوع إلى القوائم.
+    // أي إعلان يُفتح فعلاً (من قائمة أو رابط مباشر أو عرض مطابق)
+    // يصبح «تمت مشاهدته» فتتميّز بطاقته عند الرجوع إلى القوائم.
     const openedId = urlId || itemProp?.id;
-    if (openedId) setLastOpenedListingId(openedId);
+    if (openedId) markListingViewed(openedId);
   }, [itemProp?.id, urlId]);
 
   useEffect(() => {
