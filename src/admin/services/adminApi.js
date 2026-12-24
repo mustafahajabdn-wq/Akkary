@@ -108,6 +108,22 @@ function arrayBufferToBase64(buffer) {
   return btoa(binary);
 }
 
+export async function adminFetchJson(url, body) {
+  const token = await getSessionAccessToken();
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body || {})
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const error = new Error(data?.error || "تعذر تنفيذ الطلب");
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
 export async function adminRequest(path, options = {}, config = {}) {
   return proxyAdminRequest(path, options, config);
 }
