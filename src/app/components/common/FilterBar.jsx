@@ -52,6 +52,17 @@ function getActiveTypeKey(value) {
   return "all";
 }
 
+function normalizeArabicSearch(value) {
+  return String(value || "")
+    .trim()
+    .replace(/[\u064B-\u0652\u0640]/g, "")
+    .replace(/[إأآ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/ؤ/g, "و")
+    .replace(/ئ/g, "ي");
+}
+
 function normalizeCategoryKey(value) {
   const v = String(value || "").trim();
   if (!v || v === "الكل") return "";
@@ -94,6 +105,7 @@ const BEDS_OPTIONS = [
 
 const SORT_OPTIONS = [
   ["newest", "🕐 الأحدث أولاً"],
+  ["oldest", "🕐 الأقدم أولاً"],
   ["price_asc", "💰 السعر: من الأقل"],
   ["price_desc", "💰 السعر: من الأعلى"],
   ["area_desc", "📐 مساحة: الأكبر"],
@@ -101,6 +113,7 @@ const SORT_OPTIONS = [
 ];
 
 const SORT_LABELS_SHORT = {
+  oldest: "الأقدم",
   price_asc: "سعر↑",
   price_desc: "سعر↓",
   area_desc: "مساحة↓",
@@ -323,66 +336,6 @@ function TypeOptionLabel({ icon, text }) {
 }
 
 // =====================================================================
-//  TypeDots
-// =====================================================================
-function TypeDots({ activeType, setActiveType }) {
-  const activeKey = getActiveTypeKey(activeType);
-
-  const dots = [
-    { key: "sell", value: "للبيع", color: TYPE_COLORS.sell.color, title: "للبيع" },
-    { key: "rent", value: "للإيجار", color: TYPE_COLORS.rent.color, title: "للإيجار" },
-    { key: "want_buy", value: "want_buy", color: TYPE_COLORS.want_buy.color, title: "مطلوب شراء" },
-    { key: "want_rent", value: "want_rent", color: TYPE_COLORS.want_rent.color, title: "مطلوب للإيجار" }
-  ];
-
-  return (
-    <div style={{
-      display: "inline-flex",
-      alignItems: "center",
-      gap: 7,
-      marginInlineStart: 8,
-      marginInlineEnd: 8,
-      flexShrink: 0
-    }}>
-      {dots.map(dot => {
-        const active = activeKey === dot.key;
-        return (
-          <button
-            key={dot.key}
-            type="button"
-            title={dot.title}
-            aria-label={dot.title}
-            onClick={() => setActiveType(active ? "الكل" : dot.value)}
-            style={{
-              width: 28,
-              height: 28,
-              borderRadius: 9,
-              border: active ? "2px solid " + dot.color : "1px solid #DADDD6",
-              background: active ? dot.color + "12" : "#FFFFFF",
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              padding: 0,
-              cursor: "pointer",
-              flexShrink: 0,
-              boxShadow: active ? "0 2px 6px rgba(0,0,0,.08)" : "none"
-            }}
-          >
-            <span style={{
-              width: active ? 13 : 14,
-              height: active ? 13 : 14,
-              borderRadius: 5,
-              background: dot.color,
-              display: "block"
-            }} />
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-// =====================================================================
 //  QuickFilters
 // =====================================================================
 function QuickFilters({ activeType, setActiveType, filters = {}, setFilters }) {
@@ -479,6 +432,9 @@ function FilterBar({
 
   // المحفوظة: مصدر الفتح يحدد الواجهة (top/mini)
   const [savedOpenSource, setSavedOpenSource] = React.useState("top");
+  const [districtQuery, setDistrictQuery] = React.useState("");
+
+  React.useEffect(() => { setDistrictQuery(""); }, [activeCity]);
 
   const openSavedSheet = source => {
     const previousSource = savedOpenSource;
@@ -779,9 +735,32 @@ function FilterBar({
             <div style={S.textMuted11(DC)}>لا توجد أحياء</div>
           )}
 
-          {!loadingDistricts && filterDistricts.length > 0 && (
+          {!loadingDistricts && filterDistricts.length > 0 && <>
+            <input
+              value={districtQuery}
+              onChange={e => setDistrictQuery(e.target.value)}
+              placeholder="🔍 ابحث عن حي بالاسم"
+              aria-label="ابحث عن حي بالاسم"
+              type="text"
+              inputMode="search"
+              style={{
+                width: "100%", boxSizing: "border-box", minHeight: 42,
+                padding: "8px 12px", marginBottom: 8,
+                border: "1.7px solid " + DC.border, borderRadius: 14,
+                fontSize: 14, fontWeight: 700, fontFamily: "inherit",
+                outline: "none", background: DC.bg, color: DC.text
+              }}
+            />
+            {(() => {
+              const q = normalizeArabicSearch(districtQuery);
+              const names = filterDistricts.map(d => d.name)
+                .filter(name => !q || normalizeArabicSearch(name).includes(q));
+              if (!names.length) {
+                return <div style={S.textMuted11(DC)}>لا توجد أحياء مطابقة لبحثك</div>;
+              }
+              return (
             <div style={mergeStyles(CC.filterWrap6, { maxHeight: 130, overflowY: "auto" })}>
-              {["الكل", ...filterDistricts.map(d => d.name)].map(d => (
+              {[...(q ? [] : ["الكل"]), ...names].map(d => (
                 <FilterPill
                   key={d}
                   DC={DC}
@@ -798,7 +777,9 @@ function FilterBar({
                 </FilterPill>
               ))}
             </div>
-          )}
+              );
+            })()}
+          </>}
         </div>}
 
         {activeDistrict !== "الكل" && <div style={sx.s3(DC)}>
@@ -807,11 +788,19 @@ function FilterBar({
           {loadingVillages && <div style={S.textMuted11(DC)}>⏳ جارٍ التحميل...</div>}
           {!loadingVillages && villagesError && <div style={sx.errorText}>⚠️ {villagesError}</div>}
 
-          {!loadingVillages && !villagesError && filterVillages.length === 0 && (
-            <div style={S.rowCenterGap8}>
-              <span style={S.textMuted11(DC)}>لا توجد قرى</span>
-              <button onClick={closeSheet} style={sx.s5(C)}>تطبيق ✓</button>
-            </div>
+          {!loadingVillages && filterVillages.length === 0 && (
+            <button
+              type="button"
+              onClick={closeSheet}
+              style={{
+                marginTop: 8, width: "100%", minHeight: 44, borderRadius: 12,
+                border: "none", background: C.primary, color: "#fff",
+                fontSize: 15, fontWeight: 800, cursor: "pointer",
+                fontFamily: "inherit"
+              }}
+            >
+              تطبيق ✓
+            </button>
           )}
 
           {!loadingVillages && filterVillages.length > 0 && (
@@ -1295,34 +1284,7 @@ function FilterBar({
 
       {extraRight}
 
-      <TypeDots activeType={activeType} setActiveType={setActiveType} />
 
-      {user && (
-        <button
-          type="button"
-          title="المحفوظة"
-          aria-label="المحفوظة"
-          onClick={() => openSavedSheet("mini")}
-          style={{
-            width: 28,
-            height: 28,
-            borderRadius: 9,
-            border: activeSheet === "saved" ? "2px solid " + C.gold : "1px solid #DADDD6",
-            background: activeSheet === "saved" ? "#FEF3C7" : "#FFFFFF",
-            color: C.gold,
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 0,
-            cursor: "pointer",
-            fontSize: 15,
-            flexShrink: 0,
-            boxShadow: activeSheet === "saved" ? "0 2px 6px rgba(0,0,0,.08)" : "none"
-          }}
-        >
-          ⭐
-        </button>
-      )}
     </div>
   </div>;
 }
