@@ -489,6 +489,7 @@ function MyListingsPage({
               }}
               mode="owner"
               DC={DC}
+              highlightLastOpened
               onPress={() => openListing(item)}
               onBump={() => {
                 const now = new Date().toISOString();
