@@ -920,6 +920,9 @@ function DetailPage({
             <button onClick={() => {
               const returnPath = location.state?.from;
               if (returnPath && returnPath.startsWith("/admin/")) navigate(returnPath);
+              // جئنا من قائمة داخل التطبيق: رجوع فعلي في السجل حتى تعود
+              // القائمة إلى موضع الإعلان نفسه لا إلى الأعلى.
+              else if (location.state?.fromApp) navigate(-1);
               else setPage(prevPage || "home");
             }} style={DS.heroBackButton}>
               →
