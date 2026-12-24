@@ -17,6 +17,9 @@ import {
   isAuthUploadError,
   scaledDimensions,
   formatBytes,
+  nextJpegQuality,
+  preuploadImagePath,
+  imagePipelineProgress,
 } from "../src/app/services/imageUploadUtils.js";
 
 let passed = 0;
@@ -143,6 +146,18 @@ await check("pool: حد التوازي محترم والترتيب محفوظ و
   });
   assert.equal(maxActive, 2);
   assert.deepEqual(results.map(r => (r.ok ? r.value : "err")), [10, 20, "err", 40, 50]);
+});
+
+check("smooth: جودة ثانية محسوبة ومسار رفع فوري حتمي وتقدم خط كامل", () => {
+  assert.ok(nextJpegQuality(0.82, 2400 * 1024) < 0.66);
+  assert.equal(nextJpegQuality(0.82, 900 * 1024), 0.82);
+  const path = preuploadImagePath("user-1", "pub_abc", file("a.jpg"));
+  assert.match(path, /^user-1\/preupload-pub_abc-[a-z0-9]+\.jpg$/);
+  assert.equal(path, preuploadImagePath("user-1", "pub_abc", file("a.jpg")));
+  assert.equal(imagePipelineProgress([
+    { status: "done", processedFile: { size: 100 } },
+    { status: "uploading", progress: 50, processedFile: { size: 100 } },
+  ]), 79);
 });
 
 console.log(`\n${passed} اختباراً ناجحاً`);
