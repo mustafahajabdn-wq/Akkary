@@ -202,7 +202,7 @@ function AddChoicePage({
     s26: {
       display: "flex",
       gap: 12,
-      paddingTop: 4
+      marginBottom: 16
     },
     s27: (WA_LIGHT, WA_GREEN) => ({
       flex: 1,
@@ -272,7 +272,6 @@ function AddChoicePage({
   }
   const [waOffer, setWaOffer] = useState(null);
   const [waRequest, setWaRequest] = useState(null);
-  const [showWa, setShowWa] = useState(false);
   useEffect(() => {
     fetchAppSettings(["whatsapp_offer", "whatsapp_request"]).then(map => {
       if (map.whatsapp_offer) setWaOffer(map.whatsapp_offer);
@@ -305,7 +304,21 @@ function AddChoicePage({
         <div style={sx.s8} />
         <div style={sx.s9}>ماذا تريد أن تنشر؟</div>
 
-        {/* أزرار النشر الرئيسية */}
+        {/* أزرار واتساب أولاً — ظاهرة دائماً، بلون واتساب الرسمي */}
+        <div style={sx.s26}>
+          <button onClick={() => openWa(waOffer, msgOffer)} style={sx.s27(WA_LIGHT, WA_GREEN)}>
+            <span style={S.font24}>💬</span>
+            <span style={sx.s28}>أنشر عبر واتساب</span>
+            <span style={sx.s29}>بيع أو إيجار</span>
+          </button>
+          <button onClick={() => openWa(waRequest, msgRequest)} style={sx.s30(WA_LIGHT, WA_GREEN)}>
+            <span style={S.font24}>💬</span>
+            <span style={sx.s31}>أطلب عبر واتساب</span>
+            <span style={sx.s32}>أبحث عن عقار</span>
+          </button>
+        </div>
+
+        {/* أزرار النشر في التطبيق */}
         <div style={sx.s10}>
           <button onClick={() => setPage("add")} style={sx.s11}>
             <span style={sx.s12}>🏠</span>
@@ -319,34 +332,12 @@ function AddChoicePage({
           </button>
         </div>
 
-        {/* بطاقة استيراد الإعلانات — حسب الصلاحية الفعلية */}
+        {/* بطاقة استيراد الإعلانات أخيراً — حسب الصلاحية الفعلية */}
         {canOpenImporter && <button onClick={() => navigate("/importer")} style={sx.s19}>
             <span style={sx.s20}>📥</span>
             <span style={sx.s21}>استيراد إعلانات</span>
             <span style={sx.s22}>رفع إعلانات دفعةً واحدة</span>
           </button>}
-
-        {/* زر خيارات إضافية */}
-        <button onClick={() => setShowWa(p => !p)} style={sx.s23}>
-          <span>خيارات إضافية</span>
-          <span style={sx.s24(showWa)}>▾</span>
-        </button>
-
-        {/* أزرار واتساب — بلون واتساب الرسمي */}
-        <div style={sx.s25(showWa)}>
-          <div style={sx.s26}>
-            <button onClick={() => openWa(waOffer, msgOffer)} style={sx.s27(WA_LIGHT, WA_GREEN)}>
-              <span style={S.font24}>💬</span>
-              <span style={sx.s28}>أنشر عبر واتساب</span>
-              <span style={sx.s29}>بيع أو إيجار</span>
-            </button>
-            <button onClick={() => openWa(waRequest, msgRequest)} style={sx.s30(WA_LIGHT, WA_GREEN)}>
-              <span style={S.font24}>💬</span>
-              <span style={sx.s31}>أطلب عبر واتساب</span>
-              <span style={sx.s32}>أبحث عن عقار</span>
-            </button>
-          </div>
-        </div>
 
       </div>
     </div>;
