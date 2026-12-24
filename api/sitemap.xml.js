@@ -18,6 +18,8 @@ const SUPABASE_URL = (
 // فعلياً عند فشل الجلب، لا مجرد بديل عند غياب المتغير.
 const SUPABASE_KEYS = [
   process.env.SUPABASE_SERVICE_ROLE_KEY,
+  process.env.SUPABASE_SERVICE_KEY,
+  process.env.SUPABASE_SERVICE_KEY_ADMIN,
   process.env.SUPABASE_ANON_KEY,
   process.env.VITE_SUPABASE_ANON_KEY,
 ].filter((key, index, keys) => key && keys.indexOf(key) === index);
@@ -69,17 +71,18 @@ function sleep(ms) {
 
 // جلب REST مباشر على نمط api/listing-page.js وapi/area-page.js اللتين
 // تعملان من القاعدة نفسها في الإنتاج، بدل supabase-js وعدّ exact اللذين
-// كانا يسقطان بالسايت ماب كله إلى ثلاث صفحات ثابتة.
-async function fetchListingsPage(key, today, offset) {
+// كانا يسقطان بالسايت ماب كله إلى ثلاث صفحات ثابتة. التصفح بمؤشر id
+// (id > آخر معرّف) لا offset، وأعمدة مثبتة فقط بلا updated_at، وفلترة
+// الانتهاء محلياً، فالاستعلام أخف ما يمكن على القاعدة.
+async function fetchListingsPage(key, lastId) {
   const params = new URLSearchParams({
-    select: "id,created_at,updated_at,city,district,category,type",
+    select: "id,created_at,city,district,category,type,expires_at",
     status: "eq.active",
     admin_status: "eq.approved",
-    or: `(expires_at.is.null,expires_at.gte.${today})`,
     order: "id.asc",
     limit: String(PAGE_SIZE),
-    offset: String(offset),
   });
+  if (lastId > 0) params.set("id", `gt.${lastId}`);
 
   let lastError = null;
 
@@ -125,7 +128,7 @@ async function fetchActiveListings() {
 
   const today = new Date().toISOString().slice(0, 10);
   const listings = [];
-  let offset = 0;
+  let lastId = 0;
   let lastError = null;
 
   // كل مفتاح يكمل من حيث توقف سابقه: إن فشل service_role من أول صفحة
@@ -134,9 +137,16 @@ async function fetchActiveListings() {
   for (const key of SUPABASE_KEYS) {
     try {
       while (listings.length < MAX_SITEMAP_URLS) {
-        const page = await fetchListingsPage(key, today, offset);
-        listings.push(...page);
-        offset += page.length;
+        const page = await fetchListingsPage(key, lastId);
+        if (page.length === 0) {
+          return { listings: listings.slice(0, MAX_SITEMAP_URLS), complete: true };
+        }
+
+        lastId = Number(page[page.length - 1]?.id) || lastId;
+        for (const item of page) {
+          const expires = item?.expires_at ? String(item.expires_at).slice(0, 10) : "";
+          if (!expires || expires >= today) listings.push(item);
+        }
 
         if (page.length < PAGE_SIZE) {
           return { listings: listings.slice(0, MAX_SITEMAP_URLS), complete: true };
@@ -147,7 +157,7 @@ async function fetchActiveListings() {
     } catch (error) {
       lastError = error;
       console.error(
-        `sitemap listings fetch failed at offset ${offset}, trying next key if any:`,
+        `sitemap listings fetch failed after id ${lastId}, trying next key if any:`,
         error
       );
     }
