@@ -1,7 +1,8 @@
-import React from "react";
+import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { C } from "../../shared/constants/colors.js";
 import { StarRating } from "../../shared/components/common/Badges.jsx";
+import { OwnershipReportModal } from "../components/modals.jsx";
 
 const IX = {
   wrap: {
@@ -513,6 +514,8 @@ export default function DetailInfoTab({
 }) {
   const rows = buildDetailRows(item);
   const navigate = useNavigate();
+  const [showOwnershipReport, setShowOwnershipReport] = useState(false);
+  const [ownershipReported, setOwnershipReported] = useState(false);
 
   return (
     <div style={IX.wrap}>
@@ -535,6 +538,37 @@ export default function DetailInfoTab({
       >
         {hasReported ? "🛡️ تم الإبلاغ مسبقًا" : "🚩 الإبلاغ عن هذا الإعلان"}
       </button>
+
+      <button
+        type="button"
+        onClick={() => !ownershipReported && setShowOwnershipReport(true)}
+        disabled={ownershipReported}
+        style={{
+          marginTop: 8,
+          width: "100%",
+          padding: "9px",
+          borderRadius: 10,
+          border: `1px solid ${ownershipReported ? "#D1D5DB" : "#FCD34D"}`,
+          background: ownershipReported ? "#F8FAFC" : "#FFFBEB",
+          fontSize: 12,
+          color: ownershipReported ? "#64748B" : "#92400E",
+          fontWeight: 700,
+          cursor: ownershipReported ? "default" : "pointer",
+          fontFamily: "inherit"
+        }}
+      >
+        {ownershipReported ? "⚖️ تم إرسال بلاغ الملكية" : "⚖️ إبلاغ عن إشكال ملكية في المنطقة"}
+      </button>
+
+      {showOwnershipReport && (
+        <OwnershipReportModal
+          itemTitle={item?.title}
+          itemId={item?.id}
+          onClose={() => setShowOwnershipReport(false)}
+          onReported={() => setOwnershipReported(true)}
+          DC={DC}
+        />
+      )}
     </div>
   );
 }
