@@ -4,8 +4,10 @@ import { getCategoryTypeSlug } from "../shared/categoryTypeSlugs.js";
 const SITE_URL = "https://www.blabladar.com";
 const PAGE_SIZE = 1000;
 const MAX_SITEMAP_URLS = 50000;
+const MIN_CITY_COUNT = 3;
 const MIN_AREA_COUNT = 3;
-const MIN_CATEGORY_AREA_COUNT = 1;
+// صفحة حي+فئة بإعلان واحد صفحة رقيقة مكررة؛ لا تدخل السايت ماب قبل 3 إعلانات.
+const MIN_CATEGORY_AREA_COUNT = 3;
 
 const SUPABASE_URL =
   process.env.SUPABASE_URL ||
@@ -114,6 +116,7 @@ function applyLastmod(current, itemLastmod) {
 }
 
 function buildAreaUrls(listings) {
+  const cities = new Map();
   const areas = new Map();
   const categoryAreas = new Map();
 
@@ -124,9 +127,18 @@ function buildAreaUrls(listings) {
     const type = String(item?.type || "").trim();
     const categoryTypeSlug = getCategoryTypeSlug(category, type);
 
-    if (!city || !district) continue;
+    // إعلانات «مطلوب» ليست عروضاً، فلا تُحتسب في عدّادات صفحات المناطق.
+    if (!city || (type !== "sell" && type !== "rent")) continue;
 
     const itemLastmod = getItemLastmod(item);
+
+    const cityEntry = cities.get(city) || { city, count: 0, lastmod: itemLastmod };
+    cityEntry.count += 1;
+    applyLastmod(cityEntry, itemLastmod);
+    cities.set(city, cityEntry);
+
+    if (!district) continue;
+
     const areaKey = `${city}||${district}`;
     const area = areas.get(areaKey) || {
       city,
@@ -155,6 +167,16 @@ function buildAreaUrls(listings) {
     categoryAreas.set(categoryAreaKey, categoryArea);
   }
 
+  const cityUrls = [...cities.values()]
+    .filter((entry) => entry.count >= MIN_CITY_COUNT)
+    .map((entry) =>
+      sitemapUrl(
+        `${SITE_URL}/real-estate/${slugifyArabic(entry.city)}`,
+        entry.lastmod,
+        "0.95"
+      )
+    );
+
   const generalAreaUrls = [...areas.values()]
     .filter((area) => area.count >= MIN_AREA_COUNT)
     .map((area) => {
@@ -181,7 +203,7 @@ function buildAreaUrls(listings) {
       );
     });
 
-  return [...generalAreaUrls, ...categoryAreaUrls];
+  return [...cityUrls, ...generalAreaUrls, ...categoryAreaUrls];
 }
 
 export default async function handler(req, res) {
