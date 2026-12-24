@@ -1333,7 +1333,7 @@ function HomePage({
               favs={favs}
               toggleFav={toggleFav}
               DC={DC}
-              highlightLastOpened
+              highlightViewed
               cardSettings={cardSettings || {
                 showSellerName: false,
                 showPriceOnContact: true,
