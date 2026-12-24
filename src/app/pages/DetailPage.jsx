@@ -16,6 +16,7 @@ import { findOrCreateConversationForListing } from "../services/messaging.js";
 import { S } from "../../shared/styles/primitives.js";
 import { trackPropertyView, trackContactClick } from "../../shared/services/metaPixel.js";
 import { getAppSettings } from "../../shared/services/appConfigService.js";
+import { setLastOpenedListingId } from "../../shared/utils/lastOpenedListing.js";
 
 import { DS, getDetailStyles } from "./DetailPage.styles.js";
 import DetailInfoTab from "./DetailInfoTab.jsx";
@@ -147,7 +148,11 @@ function DetailPage({
     if (itemProp?.id) {
       sessionStorage.setItem("lastDetailId", String(itemProp.id));
     }
-  }, [itemProp?.id]);
+    // أي إعلان يُفتح فعلاً (من قائمة أو رابط مباشر أو عرض مطابق) هو
+    // «آخر مفتوح» فتتميّز بطاقته عند الرجوع إلى القوائم.
+    const openedId = urlId || itemProp?.id;
+    if (openedId) setLastOpenedListingId(openedId);
+  }, [itemProp?.id, urlId]);
 
   useEffect(() => {
     if (itemProp?._skipFetch) {
