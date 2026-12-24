@@ -7,7 +7,7 @@ import { S } from "../../styles/primitives.js";
 import { CC } from "../../styles/componentStyles.js";
 import { LazyImage } from "./LazyImage.jsx";
 import { CurrencyTag, OwnershipTag, OfficeBadge } from "./Badges.jsx";
-import { isLastOpenedListing } from "../../utils/lastOpenedListing.js";
+import { isListingViewed } from "../../utils/viewedListings.js";
 
 function CardMedia({
   item,
@@ -139,7 +139,7 @@ function ListingCard({
   toggleFav,
   DC,
   cardSettings = {},
-  highlightLastOpened = false,
+  highlightViewed = false,
   mode = "public",
   onBump,
   onEdit,
@@ -175,17 +175,14 @@ function ListingCard({
   const handlePress = onPress || onClick;
   const isWant = item.type === "want_buy" || item.type === "want_rent";
 
-  // آخر بطاقة فُتحت تتميّز بخلفية وإطار بلون الموقع الأخضر حتى يعرف
-  // المستخدم ما فتح عند الرجوع إلى القائمة، بنسخة أفتح للوضع الليلي.
-  const isLastOpened = highlightLastOpened && isLastOpenedListing(item.id);
+  // كل بطاقة سبق فتحها تبقى بلون باهت مختلف قليلاً حتى يعرف المستخدم
+  // ما شاهده مما لم يشاهده بعد، دون إطار صارخ، وبنسخة للوضع الليلي.
+  const isViewed = highlightViewed && isListingViewed(item.id);
   const isDarkCard = String(DC.white || "").toLowerCase() !== "#ffffff";
-  const cardStyle = isLastOpened ? {
+  const cardStyle = isViewed ? {
     ...CC.listingCard(DC, isWant),
-    background: isDarkCard ? "#263D2D" : "#E9F2EC",
-    border: `1px solid ${isDarkCard ? "#6FA37E" : C.primary2}`,
-    boxShadow: isDarkCard
-      ? "0 0 0 2px rgba(111,163,126,0.45), 0 4px 14px rgba(0,0,0,0.35)"
-      : "0 0 0 2px rgba(45,107,69,0.35), 0 4px 14px rgba(0,0,0,0.18)"
+    background: isDarkCard ? "#24382B" : "#EEF3EF",
+    border: `1px solid ${isDarkCard ? "#31483A" : "#D8E2DA"}`
   } : CC.listingCard(DC, isWant);
 
   const isFaved = favs?.includes(Number(item.id)) || favs?.includes(String(item.id));
@@ -246,7 +243,7 @@ function ListingCard({
       const img = new Image();
       img.src = item.photo;
     }
-  }} style={cardStyle} data-last-opened={isLastOpened || undefined}>
+  }} style={cardStyle} data-viewed={isViewed || undefined}>
       <div style={CC.listingTopBar(typeColor)} />
 
       <div style={sx.s1}>
