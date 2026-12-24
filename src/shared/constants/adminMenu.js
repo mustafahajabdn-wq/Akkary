@@ -52,6 +52,12 @@ export function buildAdminProfileMenu(user, counts = {}) {
       ]
     },
     {
+      icon: "📞",
+      label: "أرقام المعلنين",
+      action: "adminAdvertiserPhones",
+      show: isFullAdmin
+    },
+    {
       icon: "🏠",
       label: "كل الإعلانات",
       action: "adminListings",
