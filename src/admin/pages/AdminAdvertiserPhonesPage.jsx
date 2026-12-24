@@ -57,7 +57,7 @@ export default function AdminAdvertiserPhonesPage({ setPage, DC, user }) {
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("most");
-  const [countFilter, setCountFilter] = useState("all");
+  const [countFilter, setCountFilter] = useState("1");
   const [visibleCount, setVisibleCount] = useState(VISIBLE_STEP);
 
   const load = useCallback(async () => {
@@ -246,13 +246,13 @@ export default function AdminAdvertiserPhonesPage({ setPage, DC, user }) {
             onChange={event => setCountFilter(event.target.value)}
             style={{ ...inputStyle, flex: "0 1 190px", fontWeight: 800, cursor: "pointer" }}
           >
-            <option value="all">عدد الإعلانات: الكل</option>
-            <option value="1">إعلان واحد</option>
+            <option value="all">الكل</option>
+            <option value="1">1</option>
             <option value="2">2</option>
             <option value="3">3</option>
             <option value="4">4</option>
             <option value="5">5</option>
-            <option value="more">أكثر من ذلك</option>
+            <option value="more">5+</option>
           </select>
           <button
             type="button"
