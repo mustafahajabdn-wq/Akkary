@@ -1,4 +1,3 @@
-import { createClient } from "@supabase/supabase-js";
 import { getCategoryTypeSlug } from "../shared/categoryTypeSlugs.js";
 
 const SITE_URL = "https://www.blabladar.com";
@@ -9,15 +8,19 @@ const MIN_AREA_COUNT = 3;
 // صفحة حي+فئة بإعلان واحد صفحة رقيقة مكررة؛ لا تدخل السايت ماب قبل 3 إعلانات.
 const MIN_CATEGORY_AREA_COUNT = 3;
 
-const SUPABASE_URL =
+const SUPABASE_URL = (
   process.env.SUPABASE_URL ||
-  process.env.VITE_SUPABASE_URL;
+  process.env.VITE_SUPABASE_URL ||
+  ""
+).replace(/\/+$/, "");
 
-// مثل بقية دوال api: service_role أولاً (يتجاوز RLS وأسرع)، ثم anon احتياطاً.
-const SUPABASE_KEY =
-  process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  process.env.SUPABASE_ANON_KEY ||
-  process.env.VITE_SUPABASE_ANON_KEY;
+// مثل بقية دوال api: service_role أولاً (يتجاوز RLS)، ثم anon احتياطاً
+// فعلياً عند فشل الجلب، لا مجرد بديل عند غياب المتغير.
+const SUPABASE_KEYS = [
+  process.env.SUPABASE_SERVICE_ROLE_KEY,
+  process.env.SUPABASE_ANON_KEY,
+  process.env.VITE_SUPABASE_ANON_KEY,
+].filter((key, index, keys) => key && keys.indexOf(key) === index);
 
 function escapeXml(value) {
   return String(value || "")
@@ -60,83 +63,101 @@ function slugifyArabic(value) {
     .replace(/-+/g, "-");
 }
 
-function getSupabase() {
-  if (!SUPABASE_URL || !SUPABASE_KEY) {
-    throw new Error("Missing Supabase env vars for sitemap");
-  }
-
-  return createClient(SUPABASE_URL, SUPABASE_KEY, {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-      detectSessionInUrl: false,
-    },
-  });
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function activeListingsQuery(supabase, today, columns, options) {
-  return supabase
-    .from("listings")
-    .select(columns, options)
-    .eq("status", "active")
-    .eq("admin_status", "approved")
-    .or(`expires_at.is.null,expires_at.gte.${today}`);
+// جلب REST مباشر على نمط api/listing-page.js وapi/area-page.js اللتين
+// تعملان من القاعدة نفسها في الإنتاج، بدل supabase-js وعدّ exact اللذين
+// كانا يسقطان بالسايت ماب كله إلى ثلاث صفحات ثابتة.
+async function fetchListingsPage(key, today, offset) {
+  const params = new URLSearchParams({
+    select: "id,created_at,updated_at,city,district,category,type",
+    status: "eq.active",
+    admin_status: "eq.approved",
+    or: `(expires_at.is.null,expires_at.gte.${today})`,
+    order: "id.asc",
+    limit: String(PAGE_SIZE),
+    offset: String(offset),
+  });
+
+  let lastError = null;
+
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const response = await fetch(
+        `${SUPABASE_URL}/rest/v1/listings?${params.toString()}`,
+        {
+          headers: {
+            apikey: key,
+            Authorization: `Bearer ${key}`,
+            Accept: "application/json",
+          },
+          signal: AbortSignal.timeout(15000),
+        }
+      );
+
+      if (!response.ok) {
+        const message = await response.text().catch(() => "");
+        throw new Error(
+          `Supabase sitemap fetch failed: ${response.status} ${message.slice(0, 300)}`
+        );
+      }
+
+      const rows = await response.json();
+      if (!Array.isArray(rows)) {
+        throw new Error("Supabase sitemap fetch returned a non-array response");
+      }
+      return rows;
+    } catch (error) {
+      lastError = error;
+      if (attempt < 3) await sleep(attempt * 300);
+    }
+  }
+
+  throw lastError || new Error("Supabase sitemap fetch failed");
 }
 
 async function fetchActiveListings() {
-  const supabase = getSupabase();
+  if (!SUPABASE_URL || SUPABASE_KEYS.length === 0) {
+    throw new Error("Missing Supabase env vars for sitemap");
+  }
+
   const today = new Date().toISOString().slice(0, 10);
-  const columns = "id,created_at,updated_at,city,district,category,type";
+  const listings = [];
+  let offset = 0;
+  let lastError = null;
 
-  // العدد أولاً حتى تُجلب الصفحات بالتوازي لا بالتتابع؛ التتابع مع نمو
-  // الإعلانات تجاوز مهلة الدالة فصار Google يرد «Couldn't fetch».
-  const { count, error: countError } = await activeListingsQuery(
-    supabase,
-    today,
-    "id",
-    { count: "exact", head: true }
-  );
+  // كل مفتاح يكمل من حيث توقف سابقه: إن فشل service_role من أول صفحة
+  // جرّبنا anon، وإن فشلت صفحة لاحقة أكملنا بالمفتاح التالي من الصفحة
+  // نفسها، وإن تعذّر الكل احتفظنا بما جُلب بدل السقوط لثلاث صفحات.
+  for (const key of SUPABASE_KEYS) {
+    try {
+      while (listings.length < MAX_SITEMAP_URLS) {
+        const page = await fetchListingsPage(key, today, offset);
+        listings.push(...page);
+        offset += page.length;
 
-  if (countError) {
-    throw new Error(`Sitemap listings count failed: ${countError.message}`);
-  }
+        if (page.length < PAGE_SIZE) {
+          return { listings: listings.slice(0, MAX_SITEMAP_URLS), complete: true };
+        }
+      }
 
-  const total = Math.min(count || 0, MAX_SITEMAP_URLS);
-  const pageCount = Math.ceil(total / PAGE_SIZE);
-  const listings = new Array(total);
-  const CONCURRENCY = 6;
-  let nextPage = 0;
-
-  async function fetchPage(pageIndex) {
-    const from = pageIndex * PAGE_SIZE;
-    const to = Math.min(from + PAGE_SIZE, total) - 1;
-    const { data, error } = await activeListingsQuery(supabase, today, columns)
-      .order("id", { ascending: true })
-      .range(from, to);
-
-    if (error) {
-      throw new Error(`Sitemap listings fetch failed: ${error.message}`);
-    }
-
-    const page = Array.isArray(data) ? data : [];
-    page.forEach((item, index) => {
-      listings[from + index] = item;
-    });
-  }
-
-  async function worker() {
-    while (nextPage < pageCount) {
-      const pageIndex = nextPage;
-      nextPage += 1;
-      await fetchPage(pageIndex);
+      return { listings: listings.slice(0, MAX_SITEMAP_URLS), complete: true };
+    } catch (error) {
+      lastError = error;
+      console.error(
+        `sitemap listings fetch failed at offset ${offset}, trying next key if any:`,
+        error
+      );
     }
   }
 
-  await Promise.all(
-    Array.from({ length: Math.min(CONCURRENCY, pageCount) }, () => worker())
-  );
+  if (listings.length > 0) {
+    return { listings, complete: false };
+  }
 
-  return listings.filter(Boolean);
+  throw lastError || new Error("Sitemap listings fetch failed");
 }
 
 function getItemLastmod(item) {
@@ -261,7 +282,7 @@ ${urls.join("\n")}
 
 export default async function handler(req, res) {
   try {
-    const listings = await fetchActiveListings();
+    const { listings, complete } = await fetchActiveListings();
 
     const staticUrls = staticSitemapUrls();
 
@@ -282,11 +303,14 @@ export default async function handler(req, res) {
     );
 
     // كاش CDN ساعة، وبعدها تُقدَّم النسخة القديمة أثناء التجديد حتى يوم،
-    // فلا يصطدم زاحف Google بتجديد بطيء أو فاشل.
+    // فلا يصطدم زاحف Google بتجديد بطيء أو فاشل. النسخة الجزئية كاشها
+    // قصير حتى تُستكمل قريباً ولا تثبت ناقصة.
     sendSitemap(
       res,
       allUrls,
-      "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400"
+      complete
+        ? "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400"
+        : "public, max-age=60, s-maxage=300, stale-while-revalidate=600"
     );
   } catch (error) {
     console.error("sitemap error:", error);
