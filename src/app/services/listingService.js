@@ -603,7 +603,8 @@ export async function fetchLocationCounts({ city = "", district = "" } = {}) {
       .or(`expires_at.is.null,expires_at.gte.${new Date().toISOString().slice(0, 10)}`);
     if (city) q = q.eq("city", city);
     if (district) q = q.eq("district", district);
-    const { data, error } = await q.range(offset, offset + PAGE - 1);
+    // ترتيب ثابت قبل التصفح حتى لا يتكرر صف أو يضيع بين الصفحات.
+    const { data, error } = await q.order("id", { ascending: true }).range(offset, offset + PAGE - 1);
     if (error) throw new Error(error.message || "fetchLocationCounts");
     for (const row of data || []) {
       const name = String(row[field] || "").trim();
