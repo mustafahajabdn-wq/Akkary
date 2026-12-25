@@ -185,6 +185,7 @@ export function createPriceMarkerIcon(L, item, options = {}) {
     anchorX = 55,
     anchorY = 40,
     selected = false,
+    compact = false,
   } = options;
 
   const bg = getMarkerColor(item?.type);
@@ -196,7 +197,7 @@ export function createPriceMarkerIcon(L, item, options = {}) {
     ? formatMarkerPrice(rawP, item?.currency, short)
     : "💬";
 
-  const pulseHTML = approx
+  const pulseHTML = approx && !compact
     ? `<div style="position:absolute;top:50%;left:50%;width:36px;height:36px;border-radius:50%;background:${bg};opacity:.35;animation:mapPulse 2s ease-out infinite;"></div>
        <div style="position:absolute;top:50%;left:50%;width:36px;height:36px;border-radius:50%;background:${bg};opacity:.25;animation:mapPulse2 2s ease-out .4s infinite;"></div>`
     : "";
@@ -215,12 +216,12 @@ export function createPriceMarkerIcon(L, item, options = {}) {
       <div style="
         background:${bg};
         color:white;
-        border-radius:20px;
-        padding:5px 11px 5px 13px;
-        font-size:12px;
+        border-radius:${compact ? 13 : 20}px;
+        padding:${compact ? "3px 8px" : "5px 11px 5px 13px"};
+        font-size:${compact ? 11 : 12}px;
         font-weight:600;
         white-space:nowrap;
-        box-shadow:${selected ? "0 0 0 3px rgba(245,197,24,.45),0 6px 18px rgba(0,0,0,.3)" : "0 3px 12px rgba(0,0,0,.18)"};
+        box-shadow:${selected ? "0 0 0 3px rgba(245,197,24,.45),0 6px 18px rgba(0,0,0,.3)" : compact ? "0 2px 6px rgba(0,0,0,.16)" : "0 3px 12px rgba(0,0,0,.18)"};
         transform:${selected ? "scale(1.14)" : "scale(1)"};
         font-family:Tajawal,sans-serif;
         border:${border};
@@ -232,9 +233,9 @@ export function createPriceMarkerIcon(L, item, options = {}) {
         opacity:${opacity};
         direction:rtl;
       ">
-        <span style="font-size:12px;line-height:1;">${getCategoryEmoji(item?.category)}</span><span style="font-size:9.5px;opacity:.75;">${label}</span>
-        <span style="width:1px;height:10px;background:rgba(255,255,255,.25);display:inline-block;"></span>
-        <span style="font-size:12px;font-weight:700;direction:ltr;unicode-bidi:plaintext;">${priceText}</span>
+        ${compact ? "" : `<span style="font-size:12px;line-height:1;">${getCategoryEmoji(item?.category)}</span><span style="font-size:9.5px;opacity:.75;">${label}</span>
+        <span style="width:1px;height:10px;background:rgba(255,255,255,.25);display:inline-block;"></span>`}
+        <span style="font-size:${compact ? 11 : 12}px;font-weight:700;direction:ltr;unicode-bidi:plaintext;">${priceText}</span>
         <div style="
           position:absolute;
           bottom:-6px;
@@ -348,8 +349,9 @@ export function createMapItemIcon(L, item, options = {}) {
   return createPriceMarkerIcon(L, item, {
     approx,
     short: true,
-    anchorX: 55,
-    anchorY: 40,
+    compact: true,
+    anchorX: 30,
+    anchorY: 30,
     selected: Boolean(options.selected),
   });
 }
@@ -361,8 +363,9 @@ export function createMapApproxSingleIcon(L, item) {
   return createPriceMarkerIcon(L, item, {
     approx: true,
     short: true,
-    anchorX: 55,
-    anchorY: 40,
+    compact: true,
+    anchorX: 30,
+    anchorY: 30,
   });
 }
 
@@ -370,7 +373,7 @@ export function createMapApproxSingleIcon(L, item) {
  * الكلاستر العادي = دائرة بيضاء واضحة مع مكبرة.
  */
 export function createMapClusterIcon(L, count) {
-  const size = count > 99 ? 70 : count > 20 ? 64 : 58;
+  const size = count > 99 ? 46 : count > 20 ? 42 : 38;
 
   const html = `
     <div class="aqari-map-cluster-shell" style="
@@ -387,40 +390,22 @@ export function createMapClusterIcon(L, count) {
       gap:2px;
       font-family:Tajawal,sans-serif;
       font-weight:900;
-      border:2px solid rgba(31,41,55,.34);
-      box-shadow:0 8px 24px rgba(0,0,0,.26), 0 2px 8px rgba(0,0,0,.18);
+      border:1.5px solid rgba(31,41,55,.3);
+      box-shadow:0 4px 12px rgba(0,0,0,.2);
       direction:rtl;
       overflow:hidden;
       backdrop-filter:blur(7px);
       -webkit-backdrop-filter:blur(7px);
     ">
-      <span style="
-        position:absolute;
-        top:7px;
-        left:8px;
-        font-size:${size > 64 ? 16 : 14}px;
-        line-height:1;
-        opacity:.82;
-        z-index:2;
-        filter:grayscale(1);
-      ">🔎</span>
 
       <span style="
         position:relative;
         z-index:2;
-        font-size:${count > 99 ? 20 : 22}px;
+        font-size:${count > 99 ? 15 : 16}px;
         line-height:1;
         color:#111827;
       ">${count}</span>
 
-      <span style="
-        position:relative;
-        z-index:2;
-        font-size:11px;
-        opacity:.78;
-        line-height:1;
-        color:#374151;
-      ">عقار</span>
     </div>
   `;
 
@@ -441,18 +426,16 @@ export function createMapApproxStackIcon(L, count) {
 
   const html = `
     <div class="aqari-map-approx-shell" style="position:relative;display:inline-block;">
-      <div style="position:absolute;top:50%;left:50%;width:36px;height:36px;border-radius:50%;background:${pulseColor};opacity:.35;animation:mapPulse 2s ease-out infinite;"></div>
-      <div style="position:absolute;top:50%;left:50%;width:36px;height:36px;border-radius:50%;background:${pulseColor};opacity:.25;animation:mapPulse2 2s ease-out .4s infinite;"></div>
 
       <div style="
         background:${bg};
         color:white;
-        border-radius:20px;
-        padding:5px 11px 5px 13px;
-        font-size:12px;
+        border-radius:13px;
+        padding:3px 8px;
+        font-size:11px;
         font-weight:600;
         white-space:nowrap;
-        box-shadow:0 3px 12px rgba(0,0,0,.18);
+        box-shadow:0 2px 6px rgba(0,0,0,.16);
         font-family:Tajawal,sans-serif;
         border:1px solid rgba(255,255,255,.30);
         display:inline-flex;
@@ -465,9 +448,7 @@ export function createMapApproxStackIcon(L, count) {
         backdrop-filter:blur(6px);
         -webkit-backdrop-filter:blur(6px);
       ">
-        <span style="font-size:9.5px;opacity:.82;">عقارات</span>
-        <span style="width:1px;height:10px;background:rgba(255,255,255,.25);display:inline-block;"></span>
-        <span style="font-size:12px;font-weight:900;direction:ltr;">${count}</span>
+        <span style="font-size:11px;font-weight:900;direction:ltr;">${count}</span>
         <div style="
           position:absolute;
           bottom:-6px;
@@ -487,6 +468,6 @@ export function createMapApproxStackIcon(L, count) {
     className: "",
     html,
     iconSize: [null, null],
-    iconAnchor: [55, 40],
+    iconAnchor: [22, 28],
   });
 }
