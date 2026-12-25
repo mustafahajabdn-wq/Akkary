@@ -484,9 +484,17 @@ function CategorySquares({ activeType, setActiveType, filters = {}, setFilters, 
                 setFilters(p => ({ ...p, category: cat.name }));
               }
             }}
-            style={squareButtonStyle(DC, active)}
+            style={{
+              ...squareButtonStyle(DC, active),
+              width: "auto",
+              padding: "0 9px",
+              gap: 5,
+              color: active ? DC.primary : DC.text,
+              whiteSpace: "nowrap"
+            }}
           >
-            {cat.icon || CATEGORY_ICONS[cat.name] || "🏠"}
+            <span aria-hidden="true">{cat.icon || CATEGORY_ICONS[cat.name] || "🏠"}</span>
+            <span style={{ fontSize: 12, fontWeight: 700, lineHeight: 1 }}>{label}</span>
           </button>
         );
       })}
