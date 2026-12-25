@@ -12,6 +12,7 @@ import { findSavedSearchByQuery, insertSavedSearch } from "../services/savedSear
 import { S, mergeStyles } from "../../shared/styles/primitives.js";
 import { trackSearch } from "../../shared/services/metaPixel.js";
 import { getCategoryTypeQueryText } from "../../shared/seo/categoryTypeSlugs.js";
+import { normalizeCategoryGroup } from "../../shared/utils/categoryGroups.js";
 
 // ══════════════════════════════════════════════════════════════
 //  ثوابت وخرائط
@@ -39,8 +40,9 @@ const CITY_CORRECTIONS = {
   "رقه": "الرقة"
 };
 const CATEGORIES = {
-  "شقة": ["شقه", "شقة", "شقق", "ستوديو", "استوديو"],
-  "بيت عربي": ["بيت", "منزل", "دار", "بيت عربي"],
+  // «بيت» و«منزل» بمعنى «شقة» بسوريا؛ «بيت عربي» وحده فئة مختلفة.
+  "شقة": ["شقه", "شقة", "شقق", "بيت", "بيوت", "منزل", "منازل", "ستوديو", "استوديو"],
+  "بيت عربي": ["بيت عربي", "دار عربي", "بيت عربي قديم"],
   "فيلا": ["فيلا", "فلل", "قصر"],
   "فيلا-مزرعة": ["فيلا مزرعه", "فيلا مزرعة"],
   "أرض سكنية": ["ارض سكنيه", "أرض سكنية", "قطعه سكنيه", "ارض سكني"],
@@ -330,7 +332,14 @@ function stripIntent(text) {
 }
 function extractCategories(text) {
   const n = norm(text);
-  return Object.entries(CATEGORIES).filter(([, syns]) => has(n, syns)).map(([cat]) => cat);
+  const found = Object.entries(CATEGORIES).filter(([, syns]) => has(n, syns)).map(([cat]) => cat);
+  // «بيت عربي» وحده لا يعني «شقة»؛ كلمة «بيت» فيه جزء من اسم الفئة.
+  // لا تبقى «شقة» معه إلا إن ذُكرت صراحة أو ذُكر «منزل» منفصلاً.
+  if (found.includes("بيت عربي") && found.includes("شقة")) {
+    const rest = n.replace(/بيت عربي( قديم)?/g, " ").replace(/دار عربي/g, " ");
+    if (!has(rest, CATEGORIES["شقة"])) return found.filter(cat => cat !== "شقة");
+  }
+  return found;
 }
 function isNegatedBefore(text, idx) {
   const before = text.slice(0, idx).trim();
@@ -589,11 +598,10 @@ function featureMatches(item, feat) {
 }
 function hardPass(item, pq) {
   if (isExpiredListing(item)) return false;
-  // OR للفئات — «محل» و«محل تجاري» صيغتان للفئة نفسها
+  // OR للفئات — «شقة»/«بيت»/«منزل» فئة واحدة، و«بيت عربي» مستقل
   if (pq.categories?.length) {
-    const canon = v => norm(v) === "محل" ? "محل تجاري" : norm(v);
-    const lc = canon(item.category || "");
-    if (!pq.categories.some(cat => lc === canon(cat))) return false;
+    const lc = normalizeCategoryGroup(item.category || "");
+    if (!pq.categories.some(cat => lc === normalizeCategoryGroup(cat))) return false;
   }
   const allowedTypes = pq.listingTypes?.length ? pq.listingTypes : ["sell", "rent"];
   if (!allowedTypes.includes(normalizeListingType(item.type))) return false;
@@ -650,8 +658,8 @@ function score(listing, pq) {
 
   // فئة (OR)
   if (pq.categories?.length) {
-    const lc = norm(listing.category || "");
-    if (pq.categories.some(cat => lc === norm(cat))) s += 20;else if (pq.categories.some(cat => lc.includes(norm(cat.split(" ")[0])))) s += 8;
+    const lc = normalizeCategoryGroup(listing.category || "");
+    if (pq.categories.some(cat => lc === normalizeCategoryGroup(cat))) s += 20;
   }
 
   // نوع العملية
