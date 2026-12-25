@@ -209,9 +209,9 @@ export default function ListingsCalendarButton({ DC = C }) {
             position: "fixed",
             inset: 0,
             zIndex: 99999,
-            background: "rgba(0,0,0,0.55)",
+            background: DC.bg,
             display: "flex",
-            alignItems: "flex-end",
+            alignItems: "stretch",
             justifyContent: "center",
           }}
         >
@@ -220,13 +220,13 @@ export default function ListingsCalendarButton({ DC = C }) {
             onClick={e => e.stopPropagation()}
             style={{
               width: "100%",
-              maxWidth: 520,
-              maxHeight: "92dvh",
+              maxWidth: 760,
+              height: "100dvh",
               overflowY: "auto",
               background: DC.bg,
               color: DC.text,
-              borderRadius: "20px 20px 0 0",
-              padding: "16px 16px calc(18px + env(safe-area-inset-bottom))",
+              borderRadius: 0,
+              padding: "calc(14px + env(safe-area-inset-top)) 16px calc(18px + env(safe-area-inset-bottom))",
               boxSizing: "border-box",
             }}
           >
@@ -249,9 +249,9 @@ export default function ListingsCalendarButton({ DC = C }) {
                   <path d="M3 10h18M8 3v4M16 3v4" />
                 </svg>
               </span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 17, fontWeight: 900 }}>تقويم الإعلانات</div>
-                <div style={{ fontSize: 12, color: DC.text2 }}>كم إعلاناً نُشر كل يوم</div>
+              <div style={{ flex: 1, minWidth: 0, textAlign: "center" }}>
+                <div style={{ fontSize: 23, fontWeight: 900 }}>تقويم الإعلانات</div>
+                <div style={{ fontSize: 13, color: DC.text2, marginTop: 2 }}>كم إعلاناً نُشر كل يوم</div>
               </div>
               <button
                 type="button"
@@ -277,8 +277,9 @@ export default function ListingsCalendarButton({ DC = C }) {
               style={{
                 display: "flex",
                 flexWrap: "wrap",
+                justifyContent: "center",
                 gap: "6px 14px",
-                marginTop: 14,
+                marginTop: 16,
                 fontSize: 12,
                 color: DC.text2,
               }}
@@ -364,8 +365,8 @@ export default function ListingsCalendarButton({ DC = C }) {
               style={{
                 display: "grid",
                 gridTemplateColumns: "repeat(7, 1fr)",
-                gap: 6,
-                marginTop: 16,
+                gap: 8,
+                marginTop: 18,
                 opacity: loading ? 0.45 : 1,
                 transition: "opacity .15s",
               }}
@@ -373,7 +374,7 @@ export default function ListingsCalendarButton({ DC = C }) {
               {WEEKDAYS.map(name => (
                 <div
                   key={name}
-                  style={{ textAlign: "center", fontSize: 11, color: DC.text2, paddingBottom: 2 }}
+                  style={{ textAlign: "center", fontSize: 12, color: DC.text2, paddingBottom: 2 }}
                 >
                   {name}
                 </div>
@@ -408,7 +409,7 @@ export default function ListingsCalendarButton({ DC = C }) {
                     <span
                       style={{
                         textAlign: "center",
-                        fontSize: 12,
+                        fontSize: 14,
                         fontWeight: isToday ? 900 : 600,
                         color: isToday ? accent : DC.text2,
                       }}
@@ -417,14 +418,15 @@ export default function ListingsCalendarButton({ DC = C }) {
                     </span>
                     <span
                       style={{
-                        minHeight: 42,
-                        borderRadius: 10,
+                        minHeight: 58,
+                        aspectRatio: "1 / 0.92",
+                        borderRadius: 12,
                         background: bg,
                         color: fg,
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
-                        fontSize: count >= 1000 ? 12 : 14,
+                        fontSize: count >= 1000 ? 13 : 17,
                         fontWeight: 800,
                         boxSizing: "border-box",
                         border: selected
