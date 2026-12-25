@@ -884,15 +884,22 @@ function FilterBar({
       {/* المدينة / الحي / القرية */}
       {activeSheet === "city" && <div>
         {/* خطوات الموقع: مدينة ثم حي ثم قرية، ومسح كل مستوى وحده */}
-        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 10, fontSize: 12, fontWeight: 800 }}>
-          <span style={{ color: DC.primary }}>١ {activeCity !== "الكل" ? activeCity : "المدينة"}</span>
-          {activeCity !== "الكل" && <button type="button" aria-label="مسح المدينة" onClick={resetCityChain} style={{ border: "none", background: "transparent", color: DC.danger || "#C0392B", cursor: "pointer", fontWeight: 900, padding: 2 }}>✕</button>}
+        {/* بلا أرقام: الاسم فقط، والضغط على اسم مختار يعيد إظهار قائمته للتبديل */}
+        <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", marginBottom: 10, fontSize: 13, fontWeight: 800 }}>
+          {activeCity !== "الكل"
+            ? <button type="button" title="تبديل المدينة" onClick={() => setShowAllCities(true)} style={{ border: "none", background: DC.primarySoft, color: DC.primary, cursor: "pointer", fontWeight: 800, fontFamily: "inherit", fontSize: 13, padding: "5px 10px", borderRadius: 999 }}>{activeCity}</button>
+            : <span style={{ color: DC.primary, padding: "5px 2px" }}>المدينة</span>}
+          {activeCity !== "الكل" && <button type="button" aria-label="مسح المدينة" onClick={resetCityChain} style={{ border: "none", background: "transparent", color: DC.danger || "#C0392B", cursor: "pointer", fontWeight: 900, minWidth: 30, minHeight: 30, padding: 2, fontFamily: "inherit" }}>✕</button>}
           <span style={{ color: DC.muted }}>›</span>
-          <span style={{ color: activeCity !== "الكل" ? DC.primary : DC.muted }}>٢ {activeDistrict !== "الكل" ? activeDistrict : "الحي"}</span>
-          {activeDistrict !== "الكل" && <button type="button" aria-label="مسح الحي" onClick={resetDistrictChain} style={{ border: "none", background: "transparent", color: DC.danger || "#C0392B", cursor: "pointer", fontWeight: 900, padding: 2 }}>✕</button>}
+          {activeDistrict !== "الكل"
+            ? <button type="button" title="تبديل الحي" onClick={() => { setDistrictQuery(""); setShowAllDistricts(true); }} style={{ border: "none", background: DC.primarySoft, color: DC.primary, cursor: "pointer", fontWeight: 800, fontFamily: "inherit", fontSize: 13, padding: "5px 10px", borderRadius: 999 }}>{activeDistrict}</button>
+            : <span style={{ color: activeCity !== "الكل" ? DC.primary : DC.muted, padding: "5px 2px" }}>الحي</span>}
+          {activeDistrict !== "الكل" && <button type="button" aria-label="مسح الحي" onClick={resetDistrictChain} style={{ border: "none", background: "transparent", color: DC.danger || "#C0392B", cursor: "pointer", fontWeight: 900, minWidth: 30, minHeight: 30, padding: 2, fontFamily: "inherit" }}>✕</button>}
           <span style={{ color: DC.muted }}>›</span>
-          <span style={{ color: activeDistrict !== "الكل" ? DC.primary : DC.muted }}>٣ {activeVillage !== "الكل" ? activeVillage : "القرية"}</span>
-          {activeVillage !== "الكل" && <button type="button" aria-label="مسح القرية" onClick={() => setActiveVillage("الكل")} style={{ border: "none", background: "transparent", color: DC.danger || "#C0392B", cursor: "pointer", fontWeight: 900, padding: 2 }}>✕</button>}
+          {activeVillage !== "الكل"
+            ? <span style={{ background: DC.primarySoft, color: DC.primary, padding: "5px 10px", borderRadius: 999 }}>{activeVillage}</span>
+            : <span style={{ color: activeDistrict !== "الكل" ? DC.primary : DC.muted, padding: "5px 2px" }}>القرية</span>}
+          {activeVillage !== "الكل" && <button type="button" aria-label="مسح القرية" onClick={() => setActiveVillage("الكل")} style={{ border: "none", background: "transparent", color: DC.danger || "#C0392B", cursor: "pointer", fontWeight: 900, minWidth: 30, minHeight: 30, padding: 2, fontFamily: "inherit" }}>✕</button>}
         </div>
         <div style={mergeStyles(CC.filterWrap6, {
           marginBottom: activeCity !== "الكل" ? 10 : 0
@@ -938,7 +945,8 @@ function FilterBar({
           {!loadingDistricts && filterDistricts.length > 0 && <>
             {/* عند اختيار حي تختفي بقية الأحياء لتوفير مساحة للقرى،
                 و«كل الأحياء» يعيد إظهارها؛ والضغط عليها وهي ظاهرة يمسح الاختيار. */}
-            {!(activeDistrict !== "الكل" && !showAllDistricts) && <input
+            {!(activeDistrict !== "الكل" && !showAllDistricts) && filterDistricts.length > 12 && <div style={{ position: "relative" }}>
+            <input
               value={districtQuery}
               onChange={e => setDistrictQuery(e.target.value)}
               placeholder="🔍 ابحث عن حي بالاسم"
@@ -952,7 +960,9 @@ function FilterBar({
                 fontSize: 14, fontWeight: 700, fontFamily: "inherit",
                 outline: "none", background: DC.bg, color: DC.text
               }}
-            />}
+            />
+            {districtQuery && <button type="button" aria-label="مسح بحث الحي" onClick={() => setDistrictQuery("")} style={{ position: "absolute", insetInlineEnd: 6, top: "50%", transform: "translateY(-58%)", border: "none", background: "transparent", color: DC.muted, cursor: "pointer", fontWeight: 900, minWidth: 32, minHeight: 32, fontFamily: "inherit" }}>✕</button>}
+            </div>}
             {(() => {
               const collapsed = activeDistrict !== "الكل" && !showAllDistricts;
               const q = collapsed ? "" : normalizeArabicSearch(districtQuery);
@@ -962,7 +972,7 @@ function FilterBar({
                   .filter(name => !q || normalizeArabicSearch(name).includes(q))
                   .sort(byCountThenName);
               if (!names.length) {
-                return <div style={S.textMuted11(DC)}>لا توجد أحياء مطابقة لبحثك</div>;
+                return <div style={S.textMuted11(DC)}>لا توجد أحياء مطابقة لبحثك <button type="button" onClick={() => setDistrictQuery("")} style={{ border: "none", background: "transparent", color: DC.primary, cursor: "pointer", fontWeight: 800, fontFamily: "inherit", padding: 4 }}>مسح البحث</button></div>;
               }
               return (
             <div style={mergeStyles(CC.filterWrap6, { maxHeight: collapsed ? "none" : 260, overflowY: "auto" })}>
@@ -1006,6 +1016,7 @@ function FilterBar({
           )}
 
           {!loadingVillages && filterVillages.length > 0 && <>
+            {filterVillages.length > 12 && <div style={{ position: "relative" }}>
             <input
               value={villageQuery}
               onChange={e => setVillageQuery(e.target.value)}
@@ -1021,11 +1032,19 @@ function FilterBar({
                 outline: "none", background: DC.bg, color: DC.text
               }}
             />
+            {villageQuery && <button type="button" aria-label="مسح بحث القرية" onClick={() => setVillageQuery("")} style={{ position: "absolute", insetInlineEnd: 6, top: "50%", transform: "translateY(-58%)", border: "none", background: "transparent", color: DC.muted, cursor: "pointer", fontWeight: 900, minWidth: 32, minHeight: 32, fontFamily: "inherit" }}>✕</button>}
+            </div>}
+            {(() => {
+              const q = normalizeArabicSearch(villageQuery);
+              const names = filterVillages.map(v => v.name)
+                .filter(name => !q || normalizeArabicSearch(name).includes(q))
+                .sort(byCountThenName);
+              if (!names.length) {
+                return <div style={S.textMuted11(DC)}>لا توجد قرى مطابقة لبحثك <button type="button" onClick={() => setVillageQuery("")} style={{ border: "none", background: "transparent", color: DC.primary, cursor: "pointer", fontWeight: 800, fontFamily: "inherit", padding: 4 }}>مسح البحث</button></div>;
+              }
+              return (
             <div style={mergeStyles(CC.filterWrap6, { maxHeight: showAllDistricts ? 180 : 340, overflowY: "auto" })}>
-              {[...(normalizeArabicSearch(villageQuery) ? [] : ["الكل"]),
-                ...filterVillages.map(v => v.name)
-                  .filter(name => !normalizeArabicSearch(villageQuery) || normalizeArabicSearch(name).includes(normalizeArabicSearch(villageQuery)))
-                  .sort(byCountThenName)].map(v => (
+              {[...(q ? [] : ["الكل"]), ...names].map(v => (
                 <FilterPill
                   key={v}
                   DC={DC}
@@ -1043,11 +1062,13 @@ function FilterBar({
                 </FilterPill>
               ))}
             </div>
+              );
+            })()}
           </>}
         </div>}
 
         {/* تطبيق ومسح الموقع كله */}
-        <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+        <div style={{ display: "flex", gap: 8, marginTop: 12, position: "sticky", bottom: 0, background: DC.white, paddingTop: 8, paddingBottom: 2, zIndex: 2 }}>
           {activeCity !== "الكل" && (
             <button type="button" onClick={togglePinLocation} aria-pressed={isCurrentPinned}
               title={isCurrentPinned ? "إلغاء تثبيت الموقع" : "تثبيت الموقع"}
