@@ -6,6 +6,7 @@
 import { getSupabase } from "../../shared/services/supabaseClient.js";
 import { formatListingTimeAgo } from "../../shared/utils/time.js";
 import { getAllDistrictNames as getAllCachedDistrictNames } from "./geoCache.js";
+import { expandCategoryFilterValues } from "../../shared/utils/categoryGroups.js";
 
 // أعمدة عامة صريحة فقط: ما تحتاجه البطاقة والفلترة النصية في الصفحة.
 // لا extra_fields (فيها قيم إدارية لا يمكن تجريدها على مستوى العميل)،
@@ -61,9 +62,9 @@ function applyServerFilters(qb, pq) {
   // المنتهي لا يظهر؛ الفارغ غير منتهٍ.
   const today = new Date().toISOString().slice(0, 10);
   q = q.or(`expires_at.is.null,expires_at.gte.${today}`);
-  // OR للفئات، و«محل»/«محل تجاري» صيغتان للفئة نفسها.
+  // OR للفئات؛ «محل»/«محل تجاري» صيغتان، و«شقة»/«بيت»/«منزل» فئة واحدة.
   const categories = [...new Set((pq.categories || []).flatMap(cat =>
-    cat === "محل تجاري" || cat === "محل" ? ["محل تجاري", "محل"] : [cat]))];
+    expandCategoryFilterValues(cat)))];
   if (categories.length === 1) q = q.eq("category", categories[0]);
   else if (categories.length > 1) q = q.in("category", categories);
   const types = (pq.listingTypes?.length ? pq.listingTypes : ["sell", "rent"])
