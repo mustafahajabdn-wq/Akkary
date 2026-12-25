@@ -25,7 +25,7 @@ import {
   createMapApproxStackIcon,
 } from "../../shared/utils/mapMarkers.js";
 
-const MAP_QUERY_LIMIT = 120;
+const MAP_QUERY_LIMIT = 200;
 const FETCH_DEBOUNCE_MS = 320;
 const CLUSTER_MIN_SIZE = 3;
 const APPROX_STACK_MIN = 2;
@@ -350,58 +350,10 @@ function applyServerFilters(query, { activeType, activeCity, activeDistrict, act
   return q;
 }
 
-async function fetchMapListingsInBounds({
-  bounds,
-  activeType,
-  activeCity,
-  activeDistrict,
-  activeVillage,
-  filters,
-  locationFilter,
-}) {
-  const sb = getSupabase();
-  if (!sb || !bounds) return { data: [], hasMore: false };
-
+function buildBoundsQuery(sb, bounds, ctx, select, options) {
   let query = sb
     .from("listings")
-    .select(`
-      id,
-      user_id,
-      title,
-      price,
-      currency,
-      type,
-      category,
-      city,
-      district,
-      village,
-      rooms,
-      beds,
-      floor,
-      net_area,
-      total_area,
-      land_area,
-      build_area,
-      facade,
-      map_lat,
-      map_lng,
-      lat,
-      lng,
-      location_accuracy,
-      geo_source,
-      extra_fields,
-      condition,
-      finishing,
-      heating,
-      elevator,
-      parking,
-      furnished,
-      ownership,
-      facing_dir,
-      total_floors,
-      created_at,
-      expires_at
-    `)
+    .select(select, options)
     .eq("status", "active")
     .eq("admin_status", "approved")
     .lte("created_at", new Date().toISOString())
@@ -411,29 +363,34 @@ async function fetchMapListingsInBounds({
     .gte("map_lat", bounds.south)
     .lte("map_lat", bounds.north)
     .gte("map_lng", bounds.west)
-    .lte("map_lng", bounds.east)
+    .lte("map_lng", bounds.east);
+  return applyServerFilters(query, ctx);
+}
+
+async function fetchMapListingsInBounds({ bounds, ...ctx }) {
+  const sb = getSupabase();
+  if (!sb || !bounds) return { data: [], hasMore: false, total: 0 };
+
+  const listQuery = buildBoundsQuery(sb, bounds, ctx, `
+      id, user_id, title, price, currency, type, category, city, district, village,
+      rooms, beds, floor, net_area, total_area, land_area, build_area, facade,
+      map_lat, map_lng, lat, lng, location_accuracy, geo_source, extra_fields,
+      condition, finishing, heating, elevator, parking, furnished, ownership,
+      facing_dir, total_floors, created_at, expires_at
+    `)
     .order("created_at", { ascending: false })
     .limit(MAP_QUERY_LIMIT + 1);
 
-  query = applyServerFilters(query, {
-    activeType,
-    activeCity,
-    activeDistrict,
-    activeVillage,
-    filters,
-    locationFilter,
-  });
+  const countQuery = buildBoundsQuery(sb, bounds, ctx, "id", { count: "exact", head: true });
 
-  const { data, error } = await query;
+  const [{ data, error }, countRes] = await Promise.all([listQuery, countQuery]);
   if (error) throw error;
 
   const rows = data || [];
   const hasMore = rows.length > MAP_QUERY_LIMIT;
+  const total = Number.isFinite(countRes?.count) ? countRes.count : rows.length;
 
-  return {
-    data: hasMore ? rows.slice(0, MAP_QUERY_LIMIT) : rows,
-    hasMore,
-  };
+  return { data: hasMore ? rows.slice(0, MAP_QUERY_LIMIT) : rows, hasMore, total };
 }
 
 function getClusterPrecision(zoom) {
@@ -446,114 +403,61 @@ function getClusterPrecision(zoom) {
 }
 
 function buildDisplayPins(list, zoom) {
-  const exactItems = list.filter((item) => item._locationAccuracy === "exact");
-  const approxItems = list.filter((item) => item._locationAccuracy === "approx");
-  const output = [];
   const precision = getClusterPrecision(zoom || 7);
+  const output = [];
 
-  if (!precision) {
-    exactItems.forEach((item) => {
-      output.push({
-        kind: "item",
-        key: `item:${item.id ?? `${item.lat}:${item.lng}:${item.title || ""}`}`,
-        item,
-        lat: item.lat,
-        lng: item.lng,
-        signature: `item:${item.id}:exact:${item.price}:${item.type}:${item.currency}`,
-      });
-    });
-  } else {
+  const pushItem = (item) => output.push({
+    kind: "item",
+    key: `item:${item.id ?? `${item.lat}:${item.lng}:${item.title || ""}`}`,
+    item, lat: item.lat, lng: item.lng,
+    signature: `item:${item.id}:${item._locationAccuracy}:${item.price}:${item.type}:${item.currency}:${item.category || ""}`,
+  });
+
+  if (precision) {
+    // تجميع الكل (دقيق وتقريبي) عند البعد حتى لا تتزاحم البالونات
     const groups = new Map();
-
-    for (const item of exactItems) {
-      const lat = Number(item.lat);
-      const lng = Number(item.lng);
-
+    for (const item of list) {
+      const lat = Number(item.lat), lng = Number(item.lng);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-
-      const x = Math.floor((lng + 180) / precision);
-      const y = Math.floor((lat + 90) / precision);
-      const key = `z${zoom || 7}:${precision}:${x}:${y}`;
-
+      const key = `z${zoom || 7}:${Math.floor((lng + 180) / precision)}:${Math.floor((lat + 90) / precision)}`;
       const group = groups.get(key) || { key, items: [] };
       group.items.push(item);
       groups.set(key, group);
     }
-
     groups.forEach((group) => {
-      if (group.items.length < CLUSTER_MIN_SIZE) {
-        group.items.forEach((item) => {
-          output.push({
-            kind: "item",
-            key: `item:${item.id ?? `${item.lat}:${item.lng}:${item.title || ""}`}`,
-            item,
-            lat: item.lat,
-            lng: item.lng,
-            signature: `item:${item.id}:exact:${item.price}:${item.type}:${item.currency}`,
-          });
-        });
-
-        return;
-      }
-
-      const avgLat = group.items.reduce((sum, item) => sum + Number(item.lat), 0) / group.items.length;
-      const avgLng = group.items.reduce((sum, item) => sum + Number(item.lng), 0) / group.items.length;
-
+      if (group.items.length < CLUSTER_MIN_SIZE) { group.items.forEach(pushItem); return; }
       output.push({
         kind: "cluster",
         key: `cluster:${group.key}`,
         items: group.items,
-        lat: avgLat,
-        lng: avgLng,
+        lat: group.items.reduce((sum, i) => sum + Number(i.lat), 0) / group.items.length,
+        lng: group.items.reduce((sum, i) => sum + Number(i.lng), 0) / group.items.length,
         count: group.items.length,
         signature: `cluster:${group.key}:${group.items.length}`,
       });
     });
+    return output;
   }
 
+  list.filter((i) => i._locationAccuracy === "exact").forEach(pushItem);
+
   const approxGroups = new Map();
-
-  for (const item of approxItems) {
-    const lat = Number(item.lat);
-    const lng = Number(item.lng);
-
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-
-    const key = `${lat.toFixed(5)}:${lng.toFixed(5)}`;
+  for (const item of list.filter((i) => i._locationAccuracy === "approx")) {
+    const key = `${Number(item.lat).toFixed(5)}:${Number(item.lng).toFixed(5)}`;
     const group = approxGroups.get(key) || { lat: item.lat, lng: item.lng, items: [] };
     group.items.push(item);
     approxGroups.set(key, group);
   }
-
   approxGroups.forEach((group, coordKey) => {
     if (group.items.length >= APPROX_STACK_MIN) {
-      const ids = group.items.map((item) => item.id).sort().join(",");
-
       output.push({
         kind: "approx_stack",
         key: `approx_stack:${coordKey}`,
-        items: group.items,
-        lat: group.lat,
-        lng: group.lng,
-        count: group.items.length,
-        signature: `approx_stack:${coordKey}:${ids}`,
+        items: group.items, lat: group.lat, lng: group.lng, count: group.items.length,
+        signature: `approx_stack:${coordKey}:${group.items.map((i) => i.id).sort().join(",")}`,
       });
-
-      return;
-    }
-
-    const item = group.items[0];
-
-    output.push({
-      kind: "item",
-      key: `item:${item.id ?? `${item.lat}:${item.lng}:${item.title || ""}`}`,
-      item,
-      lat: item.lat,
-      lng: item.lng,
-      signature: `item:${item.id}:approx:${item.price}:${item.type}:${item.currency}`,
-    });
+    } else pushItem(group.items[0]);
   });
-
   return output;
 }
 
@@ -656,7 +560,7 @@ const STATIC_SX = {
   },
 };
 
-function ApproxStackSheet({ items, onSelect, onClose, DC }) {
+function ApproxStackSheet({ items, onSelect, onClose, DC, title }) {
   return (
     <div
       style={{
@@ -679,7 +583,7 @@ function ApproxStackSheet({ items, onSelect, onClose, DC }) {
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
         <span style={{ fontSize: 14, fontWeight: 800, color: DC.text }}>
-          〰️ {items.length} عقار تقريبي في هذا الموقع
+          {title || `〰️ ${items.length} عقار تقريبي في هذا الموقع`}
         </span>
 
         <button
@@ -779,6 +683,23 @@ function getLocationButtonStyle(locationFilter, DC) {
   };
 }
 
+function makeTileLayer(L, style, dark) {
+  if (style === "satellite") {
+    return L.tileLayer(
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      { maxZoom: 19, attribution: "Esri, Maxar, Earthstar Geographics" }
+    );
+  }
+  if (dark) {
+    return L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+      maxZoom: 20, subdomains: "abcd", attribution: "&copy; OpenStreetMap &copy; CARTO",
+    });
+  }
+  return L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: "&copy; OpenStreetMap",
+  });
+}
+
 export default function MapViewPage({ setPage, openDetail, DC = C, user }) {
   const mapRef = useRef(null);
   const mapInst = useRef(null);
@@ -787,6 +708,8 @@ export default function MapViewPage({ setPage, openDetail, DC = C, user }) {
   const lastBoundsKeyRef = useRef("");
   const fetchSeqRef = useRef(0);
   const spawnUntilRef = useRef(0);
+  const tileLayerRef = useRef(null);
+  const myLocLayerRef = useRef(null);
 
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState("");
@@ -795,6 +718,11 @@ export default function MapViewPage({ setPage, openDetail, DC = C, user }) {
   const [mapBounds, setMapBounds] = useState(null);
   const [rows, setRows] = useState([]);
   const [hasMoreResults, setHasMoreResults] = useState(false);
+  const [totalInBounds, setTotalInBounds] = useState(0);
+  const [mapStyle, setMapStyle] = useState("streets");
+  const [locating, setLocating] = useState(false);
+  const [locError, setLocError] = useState("");
+  const [showAreaList, setShowAreaList] = useState(false);
   const [selected, setSelected] = useState(null);
   const [approxStack, setApproxStack] = useState(null);
   const [locationFilter, setLocationFilter] = useState("all");
@@ -963,10 +891,7 @@ export default function MapViewPage({ setPage, openDetail, DC = C, user }) {
 
     const map = L.map(mapRef.current, { zoomControl: true, markerZoomAnimation: true }).setView(initCenter, initZoom);
 
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution: "&copy; OpenStreetMap",
-    }).addTo(map);
+    tileLayerRef.current = makeTileLayer(L, "streets", false).addTo(map);
 
     mapInst.current = map;
     markerLayerRef.current = L.layerGroup().addTo(map);
@@ -988,6 +913,41 @@ export default function MapViewPage({ setPage, openDetail, DC = C, user }) {
       mapInst.current = null;
     };
   }, [mapReady, updateMapBounds]);
+
+  useEffect(() => {
+    const map = mapInst.current, L = window.L;
+    if (!mapReady || !map || !L) return;
+    if (tileLayerRef.current) map.removeLayer(tileLayerRef.current);
+    tileLayerRef.current = makeTileLayer(L, mapStyle, Boolean(DC?.isDark)).addTo(map);
+    tileLayerRef.current.bringToBack?.();
+  }, [mapReady, mapStyle, DC?.isDark]);
+
+  const goToMyLocation = useCallback(() => {
+    const map = mapInst.current, L = window.L;
+    if (!map || !L) return;
+    if (!navigator.geolocation) { setLocError("الموقع غير مدعوم في هذا المتصفح"); return; }
+    setLocating(true); setLocError("");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocating(false);
+        const { latitude, longitude, accuracy } = pos.coords;
+        if (myLocLayerRef.current) map.removeLayer(myLocLayerRef.current);
+        myLocLayerRef.current = L.layerGroup([
+          L.circle([latitude, longitude], { radius: Math.min(accuracy || 50, 2000), color: "#2563EB", weight: 1, fillColor: "#2563EB", fillOpacity: 0.12 }),
+          L.marker([latitude, longitude], {
+            icon: L.divIcon({
+              className: "",
+              html: '<div style="width:18px;height:18px;border-radius:50%;background:#2563EB;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35)"></div>',
+              iconSize: [18, 18], iconAnchor: [9, 9],
+            }),
+          }),
+        ]).addTo(map);
+        map.flyTo([latitude, longitude], Math.max(map.getZoom(), 14), { duration: 0.6 });
+      },
+      () => { setLocating(false); setLocError("تعذّر تحديد موقعك — فعّل إذن الموقع"); },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  }, []);
 
   useEffect(() => {
     if (activeCity === "الكل") {
@@ -1117,6 +1077,7 @@ export default function MapViewPage({ setPage, openDetail, DC = C, user }) {
 
         setRows(result.data || []);
         setHasMoreResults(Boolean(result.hasMore));
+        setTotalInBounds(Number(result.total) || 0);
       } catch (err) {
         console.error("Map fetch failed:", err);
 
@@ -1172,7 +1133,7 @@ export default function MapViewPage({ setPage, openDetail, DC = C, user }) {
   function buildIcon(L, pin) {
     if (pin.kind === "cluster") return createMapClusterIcon(L, pin.count);
     if (pin.kind === "approx_stack") return createMapApproxStackIcon(L, pin.count);
-    return createMapItemIcon(L, pin.item);
+    return createMapItemIcon(L, pin.item, { selected: selected && pin.item?.id === selected.id });
   }
 
   function handlePinClick(pin) {
@@ -1223,7 +1184,8 @@ export default function MapViewPage({ setPage, openDetail, DC = C, user }) {
     const nextKeys = new Set();
 
     displayPins.forEach((pin, index) => {
-      const { key, lat, lng, signature } = pin;
+      const { key, lat, lng } = pin;
+      const signature = pin.signature + (selected && pin.item?.id === selected.id ? ":sel" : "");
 
       nextKeys.add(key);
 
@@ -1263,7 +1225,7 @@ export default function MapViewPage({ setPage, openDetail, DC = C, user }) {
     });
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mapReady, displayPins]);
+  }, [mapReady, displayPins, selected]);
 
   const saveSearch = useCallback(async () => {
     const uid = user?.id || (await getCurrentUserId());
@@ -1393,19 +1355,59 @@ export default function MapViewPage({ setPage, openDetail, DC = C, user }) {
               </button>
 
               <div style={sx.badge}>
-                {hasMoreResults ? `+${MAP_QUERY_LIMIT} عقار` : `${filtered.length} عقار`}
+                {totalInBounds} عقار في المنطقة الظاهرة
                 {fetching && <span style={{ marginInlineStart: 6, opacity: 0.65 }}>…</span>}
               </div>
             </div>
 
-            {hasMoreResults && <div style={sx.warningBadge}>قرّب لعرض المزيد</div>}
+            {hasMoreResults && <div style={sx.warningBadge}>يعرض أحدث {filtered.length} — قرّب لعرض الباقي</div>}
 
             <div style={sx.badge}>
               📍 دقيق: {exactCount} · 〰️ تقريبي: {approxCount}
             </div>
 
+            <div style={{ ...sx.badge, display: "flex", gap: 8, alignItems: "center" }}>
+              <span><i style={{ display: "inline-block", width: 9, height: 9, borderRadius: "50%", background: "#1A4A2E", marginInlineEnd: 3 }} />بيع</span>
+              <span><i style={{ display: "inline-block", width: 9, height: 9, borderRadius: "50%", background: "#2C5F8A", marginInlineEnd: 3 }} />إيجار</span>
+              <span><i style={{ display: "inline-block", width: 9, height: 9, borderRadius: "50%", background: "#C8952A", marginInlineEnd: 3 }} />مطلوب</span>
+            </div>
+
+            {!fetching && totalInBounds === 0 && !dataError && (
+              <div style={sx.warningBadge}>لا عقارات هنا — حرّك الخريطة أو وسّع المنطقة</div>
+            )}
+            {locError && <div style={sx.errorBadge}>{locError}</div>}
+
             {dataError && <div style={sx.errorBadge}>{dataError}</div>}
           </div>
+        )}
+
+        {mapReady && !mapError && (
+          <div style={{ position: "absolute", left: 10, bottom: 96, zIndex: 1100, display: "flex", flexDirection: "column", gap: 8 }}>
+            {[
+              { label: locating ? "…" : "🎯", title: "موقعي", onClick: goToMyLocation },
+              { label: mapStyle === "satellite" ? "🗺️" : "🛰️", title: mapStyle === "satellite" ? "خريطة" : "قمر صناعي", onClick: () => setMapStyle((v) => (v === "satellite" ? "streets" : "satellite")) },
+              { label: "☰", title: "قائمة المنطقة", onClick: () => setShowAreaList(true) },
+            ].map((btn) => (
+              <button key={btn.title} type="button" title={btn.title} aria-label={btn.title} onClick={btn.onClick}
+                style={{ width: 44, height: 44, borderRadius: 14, border: `1px solid ${DC.border || "rgba(0,0,0,.12)"}`, background: DC.white, color: DC.text, fontSize: 19, cursor: "pointer", boxShadow: "0 4px 14px rgba(0,0,0,.2)", fontFamily: "inherit" }}>
+                {btn.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {showAreaList && (
+          <ApproxStackSheet
+            items={filtered}
+            DC={DC}
+            title={`☰ ${filtered.length} عقار في المنطقة الظاهرة`}
+            onClose={() => setShowAreaList(false)}
+            onSelect={(item) => {
+              setShowAreaList(false);
+              setSelected(item);
+              mapInst.current?.flyTo([item.lat, item.lng], Math.max(mapInst.current.getZoom(), 15), { duration: 0.5 });
+            }}
+          />
         )}
 
         {approxStack && (
