@@ -3,6 +3,7 @@ import { shouldStartListingRealtime } from "../../shared/utils/realtimePolicy.js
 import { getCachedAuthUser } from "../../shared/services/sessionCacheService.js";
 import { removeListingMediaUrls } from "./mediaService.js";
 import { formatListingTimeAgo } from "../../shared/utils/time.js";
+import { getAnonymousDeviceId } from "../../shared/utils/deviceId.js";
 
 function handleError(error, context) {
   if (error) {
@@ -407,8 +408,26 @@ export async function bumpListingById(listingId) {
     .eq("id", listingId);
 }
 
+// تسجيل التفاعل مع معرّف جهاز مجهول. قبل تشغيل SQL التفعيل
+// تعيد الدالة null فيعمل العدّاد القديم كما كان دون كسر أي شيء.
+async function recordListingEngagement(listingId, eventType) {
+  const sb = getSupabase();
+  if (!sb || !listingId) return null;
+  const { data, error } = await sb.rpc("record_listing_engagement", {
+    p_listing_id: listingId,
+    p_event_type: eventType,
+    p_device_id: getAnonymousDeviceId(),
+  });
+  if (error) return null;
+  const value = Number(data);
+  return Number.isFinite(value) ? value : null;
+}
+
 export async function incrementListingViews(listingId, currentViews = 0) {
   if (!listingId) return null;
+
+  const recordedViews = await recordListingEngagement(listingId, "view");
+  if (recordedViews !== null) return recordedViews;
 
   const sb = getSupabase();
   if (!sb) return null;
@@ -443,9 +462,10 @@ export async function incrementListingViews(listingId, currentViews = 0) {
 
 export async function incrementPhoneClicks(listingId) {
   if (!listingId) return;
+  if ((await recordListingEngagement(listingId, "phone")) !== null) return;
 
   const sb = getSupabase();
-
+  if (!sb) return;
   await sb.rpc("increment_phone_clicks", {
     listing_id: listingId
   });
@@ -453,9 +473,10 @@ export async function incrementPhoneClicks(listingId) {
 
 export async function incrementWhatsappClicks(listingId) {
   if (!listingId) return;
+  if ((await recordListingEngagement(listingId, "whatsapp")) !== null) return;
 
   const sb = getSupabase();
-
+  if (!sb) return;
   await sb.rpc("increment_whatsapp_clicks", {
     listing_id: listingId
   });
