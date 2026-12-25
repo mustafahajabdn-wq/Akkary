@@ -119,7 +119,8 @@ function tableMissing(result) {
 function ensureOk(result, fallback = "تعذر تنفيذ طلب الدعم الآن؛ حاول مرة أخرى.") {
   if (result.ok) return result.data;
   if (tableMissing(result)) fail(503, NOT_READY_MESSAGE);
-  fail(500, fallback);
+  const detail = [result?.data?.code, result?.data?.message].filter(Boolean).join(": ");
+  fail(500, detail ? `${fallback} (${detail})` : fallback);
 }
 
 async function verifyBearerUser(req, { required = false } = {}) {
@@ -129,10 +130,13 @@ async function verifyBearerUser(req, { required = false } = {}) {
     return null;
   }
 
-  const { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY } = ensureAdminEnv();
+  const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = ensureAdminEnv();
+  // مفتاح service_role مضمون الصحة لأنه نفسه المستعمل في استعلامات
+  // القاعدة؛ مفتاح anon في بيئة النشر قد يغيب أو لا يطابق فيفشل
+  // التحقق من جلسة المدير وتظهر محادثات الدعم صفراً في الإدارة.
   const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
     headers: {
-      apikey: SUPABASE_ANON_KEY || SUPABASE_SERVICE_ROLE_KEY,
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
       Authorization: `Bearer ${token}`,
     },
   }).catch(() => null);
