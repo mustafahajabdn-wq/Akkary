@@ -4,6 +4,7 @@ import { S, mergeStyles } from "../../../shared/styles/primitives.js";
 import { updateSavedSearchNotif, deleteSavedSearch } from "../../services/savedSearchService.js";
 import { CC } from "../../../shared/styles/componentStyles.js";
 import ListingsCalendarButton from "../ListingsCalendar.jsx";
+import { APARTMENT_HOUSE_LABEL, categoryDisplayLabel, mergeCategoryOptions, normalizeCategoryGroup } from "../../../shared/utils/categoryGroups.js";
 
 // =====================================================================
 //  ثوابت تحويل النوع — مرجع واحد بدل ~4 مواضع متكررة
@@ -64,11 +65,9 @@ function normalizeArabicSearch(value) {
     .replace(/ئ/g, "ي");
 }
 
+// «شقة» و«بيت» و«منزل» خيار واحد «شقة/بيت»؛ «بيت عربي» مستقل.
 function normalizeCategoryKey(value) {
-  const v = String(value || "").trim();
-  if (!v || v === "الكل") return "";
-  if (v === "محل") return "محل تجاري";
-  return v;
+  return normalizeCategoryGroup(value);
 }
 
 const ACTIVE_TYPE_STORAGE_KEY = "aqari_active_type";
@@ -130,7 +129,7 @@ const OWNERSHIP_OPTIONS = [
 ];
 
 const DEFAULT_HOME_TYPES = [
-  ["شقة", "🏢 شقة"],
+  [APARTMENT_HOUSE_LABEL, "🏢 " + APARTMENT_HOUSE_LABEL],
   ["بيت عربي", "🏠 بيت عربي"],
   ["فيلا-مزرعة", "🏡 فيلا"],
   ["شاليه", "🏖️ شاليه"],
@@ -401,7 +400,7 @@ function TypeDots({ activeType, setActiveType, DC = C }) {
 // =====================================================================
 const CATEGORY_ICONS = {
   "محل تجاري": "🏪",
-  "شقة": "🏢",
+  [APARTMENT_HOUSE_LABEL]: "🏢",
   "بيت عربي": "🏠",
   "فيلا-مزرعة": "🏡",
   "شاليه": "🏖️",
@@ -432,7 +431,7 @@ function squareButtonStyle(DC, active) {
 }
 
 function CategorySquares({ activeType, setActiveType, filters = {}, setFilters, homeTypes = [], DC = C }) {
-  const fromDb = (homeTypes || [])
+  const fromDb = mergeCategoryOptions(homeTypes || [])
     .map(t => ({ name: normalizeCategoryKey(t.name), icon: (t.icon || "").trim() }))
     .filter(t => t.name);
   const defaults = DEFAULT_HOME_TYPES.map(([name]) => ({ name, icon: CATEGORY_ICONS[name] || "" }));
@@ -441,9 +440,9 @@ function CategorySquares({ activeType, setActiveType, filters = {}, setFilters, 
     if (!byName.has(t.name)) byName.set(t.name, t);
     else if (t.icon) byName.set(t.name, { ...byName.get(t.name), icon: t.icon });
   });
-  // محل ثم شقة أولاً، وبقية الفئات بعدهما بترتيبها
-  const head = ["محل تجاري", "شقة"].map(n => byName.get(n)).filter(Boolean);
-  const rest = [...byName.values()].filter(t => t.name !== "محل تجاري" && t.name !== "شقة");
+  // محل ثم شقة/بيت أولاً، وبقية الفئات بعدهما بترتيبها
+  const head = ["محل تجاري", APARTMENT_HOUSE_LABEL].map(n => byName.get(n)).filter(Boolean);
+  const rest = [...byName.values()].filter(t => t.name !== "محل تجاري" && t.name !== APARTMENT_HOUSE_LABEL);
   const categories = [...head, ...rest];
 
   const newActive = !!filters._newOnly;
@@ -638,7 +637,7 @@ function FilterBar({
     ],
     [
       "category",
-      filters.category && filters.category !== "الكل" ? filters.category : "الفئة",
+      filters.category && filters.category !== "الكل" ? categoryDisplayLabel(filters.category) : "الفئة",
       !!(filters.category && filters.category !== "الكل"),
       () => setFilters(f => ({ ...f, category: "الكل" }))
     ],
@@ -772,7 +771,7 @@ function FilterBar({
         {[
           ["الكل", "🏠 الكل"],
           ...(homeTypes.length
-            ? homeTypes.map(t => [t.name, (t.icon || "") + t.name])
+            ? mergeCategoryOptions(homeTypes).map(t => [t.name, (t.icon || "") + categoryDisplayLabel(t.name)])
             : DEFAULT_HOME_TYPES)
         ].map(([v, l]) => (
           <FilterPill
@@ -1208,7 +1207,7 @@ function FilterBar({
               {savedSearches.map(s => {
                 const slabel = [
                   typeArabicOrNull(s.type),
-                  s.category && s.category !== "الكل" ? s.category : null,
+                  s.category && s.category !== "الكل" ? categoryDisplayLabel(s.category) : null,
                   s.city && s.city !== "الكل" ? s.city : null,
                   s.district ? s.district : null
                 ].filter(Boolean).join(" · ");
