@@ -22,6 +22,7 @@ const ALLOWED_REST_TABLES = new Set([
   "districts",
   "error_logs",
   "favorites",
+  "listing_engagement_events",
   "listing_images",
   "listings",
   "match_optouts",
@@ -159,6 +160,10 @@ function assertAllowedAdminRequest({ path, method, role, allowedPages }) {
       if (!hasAllowedPage(allowedPages, "adminPropertyFields", "adminSettings")) {
         fail(403, "Updating match opt-outs requires the property fields permission");
       }
+    }
+    // أحداث الأجهزة المجهولة: قراءة للإدارة، والكتابة للمدير الكامل فقط.
+    if (tableName === "listing_engagement_events" && upperMethod !== "GET" && !isFullAdmin) {
+      fail(403, "Engagement events are read-only");
     }
     // الحالات: إشراف المدير الكامل فقط، قراءة وحذفاً.
     if (tableName === "stories" && !isFullAdmin) {
