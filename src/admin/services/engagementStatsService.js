@@ -134,18 +134,69 @@ export async function getAdminEngagementFilterOptions() {
   };
 }
 
+// أحداث الأجهزة المجهولة للإعلانات المفلترة. قبل تشغيل SQL التفعيل
+// الجدول غير موجود، فنعيد null وتعمل الأرقام التراكمية كما كانت.
+async function fetchDeviceStats(ids) {
+  if (!ids.length) return null;
+  const chunks = [];
+  for (let index = 0; index < ids.length; index += ID_CHUNK_SIZE) {
+    chunks.push(ids.slice(index, index + ID_CHUNK_SIZE));
+  }
+  const rows = [];
+  try {
+    for (let index = 0; index < chunks.length; index += CHUNK_CONCURRENCY) {
+      const batch = chunks.slice(index, index + CHUNK_CONCURRENCY);
+      const pages = await Promise.all(
+        batch.map(chunk =>
+          getAll(
+            `/rest/v1/listing_engagement_events?listing_id=in.(${chunk.map(encodeURIComponent).join(",")})&select=event_type,device_id&order=id.asc`
+          )
+        )
+      );
+      for (const page of pages) rows.push(...page);
+    }
+  } catch {
+    return null;
+  }
+
+  const byType = {
+    view: { total: 0, devices: new Set() },
+    phone: { total: 0, devices: new Set() },
+    whatsapp: { total: 0, devices: new Set() },
+  };
+  for (const row of rows) {
+    const bucket = byType[row?.event_type];
+    if (!bucket || !row?.device_id) continue;
+    bucket.total += 1;
+    bucket.devices.add(String(row.device_id));
+  }
+  const summarize = bucket => ({
+    events: bucket.total,
+    uniqueDevices: bucket.devices.size,
+    averageRepeat: bucket.devices.size
+      ? Math.round((bucket.total / bucket.devices.size) * 10) / 10
+      : 0,
+  });
+  return {
+    views: summarize(byType.view),
+    phoneClicks: summarize(byType.phone),
+    whatsappClicks: summarize(byType.whatsapp),
+  };
+}
+
 export async function getAdminEngagementStats(filters = {}) {
   const listingRows = await getAll(buildListingsStatsPath(filters));
   const ids = [
     ...new Set(listingRows.map(listing => String(listing?.id ?? "").trim()).filter(Boolean)),
   ];
 
-  const [favoriteRows, conversationRows] = ids.length
+  const [favoriteRows, conversationRows, deviceStats] = ids.length
     ? await Promise.all([
         fetchRowsForListingIds("favorites", ids),
         fetchRowsForListingIds("conversations", ids),
+        fetchDeviceStats(ids),
       ])
-    : [[], []];
+    : [[], [], null];
 
   const totals = listingRows.reduce(
     (result, listing) => {
@@ -161,6 +212,7 @@ export async function getAdminEngagementStats(filters = {}) {
     ...totals,
     favorites: favoriteRows.length,
     conversations: conversationRows.length,
+    deviceStats,
     listings: ids.length,
   };
 }
