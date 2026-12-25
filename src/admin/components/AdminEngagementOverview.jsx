@@ -6,7 +6,7 @@ import {
   getAdminEngagementStats,
 } from "../services/engagementStatsService.js";
 
-const UI_VERSION = "3";
+const UI_VERSION = "4";
 
 const METRICS = [
   { key: "views", icon: "👁", label: "المشاهدات", color: "#0F766E", darkColor: "#5EEAD4", bg: "#ECFDF5" },
@@ -312,7 +312,7 @@ export default function AdminEngagementOverview({ DC }) {
           marginBottom: 10,
         }}
       >
-        تُحسب الإعلانات الظاهرة للزوار فقط (نشطة معتمدة غير منتهية). فلتر المدة بتوقيت دمشق ويعتمد تاريخ نشر الإعلان؛ أمّا أرقام التفاعل نفسها فهي عدادات تراكمية منذ النشر.
+        تُحسب الإعلانات الظاهرة للزوار فقط (نشطة معتمدة غير منتهية). فلتر المدة بتوقيت دمشق ويعتمد تاريخ نشر الإعلان؛ أمّا أرقام التفاعل نفسها فهي عدادات تراكمية منذ النشر. الأجهزة الفريدة ومتوسط التكرار يبدآن من تفعيل معرّف الجهاز المجهول، والأرقام القديمة بلا جهاز.
       </div>
 
       {error ? (
@@ -388,6 +388,13 @@ export default function AdminEngagementOverview({ DC }) {
               <div style={{ fontSize: 9.5, fontWeight: 800, color: metricColor, marginTop: 5 }}>
                 {metric.label}
               </div>
+              {stats?.deviceStats?.[metric.key] ? (
+                <div style={{ fontSize: 9, fontWeight: 700, color: DC?.text3 || "#64748B", marginTop: 5, lineHeight: 1.6 }}>
+                  📱 {formatNumber(stats.deviceStats[metric.key].uniqueDevices)} جهاز فريد
+                  <br />
+                  متوسط التكرار {stats.deviceStats[metric.key].averageRepeat}×
+                </div>
+              ) : null}
             </div>
           ); })}
         </div>
