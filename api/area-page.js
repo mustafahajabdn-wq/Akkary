@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { getAllCategoryTypeDefinitions, getCategoryTypeDefinition, getCategoryTypeSlug } from "../shared/categoryTypeSlugs.js";
+import { buildNameIndex, canonicalGeoName } from "../shared/geoNames.js";
 
 const SITE_URL = "https://www.blabladar.com";
 const MIN_AREA_LISTINGS = 1;
@@ -539,8 +540,34 @@ function buildNoIndexSeo(city, district, categoryType = "") {
  `;
 }
 
+// توحيد اسم المدينة والحي من الرابط مقابل جداول cities/districts،
+// فصيغة «ادلب» في الرابط تصل لإعلانات «إدلب» ولا ترد 404.
+// فشل الجلب لا يُسقط الصفحة: نكمل بالاسم كما في الرابط.
+async function canonicalizeAreaNames(city, district) {
+  try {
+    const [cityRows, districtRows, villageRows] = await Promise.all([
+      fetchJson(`${SUPABASE_URL}/rest/v1/cities?select=name&limit=2000`),
+      fetchJson(`${SUPABASE_URL}/rest/v1/districts?select=name&limit=2000`),
+      fetchJson(`${SUPABASE_URL}/rest/v1/villages?select=name&limit=2000`),
+    ]);
+    const names = (rows) =>
+      Array.isArray(rows) ? rows.map((row) => row?.name).filter(Boolean) : [];
+    return {
+      city: canonicalGeoName(city, buildNameIndex(names(cityRows))),
+      district: canonicalGeoName(
+        district,
+        buildNameIndex([...names(districtRows), ...names(villageRows)])
+      ),
+    };
+  } catch {
+    return { city, district };
+  }
+}
+
 export default async function handler(req, res) {
-  const { city, district, categoryType, categoryDefinition } = getAreaFromRequest(req);
+  const area = getAreaFromRequest(req);
+  const { categoryType, categoryDefinition } = area;
+  const { city, district } = await canonicalizeAreaNames(area.city, area.district);
 
   if (!city || (categoryType && !categoryDefinition)) {
     res.statusCode = 400;
