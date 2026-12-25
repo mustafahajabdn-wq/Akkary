@@ -356,8 +356,6 @@ function TypeDots({ activeType, setActiveType, DC = C }) {
       display: "inline-flex",
       alignItems: "center",
       gap: 7,
-      marginInlineStart: 8,
-      marginInlineEnd: 8,
       flexShrink: 0
     }}>
       {dots.map(dot => {
@@ -399,68 +397,96 @@ function TypeDots({ activeType, setActiveType, DC = C }) {
 }
 
 // =====================================================================
-//  QuickFilters
+//  مربعات الفئات — محل، شقة، ثم بقية الفئات
 // =====================================================================
-function QuickFilters({ activeType, setActiveType, filters = {}, setFilters, DC = C }) {
-  const quickItems = [
-    {
-      key: "new",
-      label: "✨ جديد",
-      active: !!filters._newOnly,
-      onClick: () => setFilters(f => ({ ...f, _newOnly: !f._newOnly }))
-    },
-    { key: "apartment", label: " شقة", category: "شقة" },
-    { key: "shop", label: " محل", category: "محل تجاري" }
-  ];
+const CATEGORY_ICONS = {
+  "محل تجاري": "🏪",
+  "شقة": "🏢",
+  "بيت عربي": "🏠",
+  "فيلا-مزرعة": "🏡",
+  "شاليه": "🏖️",
+  "سكن طلاب": "🎓",
+  "مستودع": "📦",
+  "مكتب": "🖥️",
+  "أرض سكنية": "🏗️",
+  "أرض زراعية": "🌾"
+};
+
+function squareButtonStyle(DC, active) {
+  return {
+    width: 28,
+    height: 28,
+    borderRadius: 9,
+    border: active ? "2px solid " + DC.primary : "1px solid " + DC.border,
+    background: active ? DC.primarySoft : DC.white,
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 0,
+    cursor: "pointer",
+    fontSize: 15,
+    lineHeight: 1,
+    flexShrink: 0,
+    boxShadow: active ? "0 2px 6px rgba(0,0,0,.08)" : "none"
+  };
+}
+
+function CategorySquares({ activeType, setActiveType, filters = {}, setFilters, homeTypes = [], DC = C }) {
+  const fromDb = (homeTypes || [])
+    .map(t => ({ name: normalizeCategoryKey(t.name), icon: (t.icon || "").trim() }))
+    .filter(t => t.name);
+  const defaults = DEFAULT_HOME_TYPES.map(([name]) => ({ name, icon: CATEGORY_ICONS[name] || "" }));
+  const byName = new Map();
+  [...defaults, ...fromDb].forEach(t => {
+    if (!byName.has(t.name)) byName.set(t.name, t);
+    else if (t.icon) byName.set(t.name, { ...byName.get(t.name), icon: t.icon });
+  });
+  // محل ثم شقة أولاً، وبقية الفئات بعدهما بترتيبها
+  const head = ["محل تجاري", "شقة"].map(n => byName.get(n)).filter(Boolean);
+  const rest = [...byName.values()].filter(t => t.name !== "محل تجاري" && t.name !== "شقة");
+  const categories = [...head, ...rest];
+
+  const newActive = !!filters._newOnly;
 
   return (
-    <div style={{
-      display: "flex",
-      alignItems: "center",
-      gap: 6,
-      flexWrap: "nowrap",
-      overflowX: "auto",
-      scrollbarWidth: "none"
-    }}>
-      {quickItems.map(item => {
-        const isActive = item.key === "new"
-          ? item.active
-          : normalizeCategoryKey(filters.category) === normalizeCategoryKey(item.category);
-
+    <>
+      <button
+        type="button"
+        title="جديد"
+        aria-label="جديد"
+        aria-pressed={newActive}
+        onClick={() => setFilters(f => ({ ...f, _newOnly: !f._newOnly }))}
+        style={squareButtonStyle(DC, newActive)}
+      >
+        ✨
+      </button>
+      {categories.map(cat => {
+        const active = normalizeCategoryKey(filters.category) === cat.name;
+        const label = cat.name === "محل تجاري" ? "محل" : cat.name;
         return (
           <button
-            key={item.key}
+            key={cat.name}
             type="button"
+            title={label}
+            aria-label={label}
+            aria-pressed={active}
             onClick={() => {
-              if (item.key === "new") { item.onClick(); return; }
-              if (isActive) {
+              if (active) {
                 setFilters(p => ({ ...p, category: undefined }));
               } else {
                 // لا نفرض «للبيع» على من يتصفح الإيجار أو المطلوب؛
                 // الافتراضي للبيع فقط عند عدم اختيار نوع.
                 if (getActiveTypeKey(activeType) === "all") setActiveType("للبيع");
-                setFilters(p => ({ ...p, category: item.category }));
+                setFilters(p => ({ ...p, category: cat.name }));
               }
             }}
-            style={{
-              fontSize: 11,
-              fontWeight: 700,
-              cursor: "pointer",
-              fontFamily: "inherit",
-              padding: "4px 10px",
-              borderRadius: 20,
-              border: "none",
-              background: isActive ? DC.primaryStrong : "none",
-              color: isActive ? "#fff" : DC.primary,
-              transition: "all 0.2s",
-              whiteSpace: "nowrap"
-            }}
+            style={squareButtonStyle(DC, active)}
           >
-            {item.label}
+            {cat.icon || CATEGORY_ICONS[cat.name] || "🏠"}
           </button>
         );
       })}
-    </div>
+    </>
   );
 }
 
@@ -1335,20 +1361,16 @@ function FilterBar({
       </div>}
     </div>}
 
-    <div style={CC.filterFooter(DC)}>
-      {showQuickFilters && (
-        <QuickFilters
-          activeType={activeType}
-          setActiveType={setActiveType}
-          filters={filters}
-          setFilters={setFilters}
-          DC={DC}
-        />
-      )}
-
-      {extraRight}
-
-      <div style={{ display: "inline-flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
+    <div style={{ ...CC.filterFooter(DC), justifyContent: "flex-start" }}>
+      <div style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 7,
+        flexWrap: "nowrap",
+        overflowX: "auto",
+        scrollbarWidth: "none",
+        maxWidth: "100%"
+      }}>
         {user && (
           <button
             type="button"
@@ -1377,6 +1399,19 @@ function FilterBar({
         )}
 
         <TypeDots activeType={activeType} setActiveType={setActiveType} DC={DC} />
+
+        {showQuickFilters && (
+          <CategorySquares
+            activeType={activeType}
+            setActiveType={setActiveType}
+            filters={filters}
+            setFilters={setFilters}
+            homeTypes={homeTypes}
+            DC={DC}
+          />
+        )}
+
+        {extraRight}
 
         <ListingsCalendarButton DC={DC} />
       </div>
