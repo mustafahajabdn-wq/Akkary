@@ -168,12 +168,23 @@ export function playMarkerSpawn(marker, delay = 0) {
  *   @param {number}  options.anchorX
  *   @param {number}  options.anchorY
  */
+const CATEGORY_EMOJI = {
+  "شقة": "🏢", "بيت": "🏢", "منزل": "🏢", "بيت عربي": "🏠",
+  "أرض سكنية": "🏗️", "أرض زراعية": "🌾", "محل": "🏪", "محل تجاري": "🏪",
+  "مستودع": "📦", "مكتب": "🖥️", "فيلا-مزرعة": "🏡", "فيلا": "🏡",
+  "مزرعة": "🌿", "شاليه": "🏖️", "سكن طلاب": "🎓",
+};
+export function getCategoryEmoji(category) {
+  return CATEGORY_EMOJI[String(category || "").trim()] || "🏠";
+}
+
 export function createPriceMarkerIcon(L, item, options = {}) {
   const {
     approx = false,
     short = true,
     anchorX = 55,
     anchorY = 40,
+    selected = false,
   } = options;
 
   const bg = getMarkerColor(item?.type);
@@ -190,9 +201,11 @@ export function createPriceMarkerIcon(L, item, options = {}) {
        <div style="position:absolute;top:50%;left:50%;width:36px;height:36px;border-radius:50%;background:${bg};opacity:.25;animation:mapPulse2 2s ease-out .4s infinite;"></div>`
     : "";
 
-  const border = approx
-    ? "1.5px dashed rgba(255,255,255,.6)"
-    : "1px solid rgba(255,255,255,.3)";
+  const border = selected
+    ? "2.5px solid #F5C518"
+    : approx
+      ? "1.5px dashed rgba(255,255,255,.6)"
+      : "1px solid rgba(255,255,255,.3)";
 
   const opacity = approx ? 0.88 : 1;
 
@@ -207,7 +220,8 @@ export function createPriceMarkerIcon(L, item, options = {}) {
         font-size:12px;
         font-weight:600;
         white-space:nowrap;
-        box-shadow:0 3px 12px rgba(0,0,0,.18);
+        box-shadow:${selected ? "0 0 0 3px rgba(245,197,24,.45),0 6px 18px rgba(0,0,0,.3)" : "0 3px 12px rgba(0,0,0,.18)"};
+        transform:${selected ? "scale(1.14)" : "scale(1)"};
         font-family:Tajawal,sans-serif;
         border:${border};
         display:inline-flex;
@@ -218,7 +232,7 @@ export function createPriceMarkerIcon(L, item, options = {}) {
         opacity:${opacity};
         direction:rtl;
       ">
-        <span style="font-size:9.5px;opacity:.75;">${label}</span>
+        <span style="font-size:12px;line-height:1;">${getCategoryEmoji(item?.category)}</span><span style="font-size:9.5px;opacity:.75;">${label}</span>
         <span style="width:1px;height:10px;background:rgba(255,255,255,.25);display:inline-block;"></span>
         <span style="font-size:12px;font-weight:700;direction:ltr;unicode-bidi:plaintext;">${priceText}</span>
         <div style="
@@ -326,7 +340,7 @@ export function createPulseIcon(L, { color = "#1A4A2E" } = {}) {
  * العقار الدقيق = بالون عادي.
  * العقار التقريبي = نفس البالون + pulse.
  */
-export function createMapItemIcon(L, item) {
+export function createMapItemIcon(L, item, options = {}) {
   const approx =
     item?._locationAccuracy === "approx" ||
     item?.location_accuracy === "approx";
@@ -336,6 +350,7 @@ export function createMapItemIcon(L, item) {
     short: true,
     anchorX: 55,
     anchorY: 40,
+    selected: Boolean(options.selected),
   });
 }
 
