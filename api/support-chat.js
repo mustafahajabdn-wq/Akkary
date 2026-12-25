@@ -40,13 +40,25 @@ function cleanText(value, max) {
     .slice(0, max);
 }
 
+// رقم التواصل اختياري ويقبل أي دولة: السوري يوحَّد إلى 9639xxxxxxxx،
+// والدولي بصيغة +رمز الدولة أو 00، وغير السوري المحلي كما كُتب.
 function normalizePhone(value) {
-  let digits = String(value ?? "").replace(/\D/g, "");
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  let digits = raw.replace(/\D/g, "");
   if (!digits) return "";
-  if (digits.startsWith("00963")) digits = digits.slice(2);
-  else if (digits.startsWith("09")) digits = "963" + digits.slice(1);
-  else if (/^9\d{8}$/.test(digits)) digits = "963" + digits;
-  return /^9639\d{8}$/.test(digits) && digits !== "963999999999" ? digits : "";
+  const international = raw.startsWith("+") || digits.startsWith("00");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  if (digits.startsWith("963")) {
+    return /^9639\d{8}$/.test(digits) && digits !== "963999999999" ? digits : "";
+  }
+  if (!international && digits.startsWith("09")) {
+    const syrian = "963" + digits.slice(1);
+    return /^9639\d{8}$/.test(syrian) && syrian !== "963999999999" ? syrian : "";
+  }
+  if (!international && /^9\d{8}$/.test(digits)) return "963" + digits;
+  if (international) return /^[1-9]\d{6,14}$/.test(digits) ? "+" + digits : "";
+  return /^\d{7,15}$/.test(digits) ? digits : "";
 }
 
 function sha256(value) {
@@ -211,11 +223,20 @@ async function fetchMessages(conversationId) {
 }
 
 async function patchConversation(id, patch) {
-  const result = await supabase(`/rest/v1/support_conversations?id=eq.${encodeURIComponent(id)}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json", Prefer: "return=representation" },
-    body: JSON.stringify(patch),
-  });
+  const send = body =>
+    supabase(`/rest/v1/support_conversations?id=eq.${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Prefer: "return=representation" },
+      body: JSON.stringify(body),
+    });
+  let result = await send(patch);
+  // قيد قاعدة البيانات القديم يقبل السوري فقط؛ قبل تشغيل SQL التوسيع
+  // لا نمنع الرسالة بسبب رقم غير سوري، نعيد بلا الرقم فقط.
+  if (!result.ok && patch.contact_phone && String(result.data?.code || "") === "23514") {
+    const { contact_phone, ...rest } = patch;
+    if (Object.keys(rest).length) result = await send(rest);
+    else return findConversationById(id);
+  }
   const rows = ensureOk(result);
   return Array.isArray(rows) ? rows[0] || null : null;
 }
@@ -321,7 +342,7 @@ async function sendPublic(req, body) {
   const phoneRaw = cleanText(body?.phone, 30);
   const phone = phoneRaw ? normalizePhone(phoneRaw) : "";
   if (phoneRaw && !phone) {
-    fail(400, "رقم التواصل غير صحيح؛ أدخله بصيغة 09xxxxxxxx أو اتركه فارغاً.");
+    fail(400, "رقم التواصل غير صحيح؛ أدخله مع رمز الدولة مثل ‎+49‎ أو اتركه فارغاً.");
   }
 
   const tokenHash = visitorTokenHash(body);
@@ -356,20 +377,27 @@ async function sendPublic(req, body) {
       }
     }
     const profile = authUser?.id ? await fetchProfile(authUser.id) : null;
-    const insert = await supabase("/rest/v1/support_conversations", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Prefer: "return=representation" },
-      body: JSON.stringify({
-        visitor_token_hash: tokenHash,
-        user_id: authUser?.id || null,
-        visitor_name:
-          cleanText(body?.name || profile?.name || authUser?.user_metadata?.full_name || "", 80) || null,
-        contact_phone: phone || normalizePhone(profile?.phone || "") || null,
-        status: "open",
-        page_url: safePageUrl(body?.page_url),
-        visitor_ip_hash: ipHash || null,
-      }),
-    });
+    const insertRow = {
+      visitor_token_hash: tokenHash,
+      user_id: authUser?.id || null,
+      visitor_name:
+        cleanText(body?.name || profile?.name || authUser?.user_metadata?.full_name || "", 80) || null,
+      contact_phone: phone || normalizePhone(profile?.phone || "") || null,
+      status: "open",
+      page_url: safePageUrl(body?.page_url),
+      visitor_ip_hash: ipHash || null,
+    };
+    const insertConversation = row =>
+      supabase("/rest/v1/support_conversations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Prefer: "return=representation" },
+        body: JSON.stringify(row),
+      });
+    let insert = await insertConversation(insertRow);
+    // قبل SQL توسيع قيد الرقم: رقم غير سوري لا يمنع بدء المحادثة.
+    if (!insert.ok && insertRow.contact_phone && String(insert.data?.code || "") === "23514") {
+      insert = await insertConversation({ ...insertRow, contact_phone: null });
+    }
     if (!insert.ok && String(insert.data?.code || "") === "23505") {
       conversation = await findConversationByToken(tokenHash);
     } else {

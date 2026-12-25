@@ -217,7 +217,9 @@ export default function SupportChatWidget({ user, DC = C, bottomOffset = 88 }) {
           visitor_token: getOrCreateToken(),
           message: body,
           name: name.trim() || user?.name || "",
-          phone: phone.trim() || user?.phone || "",
+          // الحقل الفارغ يعني فارغاً فعلاً: لا نرسل رقم الحساب من وراء
+          // المستخدم، فقد يكون غير سوري ويظهر خطأ رغم فراغ الحقل.
+          phone: phone.trim(),
           page_url: `${window.location.pathname}${window.location.search}`,
           client_id: createClientId(),
         },
@@ -446,8 +448,11 @@ export default function SupportChatWidget({ user, DC = C, bottomOffset = 88 }) {
               />
               <input
                 value={phone}
-                onChange={event => setPhone(event.target.value)}
-                placeholder="رقم التواصل (اختياري)"
+                onChange={event => {
+                  setPhone(event.target.value);
+                  setError("");
+                }}
+                placeholder="رقم التواصل مع رمز الدولة (اختياري)"
                 inputMode="tel"
                 autoComplete="tel"
                 style={{

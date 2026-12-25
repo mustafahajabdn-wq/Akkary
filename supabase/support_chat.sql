@@ -14,7 +14,7 @@ create table if not exists public.support_conversations (
     check (char_length(visitor_token_hash) = 64),
   user_id uuid,
   visitor_name text check (visitor_name is null or char_length(visitor_name) <= 80),
-  contact_phone text check (contact_phone is null or contact_phone ~ '^9639[0-9]{8}$'),
+  contact_phone text check (contact_phone is null or contact_phone ~ '^\+?[0-9]{7,15}$'),
   status text not null default 'open'
     check (status in ('open', 'closed')),
   last_message text check (last_message is null or char_length(last_message) <= 240),
@@ -27,6 +27,14 @@ create table if not exists public.support_conversations (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- توسيع قيد رقم التواصل لقبول الأرقام غير السورية والدولية
+-- (لمن شغّل نسخة سابقة من هذا الملف).
+alter table public.support_conversations
+  drop constraint if exists support_conversations_contact_phone_check;
+alter table public.support_conversations
+  add constraint support_conversations_contact_phone_check
+  check (contact_phone is null or contact_phone ~ '^\+?[0-9]{7,15}$');
 
 create table if not exists public.support_messages (
   id uuid primary key default gen_random_uuid(),
