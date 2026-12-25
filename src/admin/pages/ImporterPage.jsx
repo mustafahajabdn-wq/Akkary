@@ -8,6 +8,32 @@ import { fetchAdminUsers } from "../services/adminService.js";
 import { uploadImportedImage, importListingRow, attachImportedImages } from "../services/importerService.js";
 import { deleteStoragePathsAdmin } from "../services/adminApi.js";
 import { S } from "../../shared/styles/primitives.js";
+import { buildNameIndex, canonicalGeoName } from "../../../shared/geoNames.js";
+
+// أسماء المدن والأحياء والقرى الرسمية من الجداول، لتوحيد إملاء المستورد
+// (ادلب/إدلب، حماه/حماة) فلا ينفصل عن الفلتر والعدّادات.
+let geoNameIndexes = null;
+let geoNameIndexesPromise = null;
+function ensureGeoNameIndexes() {
+  if (geoNameIndexes) return Promise.resolve(geoNameIndexes);
+  if (!geoNameIndexesPromise) {
+    geoNameIndexesPromise = import("../../app/services/geoCache.js")
+      .then(async (geo) => {
+        const [cityNames, districtNames] = await Promise.all([
+          geo.getCityNames().catch(() => []),
+          geo.getAllDistrictNames().catch(() => []),
+        ]);
+        geoNameIndexes = {
+          city: buildNameIndex(cityNames),
+          district: buildNameIndex(districtNames),
+        };
+        return geoNameIndexes;
+      })
+      .catch(() => null);
+  }
+  return geoNameIndexesPromise;
+}
+ensureGeoNameIndexes();
 
 // حسابا النشر الرسميان يتصدران قائمة «نشر باسم» دائماً بهذا الترتيب،
 // وبقية الحسابات بعدهما بترتيبها الحالي. المطابقة بالاسم بعد التطبيع
@@ -453,6 +479,11 @@ function buildInsert(l, dbCols = new Set()) {
       continue;
     }
     row[col] = s(v);
+  }
+  if (geoNameIndexes) {
+    if (row.city) row.city = canonicalGeoName(row.city, geoNameIndexes.city);
+    if (row.district) row.district = canonicalGeoName(row.district, geoNameIndexes.district);
+    if (row.village) row.village = canonicalGeoName(row.village, geoNameIndexes.district);
   }
   row.extra_fields = Object.keys(extraFields).length > 0 ? extraFields : null;
   row.expires_at = row.expires_at || l.expires_at || (() => {
@@ -1044,6 +1075,7 @@ export default function ImporterPage({
     }
   }
   async function importJson() {
+    await ensureGeoNameIndexes();
     setLoading(true);
     setJsonResult(null);
 
@@ -1323,6 +1355,7 @@ export default function ImporterPage({
   }
 
   async function importZip() {
+    await ensureGeoNameIndexes();
     setLoading(true);
     setZipResult(null);
 
@@ -1391,6 +1424,7 @@ export default function ImporterPage({
   }
 
   async function importCsv() {
+    await ensureGeoNameIndexes();
     setLoading(true);
     setCsvResult(null);
     let ok = 0,
