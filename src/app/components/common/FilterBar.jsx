@@ -549,8 +549,9 @@ function FilterBar({
   if (!DC) DC = C;
   filters = filters || {};
 
-  const openSheet = name => setActiveSheet(s => s === name ? null : name);
-  const closeSheet = () => setActiveSheet(null);
+  const [showAllCities, setShowAllCities] = React.useState(false);
+  const openSheet = name => { setShowAllCities(false); setActiveSheet(s => s === name ? null : name); };
+  const closeSheet = () => { setShowAllCities(false); setActiveSheet(null); };
 
   // المحفوظة: مصدر الفتح يحدد الواجهة (top/mini)
   const [savedOpenSource, setSavedOpenSource] = React.useState("top");
@@ -894,7 +895,10 @@ function FilterBar({
         <div style={mergeStyles(CC.filterWrap6, {
           marginBottom: activeCity !== "الكل" ? 10 : 0
         })}>
-          {[...cityOptions].sort((a, b) => a === "الكل" ? -1 : b === "الكل" ? 1 : byCountThenName(a, b)).map(c => (
+          {(activeCity !== "الكل" && !showAllCities
+            ? ["الكل", activeCity]
+            : [...cityOptions].sort((a, b) => a === "الكل" ? -1 : b === "الكل" ? 1 : byCountThenName(a, b))
+          ).map(c => (
             <FilterPill
               key={c}
               DC={DC}
@@ -903,7 +907,13 @@ function FilterBar({
               bg={DC.goldSoft}
               active={activeCity === c}
               onClick={() => {
-                if (c === "الكل") { resetCityChain(); closeSheet(); return; }
+                // عند اختيار مدينة تختفي بقية المدن لتوفير مساحة للمناطق،
+                // و«كل المدن» يعيد إظهارها؛ والضغط عليها وهي ظاهرة يمسح الاختيار.
+                if (c === "الكل") {
+                  if (activeCity !== "الكل" && !showAllCities) { setShowAllCities(true); return; }
+                  setShowAllCities(false); resetCityChain(); closeSheet(); return;
+                }
+                setShowAllCities(false);
                 if (activeCity === c) { resetDistrictChain(); closeSheet(); return; }
                 setActiveCity(c);
                 resetDistrictChain();
@@ -948,7 +958,7 @@ function FilterBar({
                 return <div style={S.textMuted11(DC)}>لا توجد أحياء مطابقة لبحثك</div>;
               }
               return (
-            <div style={mergeStyles(CC.filterWrap6, { maxHeight: 130, overflowY: "auto" })}>
+            <div style={mergeStyles(CC.filterWrap6, { maxHeight: 260, overflowY: "auto" })}>
               {[...(q ? [] : ["الكل"]), ...names].map(d => (
                 <FilterPill
                   key={d}
@@ -997,7 +1007,7 @@ function FilterBar({
                 outline: "none", background: DC.bg, color: DC.text
               }}
             />
-            <div style={mergeStyles(CC.filterWrap6, { maxHeight: 110, overflowY: "auto" })}>
+            <div style={mergeStyles(CC.filterWrap6, { maxHeight: 180, overflowY: "auto" })}>
               {[...(normalizeArabicSearch(villageQuery) ? [] : ["الكل"]),
                 ...filterVillages.map(v => v.name)
                   .filter(name => !normalizeArabicSearch(villageQuery) || normalizeArabicSearch(name).includes(normalizeArabicSearch(villageQuery)))
