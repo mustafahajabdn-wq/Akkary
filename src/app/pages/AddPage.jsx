@@ -23,6 +23,7 @@ import { S, mergeStyles } from "../../shared/styles/primitives.js";
 import { AW } from "../../shared/styles/addWant.styles.js";
 import { resolveMapLocation } from "../../shared/utils/mapLocation.js";
 import { AP } from "./AddPage.styles.js";
+import { APARTMENT_HOUSE_CANONICAL, categoryDisplayLabel, isApartmentHouseCategory } from "../../shared/utils/categoryGroups.js";
 
 const FIXED_COLUMNS = new Set(["title","description","price","currency","type","category","city","district","village","phone","phone2","lat","lng","map_lat","map_lng","location_accuracy","geo_source","location_detail","video_url","external_url","messenger_id","ownership","total_area","net_area","land_area","build_area","rooms","baths","floor","total_floors","total_units","balconies","building_age","condition","finishing","furnished","occupancy","heating","kitchen","elevator","parking","compound","solar","pool","truck_access","facade","facing_dir","shop_location","zone_class","soil_type","water_source","ceil_height","light_score","salle","gender","beach_dist","warehouse_cold","warehouse_mezzanine","warehouse_office","warehouse_split","warehouse_type","beds"]);
 const IGNORED_ADD_FIELDS = new Set(["whatsapp2"]);
@@ -742,7 +743,14 @@ function AddPage({ user, onPublished }) {
   };
 
   useEffect(() => {
-    setDynValues(p => ({ ...p, type: p.type || "sell", category: p.category || propTypes[0]?.name || "" }));
+    setDynValues(p => ({
+      ...p,
+      type: p.type || "sell",
+      // «بيت»/«منزل» من مسودة قديمة تُحفظ بالفئة الموحدة «شقة» («شقة/بيت»).
+      category: isApartmentHouseCategory(p.category)
+        ? APARTMENT_HOUSE_CANONICAL
+        : p.category || propTypes[0]?.name || ""
+    }));
   }, [propTypes]);
 
   const category = dynValues.category || "";
@@ -1209,7 +1217,9 @@ function AddPage({ user, onPublished }) {
           </div>
 
           <div style={AP.categoryGrid}>
-            {propTypes.map(t => {
+            {propTypes
+              .filter(t => !isApartmentHouseCategory(t.name) || t.name === APARTMENT_HOUSE_CANONICAL)
+              .map(t => {
               const active = category === t.name;
               return (
                 <button
@@ -1219,7 +1229,7 @@ function AddPage({ user, onPublished }) {
                   style={AW.compactButton({ active, color: listingTypeStyle.color, bg: listingTypeStyle.bg, border: listingTypeStyle.border })}
                 >
                   <span style={S.font22}>{t.icon || "🏠"}</span>
-                  <span style={AP.categoryLabel(active, listingTypeStyle.color)}>{t.name}</span>
+                  <span style={AP.categoryLabel(active, listingTypeStyle.color)}>{categoryDisplayLabel(t.name)}</span>
                 </button>
               );
             })}
