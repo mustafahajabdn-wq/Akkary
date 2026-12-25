@@ -3,6 +3,8 @@
 //  يستخدمها HomePage و MapViewPage لضمان نفس السلوك
 // ════════════════════════════════════════════════════════════════
 
+import { normalizeCategoryGroup } from "./categoryGroups.js";
+
 function toArray(value) {
   if (Array.isArray(value)) return value.map(String).filter(Boolean);
   if (value === 0) return ["0"];
@@ -41,11 +43,9 @@ function normalizeTypeForFilter(value) {
   return "all";
 }
 
+// «شقة» و«بيت» و«منزل» فئة واحدة «شقة/بيت»؛ «بيت عربي» مستقل.
 function normalizeCategoryForFilter(value) {
-  const v = String(value || "").trim();
-  if (!v || v === "الكل") return "";
-  if (v === "محل") return "محل تجاري";
-  return v;
+  return normalizeCategoryGroup(value);
 }
 
 function sameCategoryForFilter(listingCategory, filterCategory) {
