@@ -21,7 +21,7 @@ import {
 import { ensureLeafletLoaded } from "../../shared/utils/leafletLoader.js";
 import { S, mergeStyles } from "../../shared/styles/primitives.js";
 import { AW } from "../../shared/styles/addWant.styles.js";
-import { resolveMapLocation } from "../../shared/utils/mapLocation.js";
+import { resolveMapLocation, CITY_COORDS } from "../../shared/utils/mapLocation.js";
 import { AP } from "./AddPage.styles.js";
 import { APARTMENT_HOUSE_CANONICAL, categoryDisplayLabel, isApartmentHouseCategory } from "../../shared/utils/categoryGroups.js";
 
@@ -59,14 +59,6 @@ function normalizeBooleanValue(value) {
   if (["false","0","no","n","off","لا","لا يوجد","غير موجود"].includes(v)) return false;
   return null;
 }
-
-const CITY_COORDS = {
-  "دمشق":[33.5138,36.2765],"حلب":[36.2021,37.1343],"حمص":[34.7324,36.7137],
-  "اللاذقية":[35.5317,35.7917],"طرطوس":[34.8891,35.8866],"حماة":[35.1333,36.75],
-  "دير الزور":[35.3361,40.1406],"الرقة":[35.95,39.0],"إدلب":[35.9306,36.6339],
-  "السويداء":[32.7089,36.5672],"درعا":[32.6189,36.1021],"القنيطرة":[33.1264,35.8244],
-  "ريف دمشق":[33.55,36.4]
-};
 
 function normalizeFacebookIdentifier(value) {
   const raw = String(value || "").trim();
