@@ -15,12 +15,21 @@ export const CALENDAR_COLOR = "#7C3AED";
 const CALENDAR_COLOR_DARK = "#A78BFA";
 const MAX_MONTHS_BACK = 60;
 
+// عبارة البطاقة الخلفية لورقة اليوم: تُغيَّر من هنا فقط.
+// لاحقاً يمكن جعلها عبارة لكل يوم (مصفوفة بتاريخ اليوم) دون لمس بقية الكود.
+const DAY_SHEET_BACK_TEXT = "أهلاً بك";
+
 const MONTHS = [
   "كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران",
   "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول",
 ];
 // أسماء قصيرة حتى لا تدفع الأعمدة العرض خارج الشاشة على الهاتف.
 const WEEKDAYS = ["أحد", "اثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت"];
+const WEEKDAYS_FULL = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+const HIJRI_MONTHS = [
+  "محرم", "صفر", "ربيع الأول", "ربيع الثاني", "جمادى الأولى", "جمادى الثانية",
+  "رجب", "شعبان", "رمضان", "شوال", "ذو القعدة", "ذو الحجة",
+];
 
 // لون المربع بحسب العدد، بنمط صورة الطاقة: أزرق قليل، أصفر متوسط، أحمر كثير.
 function dayColor(count, DC) {
@@ -41,6 +50,26 @@ function damascusToday() {
   return { year: get("year"), month: get("month"), day: get("day") };
 }
 
+// التاريخ الهجري اليوم بتوقيت دمشق، أرقامه إنجليزية دائماً.
+function damascusHijriToday() {
+  try {
+    const parts = new Intl.DateTimeFormat("en-u-ca-islamic", {
+      timeZone: "Asia/Damascus",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+    }).formatToParts(new Date());
+    const get = type => Number(parts.find(p => p.type === type)?.value);
+    const year = get("year");
+    const month = get("month");
+    const day = get("day");
+    if (!year || !month || !day) return null;
+    return { year, month, day };
+  } catch {
+    return null;
+  }
+}
+
 function shiftMonth(year, month, delta) {
   const date = new Date(Date.UTC(year, month - 1 + delta, 1));
   return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 };
@@ -58,7 +87,19 @@ function formatPrice(item) {
 export default function ListingsCalendarButton({ DC = C }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const today = useMemo(damascusToday, []);
+  // ورقة اليوم تتحدث تلقائياً كل يوم (فحص كل دقيقة يكفي لعبور منتصف الليل).
+  const [today, setToday] = useState(damascusToday);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setToday(prev => {
+        const next = damascusToday();
+        return next.year === prev.year && next.month === prev.month && next.day === prev.day
+          ? prev
+          : next;
+      });
+    }, 60000);
+    return () => clearInterval(timer);
+  }, []);
   // الأشهر المعروضة من الأحدث إلى الأقدم، تُضاف بالتمرير لأسفل.
   const [months, setMonths] = useState([]);
   // بيانات كل شهر: { counts, total, loading, error }
@@ -298,6 +339,8 @@ export default function ListingsCalendarButton({ DC = C }) {
               </button>
             </div>
 
+            <DaySheet DC={DC} today={today} />
+
             <div
               style={{
                 display: "flex",
@@ -357,6 +400,201 @@ export default function ListingsCalendarButton({ DC = C }) {
         </div>
       )}
     </>
+  );
+}
+
+// ورقة اليوم أعلى التقويم بنمط ورقة التقويم العربية الصغيرة:
+// إطار أخضر، اسم اليوم بخط عربي أخضر، الهجري والميلادي بأرقام إنجليزية.
+// النقر يقلبها لبطاقة خلفية فيها DAY_SHEET_BACK_TEXT، والنقر ثانية يعيدها.
+function DaySheet({ DC, today }) {
+  const [flipped, setFlipped] = useState(false);
+  const hijri = useMemo(damascusHijriToday, [today]);
+  const weekday = WEEKDAYS_FULL[new Date(Date.UTC(today.year, today.month - 1, today.day)).getUTCDay()];
+  const green = DC.isDark ? "#4CC38A" : "#1B7A43";
+  const paper = DC.isDark ? "#16211B" : "#FFFDF4";
+  const ink = DC.isDark ? "#E6EFE8" : "#1A1A1A";
+
+  const face = {
+    position: "absolute",
+    inset: 0,
+    backfaceVisibility: "hidden",
+    WebkitBackfaceVisibility: "hidden",
+    background: paper,
+    border: `2px solid ${green}`,
+    borderRadius: 10,
+    boxSizing: "border-box",
+    overflow: "hidden",
+    display: "flex",
+    flexDirection: "column",
+  };
+
+  return (
+    <div style={{ display: "flex", justifyContent: "center", marginTop: 16 }}>
+      <button
+        type="button"
+        aria-label={flipped ? "إعادة ورقة اليوم" : "ورقة اليوم: انقر لقلبها"}
+        onClick={() => setFlipped(f => !f)}
+        style={{
+          width: "min(300px, 86vw)",
+          height: 168,
+          padding: 0,
+          border: "none",
+          background: "transparent",
+          cursor: "pointer",
+          perspective: 800,
+          WebkitTapHighlightColor: "transparent",
+        }}
+      >
+        <span
+          style={{
+            position: "relative",
+            display: "block",
+            width: "100%",
+            height: "100%",
+            transformStyle: "preserve-3d",
+            transition: "transform .55s ease",
+            transform: flipped ? "rotateY(180deg)" : "rotateY(0deg)",
+          }}
+        >
+          {/* الوجه الأمامي: ورقة اليوم */}
+          <span style={face}>
+            <span
+              style={{
+                display: "flex",
+                alignItems: "stretch",
+                borderBottom: `1.5px solid ${green}`,
+                minHeight: 62,
+              }}
+            >
+              <span
+                style={{
+                  width: 44,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  writingMode: "vertical-rl",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  color: green,
+                  borderInlineEnd: `1.5px solid ${green}`,
+                  padding: "4px 0",
+                }}
+              >
+                هجري {hijri ? hijri.year : ""}
+              </span>
+              <span
+                style={{
+                  flex: 1,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 38,
+                  fontWeight: 900,
+                  color: green,
+                  lineHeight: 1.15,
+                  padding: "2px 4px",
+                }}
+              >
+                {weekday}
+              </span>
+              <span
+                style={{
+                  width: 44,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  writingMode: "vertical-rl",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  color: ink,
+                  borderInlineStart: `1.5px solid ${green}`,
+                  padding: "4px 0",
+                }}
+              >
+                غربي {today.year}
+              </span>
+            </span>
+            <span style={{ display: "flex", borderBottom: `1.5px solid ${green}` }}>
+              <span
+                style={{
+                  flex: 1,
+                  textAlign: "center",
+                  fontSize: 15,
+                  fontWeight: 800,
+                  color: green,
+                  padding: "5px 4px",
+                  borderInlineEnd: `1.5px solid ${green}`,
+                }}
+              >
+                {hijri ? HIJRI_MONTHS[hijri.month - 1] : ""}
+              </span>
+              <span
+                style={{
+                  flex: 1,
+                  textAlign: "center",
+                  fontSize: 15,
+                  fontWeight: 800,
+                  color: ink,
+                  padding: "5px 4px",
+                }}
+              >
+                {MONTHS[today.month - 1]}
+              </span>
+            </span>
+            <span style={{ display: "flex", flex: 1 }}>
+              <span
+                style={{
+                  flex: 1,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 44,
+                  fontWeight: 900,
+                  color: green,
+                  background: DC.isDark ? "rgba(76,195,138,.14)" : "#E3F2E4",
+                  borderInlineEnd: `1.5px solid ${green}`,
+                  lineHeight: 1,
+                }}
+              >
+                {hijri ? hijri.day : ""}
+              </span>
+              <span
+                style={{
+                  flex: 1,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 44,
+                  fontWeight: 900,
+                  color: ink,
+                  lineHeight: 1,
+                }}
+              >
+                {today.day}
+              </span>
+            </span>
+          </span>
+
+          {/* البطاقة الخلفية */}
+          <span
+            style={{
+              ...face,
+              transform: "rotateY(180deg)",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 8,
+              padding: 16,
+              textAlign: "center",
+            }}
+          >
+            <span style={{ fontSize: 30, fontWeight: 900, color: green, lineHeight: 1.4 }}>
+              {DAY_SHEET_BACK_TEXT}
+            </span>
+            <span style={{ fontSize: 12, color: DC.text2 }}>انقر للإعادة</span>
+          </span>
+        </span>
+      </button>
+    </div>
   );
 }
 
