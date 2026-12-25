@@ -1,4 +1,5 @@
 import { getCategoryTypeSlug } from "../shared/categoryTypeSlugs.js";
+import { buildNameIndex, canonicalGeoName } from "../shared/geoNames.js";
 
 const SITE_URL = "https://www.blabladar.com";
 const PAGE_SIZE = 1000;
@@ -180,14 +181,53 @@ function applyLastmod(current, itemLastmod) {
   }
 }
 
-function buildAreaUrls(listings) {
+// أسماء المدن والأحياء الرسمية من الجداول، لتوحيد صيغ الإعلانات
+// (ادلب/إدلب) قبل التجميع فلا تتفرع صفحة المنطقة الواحدة صفحتين.
+// فشل الجلب لا يُسقط السايت ماب: نرجع للأسماء كما في الإعلانات.
+async function fetchGeoNameIndexes() {
+  if (!SUPABASE_URL || SUPABASE_KEYS.length === 0) return null;
+  const fetchNames = async (key, table) => {
+    const response = await fetch(
+      `${SUPABASE_URL}/rest/v1/${table}?select=name&limit=2000`,
+      {
+        headers: {
+          apikey: key,
+          Authorization: `Bearer ${key}`,
+          Accept: "application/json",
+        },
+        signal: AbortSignal.timeout(10000),
+      }
+    );
+    if (!response.ok) throw new Error(`${table} fetch failed: ${response.status}`);
+    const rows = await response.json();
+    return Array.isArray(rows) ? rows.map((row) => row?.name).filter(Boolean) : [];
+  };
+  for (const key of SUPABASE_KEYS) {
+    try {
+      const [cityNames, districtNames, villageNames] = await Promise.all([
+        fetchNames(key, "cities"),
+        fetchNames(key, "districts"),
+        fetchNames(key, "villages"),
+      ]);
+      return {
+        city: buildNameIndex(cityNames),
+        district: buildNameIndex([...districtNames, ...villageNames]),
+      };
+    } catch (error) {
+      console.error("sitemap geo names fetch failed, trying next key if any:", error);
+    }
+  }
+  return null;
+}
+
+function buildAreaUrls(listings, geoIndexes = null) {
   const cities = new Map();
   const areas = new Map();
   const categoryAreas = new Map();
 
   for (const item of listings) {
-    const city = String(item?.city || "").trim();
-    const district = String(item?.district || "").trim();
+    const city = canonicalGeoName(item?.city, geoIndexes?.city);
+    const district = canonicalGeoName(item?.district, geoIndexes?.district);
     const category = String(item?.category || "").trim();
     const type = String(item?.type || "").trim();
     const categoryTypeSlug = getCategoryTypeSlug(category, type);
@@ -292,7 +332,10 @@ ${urls.join("\n")}
 
 export default async function handler(req, res) {
   try {
-    const { listings, complete } = await fetchActiveListings();
+    const [{ listings, complete }, geoIndexes] = await Promise.all([
+      fetchActiveListings(),
+      fetchGeoNameIndexes().catch(() => null),
+    ]);
 
     const staticUrls = staticSitemapUrls();
 
@@ -306,7 +349,7 @@ export default async function handler(req, res) {
         )
       );
 
-    const areaUrls = buildAreaUrls(listings);
+    const areaUrls = buildAreaUrls(listings, geoIndexes);
     const allUrls = [...staticUrls, ...areaUrls, ...listingUrls].slice(
       0,
       MAX_SITEMAP_URLS
