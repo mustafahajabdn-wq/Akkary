@@ -1348,36 +1348,38 @@ function FilterBar({
 
       {extraRight}
 
-      <TypeDots activeType={activeType} setActiveType={setActiveType} DC={DC} />
+      <div style={{ display: "inline-flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
+        {user && (
+          <button
+            type="button"
+            title="المحفوظة"
+            aria-label="المحفوظة"
+            onClick={() => openSavedSheet("mini")}
+            style={{
+              width: 28,
+              height: 28,
+              borderRadius: 9,
+              border: activeSheet === "saved" ? "2px solid " + DC.gold : "1px solid " + DC.border,
+              background: activeSheet === "saved" ? DC.goldSoft : DC.white,
+              color: DC.gold,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 0,
+              cursor: "pointer",
+              fontSize: 15,
+              flexShrink: 0,
+              boxShadow: activeSheet === "saved" ? "0 2px 6px rgba(0,0,0,.08)" : "none"
+            }}
+          >
+            ⭐
+          </button>
+        )}
 
-      <ListingsCalendarButton DC={DC} />
+        <TypeDots activeType={activeType} setActiveType={setActiveType} DC={DC} />
 
-      {user && (
-        <button
-          type="button"
-          title="المحفوظة"
-          aria-label="المحفوظة"
-          onClick={() => openSavedSheet("mini")}
-          style={{
-            width: 28,
-            height: 28,
-            borderRadius: 9,
-            border: activeSheet === "saved" ? "2px solid " + DC.gold : "1px solid " + DC.border,
-            background: activeSheet === "saved" ? DC.goldSoft : DC.white,
-            color: DC.gold,
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 0,
-            cursor: "pointer",
-            fontSize: 15,
-            flexShrink: 0,
-            boxShadow: activeSheet === "saved" ? "0 2px 6px rgba(0,0,0,.08)" : "none"
-          }}
-        >
-          ⭐
-        </button>
-      )}
+        <ListingsCalendarButton DC={DC} />
+      </div>
     </div>
   </div>;
 }
