@@ -4,6 +4,7 @@ import { getCachedAuthUser } from "../../shared/services/sessionCacheService.js"
 import { removeListingMediaUrls } from "./mediaService.js";
 import { formatListingTimeAgo } from "../../shared/utils/time.js";
 import { getAnonymousDeviceId } from "../../shared/utils/deviceId.js";
+import { expandCategoryFilterValues } from "../../shared/utils/categoryGroups.js";
 
 function handleError(error, context) {
   if (error) {
@@ -654,7 +655,7 @@ export async function fetchPriceAnalysisSamples({ city, category, typeVariants }
       .eq("status", "active")
       .eq("admin_status", "approved")
       .eq("city", city)
-      .eq("category", category)
+      .in("category", expandCategoryFilterValues(category))
       .in("type", typeVariants)
       .gt("price", 0)
       .lte("created_at", new Date().toISOString())
@@ -801,9 +802,7 @@ function normalizeTextSearchValue(value) {
 
 function getCategoryFilterValues(value) {
   if (!isFilledFilterValue(value)) return [];
-  const v = String(value || "").trim();
-  if (v === "محل" || v === "محل تجاري") return ["محل تجاري", "محل"];
-  return [v];
+  return expandCategoryFilterValues(value);
 }
 
 function filterNumber(value) {
