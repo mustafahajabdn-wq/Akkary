@@ -117,7 +117,7 @@ export async function adminFetchJson(url, body) {
   });
   const data = await response.json().catch(() => null);
   if (!response.ok) {
-    const error = new Error(data?.error || "تعذر تنفيذ الطلب");
+    const error = new Error(data?.error || data?.message || "تعذر تنفيذ الطلب");
     error.status = response.status;
     throw error;
   }
