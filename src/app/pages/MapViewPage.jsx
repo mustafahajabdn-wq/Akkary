@@ -5,6 +5,7 @@ import { FilterBar } from "../components/common/FilterBar.jsx";
 import { getDistricts as getDistrictsCache, getDistrictByName, getVillages } from "../services/geoCache.js";
 import { ensureLeafletLoaded } from "../../shared/utils/leafletLoader.js";
 import { applyListingFilters } from "../../shared/utils/listingFilters.js";
+import { expandCategoryFilterValues } from "../../shared/utils/categoryGroups.js";
 import { fetchUserSavedSearches, createSavedSearch } from "../services/savedSearchService.js";
 import { fetchPropertyFieldOptions } from "../services/propertyService.js";
 import { getCurrentUserId } from "../services/authService.js";
@@ -64,9 +65,7 @@ function isFilledFilterValue(value) {
 
 function getCategoryFilterValues(value) {
   if (!isFilledFilterValue(value)) return [];
-  const v = String(value || "").trim();
-  if (v === "محل" || v === "محل تجاري") return ["محل تجاري", "محل"];
-  return [v];
+  return expandCategoryFilterValues(value);
 }
 
 function buildAreaRangeOrFilter(minArea, maxArea) {
