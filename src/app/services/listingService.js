@@ -587,6 +587,33 @@ function damascusDayRangeUtc(year, month, day = 1, days = null) {
   return { start: new Date(start).toISOString(), end: new Date(end).toISOString() };
 }
 
+// أعداد الإعلانات بحسب الموقع لفلتر المدينة/الحي/القرية:
+// بلا مدينة -> أعداد المدن، بمدينة -> أعداد أحيائها، بحي -> أعداد قراه.
+// نفس معيار الظهور العام، أعمدة موقع فقط.
+export async function fetchLocationCounts({ city = "", district = "" } = {}) {
+  const sb = getSupabase();
+  if (!sb) return {};
+  const field = !city ? "city" : !district ? "district" : "village";
+  const counts = {};
+  const PAGE = 1000;
+  for (let offset = 0; offset < 20000; offset += PAGE) {
+    let q = sb.from("listings").select(field)
+      .eq("status", "active").eq("admin_status", "approved")
+      .lte("created_at", new Date().toISOString())
+      .or(`expires_at.is.null,expires_at.gte.${new Date().toISOString().slice(0, 10)}`);
+    if (city) q = q.eq("city", city);
+    if (district) q = q.eq("district", district);
+    const { data, error } = await q.range(offset, offset + PAGE - 1);
+    if (error) throw new Error(error.message || "fetchLocationCounts");
+    for (const row of data || []) {
+      const name = String(row[field] || "").trim();
+      if (name) counts[name] = (counts[name] || 0) + 1;
+    }
+    if (!data || data.length < PAGE) break;
+  }
+  return counts;
+}
+
 export async function fetchListingCountsByDay(year, month) {
   const sb = getSupabase();
   if (!sb) return {};
