@@ -8,6 +8,7 @@ import { CC } from "../../styles/componentStyles.js";
 import { LazyImage } from "./LazyImage.jsx";
 import { CurrencyTag, OwnershipTag, OfficeBadge } from "./Badges.jsx";
 import { isListingViewed } from "../../utils/viewedListings.js";
+import { formatPricePerMeterBadge } from "../../utils/priceAnalysis.js";
 
 function CardMedia({
   item,
@@ -27,7 +28,7 @@ function CardMedia({
     s1: (isWant, DC) => ({
       width: 130,
       height: 130,
-      background: isWant ? "#FFFBEB" : DC.bg2,
+      background: isWant ? DC.goldSoft : DC.bg2,
       flexShrink: 0,
       position: "relative",
       overflow: "hidden"
@@ -109,7 +110,7 @@ function CardMedia({
 
   return <div style={sx.s1(isWant, DC)}>
       {hasVideo ? <video src={item.video_url} preload="metadata" muted playsInline style={sx.s2} /> : hasPhoto ? <LazyImage src={photoSrc} alt="" style={sx.s3} /> : <div style={sx.s4}>
-          <IslamicPattern opacity={0.1} color={C.primary} width={100} height={100} />
+          <IslamicPattern opacity={0.1} color={DC.primary} width={100} height={100} />
           <span style={S.relZ1}>{isWant ? "🔍" : emoji}</span>
         </div>}
 
@@ -178,11 +179,10 @@ function ListingCard({
   // كل بطاقة سبق فتحها تبقى بلون باهت مختلف قليلاً حتى يعرف المستخدم
   // ما شاهده مما لم يشاهده بعد، دون إطار صارخ، وبنسخة للوضع الليلي.
   const isViewed = highlightViewed && isListingViewed(item.id);
-  const isDarkCard = String(DC.white || "").toLowerCase() !== "#ffffff";
   const cardStyle = isViewed ? {
     ...CC.listingCard(DC, isWant),
-    background: isDarkCard ? "#24382B" : "#EEF3EF",
-    border: `1px solid ${isDarkCard ? "#31483A" : "#D8E2DA"}`
+    background: DC.viewedBg,
+    border: `1px solid ${DC.viewedBorder}`
   } : CC.listingCard(DC, isWant);
 
   const isFaved = favs?.includes(Number(item.id)) || favs?.includes(String(item.id));
@@ -202,9 +202,9 @@ function ListingCard({
     "شاليه": "🏖️",
     "سكن طلاب": "🎓"
   }[categoryKey] || "🏠";
-  const typeStyle = getListingTypeStyle(item.type);
+  const typeStyle = getListingTypeStyle(item.type, DC);
   const typeLabel = typeStyle.label;
-  const typeColor = typeStyle.color;
+  const typeColor = typeStyle.strong || typeStyle.color;
   const priceValue = item.price ?? item.price_num ?? null;
   const hasPrice = priceValue !== null && priceValue !== undefined && priceValue !== "" && Number(priceValue) !== 0;
   const areaValue = item.total_area ?? item.net_area ?? item.land_area ?? null;
@@ -264,15 +264,28 @@ function ListingCard({
           </a>
 
           <div style={S.rowCenterGap4Overflow}>
-            <span style={CC.listingPrice}>
+            <span style={CC.listingPrice(DC)}>
               {hasPrice ? isWant ? `حتى ${priceValue}` : priceValue : cardSettings.showPriceOnContact !== false ? "السعر عند التواصل" : "—"}
             </span>
 
-            {hasPrice && <span style={CC.listingCurrency}>
+            {hasPrice && <span style={CC.listingCurrency(DC)}>
                 {item.currency || "USD"}
               </span>}
 
-            {!isWant && (item.type === "rent" || item.type === "lease") && hasPrice && <span style={CC.listingRentSuffix}>/شهر</span>}
+            {!isWant && (item.type === "rent" || item.type === "lease") && hasPrice && <span style={CC.listingRentSuffix(DC)}>/شهر</span>}
+
+            {hasPrice && !isWant && formatPricePerMeterBadge(item) && <span style={{
+                fontSize: 10,
+                fontWeight: 800,
+                color: DC.primary,
+                background: DC.primarySoft,
+                borderRadius: 20,
+                padding: "2px 7px",
+                whiteSpace: "nowrap",
+                flexShrink: 0
+              }}>
+                {formatPricePerMeterBadge(item)}
+              </span>}
           </div>
 
           <div style={sx.s2}>
@@ -286,7 +299,7 @@ function ListingCard({
           </div>
 
           {ownershipText && item.type !== "want_rent" && <div style={sx.s3}>
-              <span style={CC.ownershipPill}>
+              <span style={CC.ownershipPill(DC)}>
                 📋{ownershipText}
               </span>
             </div>}
@@ -306,15 +319,15 @@ function ListingCard({
           </div>
 
           {cardSettings.showSellerName !== false && mode !== "owner" && <div style={S.rowCenterGap4Overflow}>
-              <div style={CC.sellerAvatar(item.accountType)}>
+              <div style={CC.sellerAvatar(item.accountType, DC)}>
                 {sellerInit}
               </div>
 
-              <span style={CC.sellerName}>
+              <span style={CC.sellerName(DC)}>
                 {sellerName}
               </span>
 
-              {item.verified && <span style={CC.verifiedTick}>✓</span>}
+              {item.verified && <span style={CC.verifiedTick(DC)}>✓</span>}
 
               <OfficeBadge type={item.accountType} />
             </div>}
@@ -330,8 +343,8 @@ function ListingCard({
           const pct = Math.max(0, Math.min(100, Math.round(rem / totalDays * 100)));
           const expired = rem <= 0;
           const urgent = rem <= 7;
-          const color = expired ? "#EF4444" : urgent ? "#C8952A" : C.primary;
-          const bg = expired ? "#FEF2F2" : urgent ? "#FFFBEB" : "#F0FDF4";
+          const color = expired ? DC.danger : urgent ? DC.gold : DC.primary;
+          const bg = expired ? DC.dangerSoft : urgent ? DC.warnSoft : DC.successSoft;
           const label = expired ? "⚠️ انتهى" : urgent ? "⏳ قريب" : "🟢 جديد";
           return <div style={CC.expiryBox(bg, urgent, expired)}>
                 <div style={CC.expiryHead}>
@@ -356,8 +369,8 @@ function ListingCard({
       }} style={CC.ownerActionButton({
         borderRadius: 0,
         borderLeft: `1px solid ${DC.border}`,
-        background: "#FFFBEB",
-        color: "#C8952A"
+        background: DC.goldSoft,
+        color: DC.gold
       })}>
               🔄 تجديد
             </button>}
@@ -367,7 +380,7 @@ function ListingCard({
         onEdit(item);
       }} style={CC.ownerActionButton({
         borderLeft: `1px solid ${DC.border}`,
-        background: "#F9FAFB",
+        background: DC.neutralSoft,
         color: DC.text
       })}>
               ✏️ تعديل
@@ -378,8 +391,8 @@ function ListingCard({
         onToggleStatus(item);
       }} style={CC.ownerActionButton({
         borderLeft: `1px solid ${DC.border}`,
-        background: item.status === "active" ? "#FEF3C7" : "#E8F4F0",
-        color: item.status === "active" ? "#92400E" : "#1A4A2E"
+        background: item.status === "active" ? DC.goldSoft : DC.primarySoft,
+        color: item.status === "active" ? DC.gold : DC.primary
       })}>
               {item.status === "active" ? "🙈 إخفاء" : "👁 إظهار"}
             </button>}
@@ -388,8 +401,8 @@ function ListingCard({
         e.stopPropagation();
         onDelete(item);
       }} style={CC.ownerActionButton({
-        background: "#FEF2F2",
-        color: "#EF4444"
+        background: DC.dangerSoft,
+        color: DC.danger
       })}>
               🗑️ حذف
             </button>}
@@ -400,8 +413,8 @@ function ListingCard({
         e.stopPropagation();
         onHide(item);
       }} style={CC.adminActionButton(DC, {
-        background: item.status === "hidden" ? "#E8F4F0" : "#F3F4F6",
-        color: item.status === "hidden" ? "#1A4A2E" : "#374151"
+        background: item.status === "hidden" ? DC.primarySoft : DC.neutralSoft,
+        color: item.status === "hidden" ? DC.primary : DC.text2
       })}>
               {item.status === "hidden" ? "👁" : "🙈"}
             </button>}
@@ -409,8 +422,8 @@ function ListingCard({
         e.stopPropagation();
         onUnflag(item);
       }} style={CC.adminActionButton(DC, {
-        background: item.admin_status === "flagged" ? "#EFF6FF" : item.admin_status === "hidden_by_reports" ? "#F0FDF4" : "#FFF7ED",
-        color: item.admin_status === "flagged" ? "#2563EB" : item.admin_status === "hidden_by_reports" ? "#15803D" : "#C2410C"
+        background: item.admin_status === "flagged" ? DC.infoSoft : item.admin_status === "hidden_by_reports" ? DC.successSoft : DC.warnSoft,
+        color: item.admin_status === "flagged" ? DC.info : item.admin_status === "hidden_by_reports" ? DC.success : DC.warn
       })}>
               {item.admin_status === "flagged" ? "👁 إظهار إداري" : item.admin_status === "hidden_by_reports" ? "🟢 إعادة نشر بعد المراجعة" : "🚫 إخفاء إداري"}
             </button>}
@@ -418,8 +431,8 @@ function ListingCard({
         e.stopPropagation();
         onApprove(item);
       }} style={CC.adminActionButton(DC, {
-        background: "#F0FDF4",
-        color: "#16A34A"
+        background: DC.successSoft,
+        color: DC.success
       })}>
               ✅ قبول
             </button>}
@@ -427,8 +440,8 @@ function ListingCard({
         e.stopPropagation();
         onReject(item);
       }} style={CC.adminActionButton(DC, {
-        background: "#FEF2F2",
-        color: "#EF4444"
+        background: DC.dangerSoft,
+        color: DC.danger
       })}>
               ❌ رفض
             </button>}
@@ -437,8 +450,8 @@ function ListingCard({
         onDelete(item);
       }} style={CC.adminActionButton(DC, {
         borderLeft: undefined,
-        background: "#FEE2E2",
-        color: "#991B1B"
+        background: DC.dangerSoft,
+        color: DC.danger
       })}>
               🗑️ حذف
             </button>}
@@ -446,8 +459,8 @@ function ListingCard({
         e.stopPropagation();
         onEdit(item);
       }} style={CC.adminActionButton(DC, {
-        background: "#EFF6FF",
-        color: "#2563EB"
+        background: DC.infoSoft,
+        color: DC.info
       })}>
               ✏️ تعديل كامل
             </button>}
@@ -459,8 +472,8 @@ function ListingCard({
         onApprovePending(item);
       }} style={CC.pendingActionButton({
         borderLeft: `1px solid ${DC.border}`,
-        background: "#F0FDF4",
-        color: "#16A34A"
+        background: DC.successSoft,
+        color: DC.success
       })}>
               ✅ موافقة
             </button>}
@@ -469,8 +482,8 @@ function ListingCard({
         e.stopPropagation();
         onRejectPending(item);
       }} style={CC.pendingActionButton({
-        background: "#FEF2F2",
-        color: "#EF4444"
+        background: DC.dangerSoft,
+        color: DC.danger
       })}>
               ❌ رفض
             </button>}
@@ -478,9 +491,9 @@ function ListingCard({
         e.stopPropagation();
         onDeletePending(item);
       }} style={CC.pendingActionButton({
-        borderRight: "1px solid #FEE2E2",
-        background: "#FFF1F2",
-        color: "#9B1C1C"
+        borderRight: `1px solid ${DC.border}`,
+        background: DC.dangerSoft,
+        color: DC.danger
       })}>
               🗑 حذف
             </button>}

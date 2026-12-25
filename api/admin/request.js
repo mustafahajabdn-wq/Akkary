@@ -34,6 +34,7 @@ const ALLOWED_REST_TABLES = new Set([
   "push_subscriptions",
   "reports",
   "saved_searches",
+  "stories",
   "villages",
 ]);
 
@@ -158,6 +159,10 @@ function assertAllowedAdminRequest({ path, method, role, allowedPages }) {
       if (!hasAllowedPage(allowedPages, "adminPropertyFields", "adminSettings")) {
         fail(403, "Updating match opt-outs requires the property fields permission");
       }
+    }
+    // الحالات: إشراف المدير الكامل فقط، قراءة وحذفاً.
+    if (tableName === "stories" && !isFullAdmin) {
+      fail(403, "Stories moderation requires a full admin role");
     }
     // بلاغات إشكال الملكية: الكتابة بنفس صلاحية إعدادات التطبيق.
     if (tableName === "ownership_reports" && upperMethod !== "GET" && !isFullAdmin) {

@@ -8,7 +8,8 @@ import { mergeStyles } from "./primitives.js";
 export const M = {
   centerCard: {
     position: "relative",
-    background: C.white,
+    background: "var(--aq-surface)",
+    color: "var(--aq-text)",
     borderRadius: 20,
     margin: "0 20px",
     width: "100%",
@@ -16,7 +17,8 @@ export const M = {
   },
   centerCardWide: {
     position: "relative",
-    background: C.white,
+    background: "var(--aq-surface)",
+    color: "var(--aq-text)",
     borderRadius: 20,
     margin: "0 16px",
     width: "100%",
@@ -38,6 +40,7 @@ export const M = {
     margin: `0 auto ${marginBottom}px`
   }),
   titleCenter: {
+    color: "var(--aq-text)",
     textAlign: "center",
     fontWeight: 800,
     fontSize: 16,
@@ -58,27 +61,27 @@ export const M = {
   infoTextCenter: {
     textAlign: "center",
     fontSize: 10,
-    color: C.text3,
+    color: "var(--aq-text-muted)",
     marginTop: 10
   },
   successBox: {
-    background: "#F0FDF4",
-    border: "1px solid #BBF7D0",
+    background: "var(--aq-success-soft)",
+    border: "1px solid var(--aq-success)",
     borderRadius: 8,
     padding: "8px 12px",
     marginBottom: 14,
     fontSize: 11,
-    color: "#166534",
+    color: "var(--aq-success)",
     textAlign: "center"
   },
   errorBox: {
-    background: "#FEF2F2",
-    border: "1px solid #FECACA",
+    background: "var(--aq-danger-soft)",
+    border: "1px solid var(--aq-danger)",
     borderRadius: 8,
     padding: "8px 12px",
     marginTop: 8,
     fontSize: 12,
-    color: "#DC2626",
+    color: "var(--aq-danger)",
     textAlign: "center"
   },
   confirmCard: {
@@ -114,6 +117,7 @@ export const M = {
     outline: "none",
     direction: "rtl",
     background: theme.white,
+    color: theme.text,
     boxSizing: "border-box"
   }, extra),
   textarea: (theme = C, height = 70, extra = null) => mergeStyles({
@@ -130,7 +134,7 @@ export const M = {
     background: theme.bg,
     color: theme.text
   }, extra),
-  primaryButton: (bg = C.primary, extra = null) => mergeStyles({
+  primaryButton: (bg = C.primaryStrong, extra = null) => mergeStyles({
     padding: "11px 28px",
     background: bg,
     color: "white",
@@ -149,12 +153,12 @@ export const M = {
     fontFamily: "Tajawal, sans-serif",
     cursor: "pointer"
   }, extra),
-  chipButton: (theme = C, active, activeBg = "#E8F4F0", activeColor = C.primary, extra = null) => mergeStyles({
+  chipButton: (theme = C, active, activeBg, activeColor, extra = null) => mergeStyles({
     padding: "7px 13px",
     borderRadius: 20,
-    border: active ? `2px solid ${activeColor}` : `1px solid ${theme.border}`,
-    background: active ? activeBg : theme.bg,
-    color: active ? activeColor : theme.text2,
+    border: active ? `2px solid ${activeColor || theme.primary}` : `1px solid ${theme.border}`,
+    background: active ? (activeBg || theme.primarySoft) : theme.bg,
+    color: active ? (activeColor || theme.primary) : theme.text2,
     fontSize: 12,
     fontWeight: active ? 800 : 500,
     cursor: "pointer",
@@ -174,12 +178,12 @@ export const M = {
     cursor: "pointer",
     fontFamily: "inherit"
   }),
-  optionButton: (theme = C, active = false, activeColor = C.primary, activeBg = "#E8F4F0") => ({
+  optionButton: (theme = C, active = false, activeColor, activeBg) => ({
     padding: "10px 14px",
     borderRadius: 10,
-    border: active ? `2px solid ${activeColor}` : `1px solid ${theme.border}`,
-    background: active ? activeBg : theme.bg,
-    color: active ? activeColor : theme.text2,
+    border: active ? `2px solid ${activeColor || theme.primary}` : `1px solid ${theme.border}`,
+    background: active ? (activeBg || theme.primarySoft) : theme.bg,
+    color: active ? (activeColor || theme.primary) : theme.text2,
     fontSize: 13,
     fontWeight: active ? 700 : 500,
     fontFamily: "inherit",

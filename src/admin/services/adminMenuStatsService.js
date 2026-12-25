@@ -1,4 +1,4 @@
-import { adminCount } from "./adminApi.js";
+import { adminCount, adminFetchJson } from "./adminApi.js";
 
 export async function fetchAdminDashboardCounts() {
   const twoMinsAgo = new Date(Date.now() - 120000).toISOString();
@@ -9,14 +9,20 @@ export async function fetchAdminDashboardCounts() {
     activeListings,
     onlineProfiles,
     pendingAds,
-    pendingUpgradeRequests
+    pendingUpgradeRequests,
+    supportUnread
   ] = await Promise.all([
     adminCount("/rest/v1/listings?admin_status=eq.pending&select=id"),
     adminCount("/rest/v1/reports?status=eq.pending&select=id"),
     adminCount("/rest/v1/listings?status=eq.active&admin_status=eq.approved&select=id"),
     adminCount(`/rest/v1/profiles?last_seen_at=gte.${twoMinsAgo}&select=id`),
     adminCount("/rest/v1/ads?status=eq.pending&select=id"),
-    adminCount("/rest/v1/account_upgrade_requests?status=eq.pending&select=id")
+    adminCount("/rest/v1/account_upgrade_requests?status=eq.pending&select=id"),
+    // عدّاد الدعم للمدير الكامل؛ قبل تشغيل SQL أو لغيره يعود صفراً
+    // ولا يكسر بقية عدّادات قائمة الإدارة.
+    adminFetchJson("/api/support-chat", { action: "admin_unread_count" })
+      .then(data => Number(data?.unread || 0))
+      .catch(() => 0)
   ]);
 
   return {
@@ -25,6 +31,7 @@ export async function fetchAdminDashboardCounts() {
     activeListingsCount: activeListings || 0,
     onlineCount: onlineProfiles || 0,
     pendingAdsCount: pendingAds || 0,
-    pendingUpgradeRequestsCount: pendingUpgradeRequests || 0
+    pendingUpgradeRequestsCount: pendingUpgradeRequests || 0,
+    supportUnreadCount: supportUnread || 0
   };
 }

@@ -12,6 +12,8 @@ export const adminRoutePaths = {
   adminInvestmentOpportunities: "/admin/investment-opportunities",
   adminMatchOptouts: "/admin/match-optouts",
   adminOwnershipReports: "/admin/ownership-reports",
+  adminSupport: "/admin/support",
+  adminStories: "/admin/stories",
   adminRestrictedAreas: "/admin/restricted-areas",
   adminReports: "/admin/reports",
   adminBroadcast: "/admin/broadcast",

@@ -17,7 +17,7 @@ import { fetchPropertyTypes, fetchPropertyFieldOptions, fetchAppSettings } from 
 import { fetchActiveAds } from "../services/adService.js";
 import { fetchUserSavedSearches, createSavedSearch, deleteSavedSearch } from "../services/savedSearchService.js";
 import { getCurrentUserId } from "../services/authService.js";
-import { incrementAdImpressions } from "../services/listingService.js";
+import { incrementAdImpressions, fetchListingDetail } from "../services/listingService.js";
 import { S } from "../../shared/styles/primitives.js";
 import { formatListingTimeAgo } from "../../shared/utils/time.js";
 
@@ -305,8 +305,8 @@ function HomePage({
       minHeight: "100vh",
       paddingBottom: 80
     }),
-    s2: C => ({
-      background: C.primary,
+    s2: DC => ({
+      background: DC.isDark ? "linear-gradient(160deg,#16241B,#1E3327)" : DC.primary,
       padding: "48px 20px 50px",
       position: "relative",
       overflow: "hidden"
@@ -325,17 +325,17 @@ function HomePage({
     },
     s5: {
       fontSize: 11,
-      color: "rgba(255,255,255,0.5)",
+      color: "rgba(255,255,255,0.68)",
       letterSpacing: 1,
       marginBottom: 2
     },
-    s6: C => ({
+    s6: DC => ({
       fontSize: 26,
       fontWeight: 900,
-      color: C.white
+      color: DC.isDark ? DC.text : "#FFFFFF"
     }),
-    s7: C => ({
-      color: C.gold2
+    s7: DC => ({
+      color: DC.gold2
     }),
     s8: {
       position: "relative",
@@ -373,7 +373,7 @@ function HomePage({
       fontSize: 16,
       cursor: "pointer"
     },
-    s11: C => ({
+    s11: DC => ({
       position: "absolute",
       top: 4,
       right: 4,
@@ -381,7 +381,7 @@ function HomePage({
       height: 8,
       borderRadius: "50%",
       background: "#EF4444",
-      border: "1.5px solid " + C.primary
+      border: "1.5px solid " + (DC.isDark ? "#1E3327" : DC.primary)
     }),
     s12: {
       width: 36,
@@ -405,9 +405,10 @@ function HomePage({
       justifyContent: "center",
       flexShrink: 0
     },
-    s14: C => ({
+    s14: DC => ({
       flex: 1,
-      background: C.white,
+      background: DC.white,
+      border: DC.isDark ? "1px solid " + DC.border : "none",
       borderRadius: 12,
       padding: "11px 14px",
       display: "flex",
@@ -416,13 +417,13 @@ function HomePage({
       cursor: "pointer",
       boxShadow: "0 4px 20px rgba(0,0,0,0.2)"
     }),
-    s15: C => ({
+    s15: DC => ({
       fontSize: 16,
-      color: C.text3
+      color: DC.text3
     }),
-    s16: C => ({
+    s16: DC => ({
       fontSize: 13,
-      color: C.text3,
+      color: DC.text3,
       flex: 1
     }),
     s17: {
@@ -430,10 +431,10 @@ function HomePage({
       alignItems: "center",
       gap: 6
     },
-    s18: (filters, C) => ({
+    s18: (filters, DC) => ({
       fontSize: 11,
-      color: filters._newOnly ? "#fff" : C.primary,
-      background: filters._newOnly ? C.primary : "none",
+      color: filters._newOnly ? "#fff" : DC.primary,
+      background: filters._newOnly ? DC.primaryStrong : "none",
       border: "none",
       borderRadius: 20,
       padding: filters._newOnly ? "4px 10px" : "0",
@@ -496,10 +497,10 @@ function HomePage({
       fontWeight: 700,
       marginTop: 10
     },
-    s29: C => ({
+    s29: DC => ({
       marginTop: 12,
       padding: "9px 22px",
-      background: C.primary,
+      background: DC.primaryStrong,
       color: "white",
       border: "none",
       borderRadius: 9,
@@ -1092,7 +1093,7 @@ function HomePage({
         }}>
           <div style={{
             width: 36, height: 36, borderRadius: "50%",
-            background: "#1A4A2E", color: "#fff",
+            background: DC.primaryStrong, color: "#fff",
             display: "flex", alignItems: "center", justifyContent: "center",
             fontSize: 18, opacity: ptrActive ? 1 : Math.min(ptrY / PTR_THRESHOLD, 1),
             animation: ptrActive ? "ptr-spin 0.7s linear infinite" : "none",
@@ -1101,7 +1102,7 @@ function HomePage({
           </div>
         </div>
       )}
-      <div style={sx.s2(C)}>
+      <div style={sx.s2(DC)}>
         <IslamicPattern opacity={0.1} color="#FFFFFF" />
         <div style={sx.s3}>
           <Star size={30} color={C.gold2} />
@@ -1111,8 +1112,8 @@ function HomePage({
           <div style={sx.s4}>
             <div>
               <div style={sx.s5}>تطبيق طابو أخضر العقاري</div>
-              <div style={sx.s6(C)}>
-                طابو <span style={sx.s7(C)}>أخضر</span>
+              <div style={sx.s6(DC)}>
+                طابو <span style={sx.s7(DC)}>أخضر</span>
               </div>
             </div>
 
@@ -1128,7 +1129,7 @@ function HomePage({
 
               <button onClick={() => setPage("favs")} style={sx.s10}>
                 🤍
-                {favs.length > 0 && <div style={sx.s11(C)} />}
+                {favs.length > 0 && <div style={sx.s11(DC)} />}
               </button>
 
               <button onClick={() => setDark(d => !d)} style={sx.s12}>
@@ -1142,9 +1143,9 @@ function HomePage({
               🗺️
             </button>
 
-            <div onClick={() => setPage("search")} style={sx.s14(C)}>
-              <span style={sx.s15(C)}>🔍</span>
-              <span style={sx.s16(C)}>بحث في الإعلانات...</span>
+            <div onClick={() => setPage("search")} style={sx.s14(DC)}>
+              <span style={sx.s15(DC)}>🔍</span>
+              <span style={sx.s16(DC)}>بحث في الإعلانات...</span>
             </div>
           </div>
         </div>
@@ -1271,6 +1272,20 @@ function HomePage({
               }
             }}
             onViewed={markStoryViewed}
+            currentUserId={user?.id || null}
+            onRequireLogin={() => {
+              setViewingStories(null);
+              setPage("login");
+            }}
+            onOpenListing={async listingId => {
+              try {
+                const data = await fetchListingDetail(listingId);
+                if (data) {
+                  setViewingStories(null);
+                  openDetail(data, "home");
+                }
+              } catch {}
+            }}
           />
         )}
 
@@ -1418,7 +1433,7 @@ function HomePage({
               <>
                 <div style={S.font40}>🔍</div>
                 <div style={sx.s28}>لا توجد نتائج</div>
-                <button onClick={clearFilters} style={sx.s29(C)}>
+                <button onClick={clearFilters} style={sx.s29(DC)}>
                   مسح الفلاتر
                 </button>
               </>

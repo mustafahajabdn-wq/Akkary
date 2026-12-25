@@ -14,10 +14,18 @@
   --aq-primary: #1A4A2E;
   --aq-primary-2: #2D6B45;
   --aq-primary-soft: #E8F4F0;
+  --aq-primary-strong: #1A4A2E;
   --aq-gold: #C8952A;
   --aq-gold-2: #E8B84B;
+  --aq-gold-soft: #FEF3C7;
   --aq-danger: #DC2626;
   --aq-danger-soft: #FEF2F2;
+  --aq-info: #2563EB;
+  --aq-info-soft: #EFF6FF;
+  --aq-warn: #B45309;
+  --aq-warn-soft: #FFFBEB;
+  --aq-success: #15803D;
+  --aq-success-soft: #F0FDF4;
   --aq-text: #1A1A1A;
   --aq-text-2: #5A5A5A;
   --aq-text-muted: #A0A0A0;
@@ -61,31 +69,62 @@
    - gold دافئ (#D8B45A) للعناصر المهمة
    ----------------------------------------------------------------------- */
 [data-theme="dark"] {
-  --aq-bg: #071F14;
-  --aq-bg-2: #0B2A1A;
-  --aq-surface: #10291C;
-  --aq-surface-soft: #0B2A1A;
-  --aq-primary: #3A8358;
-  --aq-primary-2: #4A9968;
-  --aq-primary-soft: rgba(58,131,88,0.18);
-  --aq-gold: #D8B45A;
-  --aq-gold-2: #E8C778;
-  --aq-danger: #F87171;
-  --aq-danger-soft: rgba(248,113,113,0.15);
-  --aq-text: rgba(255,255,255,0.92);
-  --aq-text-2: rgba(255,255,255,0.75);
-  --aq-text-muted: rgba(255,255,255,0.55);
-  --aq-slate-50: #10291C;
-  --aq-slate-100: #0B2A1A;
-  --aq-slate-200: rgba(255,255,255,0.08);
-  --aq-slate-500: rgba(255,255,255,0.75);
-  --aq-slate-900: rgba(255,255,255,0.92);
-  --aq-border: rgba(255,255,255,0.08);
-  --aq-border-soft: rgba(255,255,255,0.06);
+  color-scheme: dark;
+  --aq-bg: #111713;
+  --aq-bg-2: #212B24;
+  --aq-surface: #1A221D;
+  --aq-surface-soft: #212B24;
+  --aq-primary: #6FB98C;
+  --aq-primary-2: #8CC7A4;
+  --aq-primary-soft: rgba(111,185,140,0.14);
+  --aq-primary-strong: #35734E;
+  --aq-gold: #D8B56A;
+  --aq-gold-2: #E3C98C;
+  --aq-gold-soft: rgba(216,181,106,0.14);
+  --aq-danger: #F19A91;
+  --aq-danger-soft: rgba(241,154,145,0.13);
+  --aq-info: #93BEE8;
+  --aq-info-soft: rgba(147,190,232,0.13);
+  --aq-warn: #E3B86B;
+  --aq-warn-soft: rgba(227,184,107,0.13);
+  --aq-success: #7FC98F;
+  --aq-success-soft: rgba(127,201,143,0.13);
+  --aq-text: #DDE5DE;
+  --aq-text-2: #AEB9B1;
+  --aq-text-muted: #8B988F;
+  --aq-slate-50: #1A221D;
+  --aq-slate-100: #212B24;
+  --aq-slate-200: #344239;
+  --aq-slate-500: #AEB9B1;
+  --aq-slate-900: #DDE5DE;
+  --aq-border: #344239;
+  --aq-border-soft: #2A352E;
 
-  --aq-shadow-soft: 0 1px 4px rgba(0,0,0,0.40);
-  --aq-shadow-card: 0 6px 20px rgba(0,0,0,0.45);
-  --aq-shadow-modal: 0 -8px 32px rgba(0,0,0,0.60);
+  --aq-shadow-soft: 0 1px 4px rgba(0,0,0,0.35);
+  --aq-shadow-card: 0 6px 20px rgba(0,0,0,0.40);
+  --aq-shadow-modal: 0 -8px 32px rgba(0,0,0,0.55);
+}
+
+/* عناصر أصلية مريحة ليلاً: حقول، تلميح، تحديد، تمرير */
+[data-theme="dark"] input,
+[data-theme="dark"] textarea,
+[data-theme="dark"] select {
+  color-scheme: dark;
+}
+[data-theme="dark"] ::placeholder {
+  color: #7E8B82;
+  opacity: 1;
+}
+[data-theme="dark"] ::selection {
+  background: rgba(111,185,140,0.35);
+  color: #EFF5F0;
+}
+[data-theme="dark"] * {
+  scrollbar-color: #3A4A40 transparent;
+}
+[data-theme="dark"] img {
+  /* تخفيف إبهار الصور الساطعة قليلاً دون تشويه ألوانها */
+  filter: brightness(0.96);
 }
 
 /* انتقال ناعم بين الوضعين */
@@ -229,7 +268,7 @@ canvas {
 }
 
 .aq-btn-primary {
-  background: var(--aq-primary);
+  background: var(--aq-primary-strong);
   color: #fff;
 }
 

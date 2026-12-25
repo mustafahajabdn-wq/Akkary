@@ -553,6 +553,101 @@ export async function fetchApprovedActiveListingsCount() {
   return count || 0;
 }
 
+// تقويم الإعلانات: عدد المنشور كل يوم من شهر، بتوقيت دمشق (UTC+3 ثابت).
+// نفس معيار الظهور العام: نشط معتمد غير منتهٍ، حتى يطابق العددُ قائمة اليوم.
+const DAMASCUS_OFFSET_MS = 3 * 60 * 60 * 1000;
+
+function damascusDayRangeUtc(year, month, day = 1, days = null) {
+  const start = Date.UTC(year, month - 1, day) - DAMASCUS_OFFSET_MS;
+  const end = days === null
+    ? Date.UTC(year, month, 1) - DAMASCUS_OFFSET_MS
+    : start + days * 86400000;
+  return { start: new Date(start).toISOString(), end: new Date(end).toISOString() };
+}
+
+export async function fetchListingCountsByDay(year, month) {
+  const sb = getSupabase();
+  if (!sb) return {};
+  const { start, end } = damascusDayRangeUtc(year, month);
+  const counts = {};
+  const PAGE = 1000;
+  for (let offset = 0; ; offset += PAGE) {
+    const { data, error } = await sb
+      .from("listings")
+      .select("created_at")
+      .eq("status", "active")
+      .eq("admin_status", "approved")
+      .gte("created_at", start)
+      .lt("created_at", end)
+      .lte("created_at", new Date().toISOString())
+      .or(`expires_at.is.null,expires_at.gte.${new Date().toISOString().slice(0, 10)}`)
+      .order("created_at", { ascending: true })
+      .range(offset, offset + PAGE - 1);
+    if (error) throw new Error(error.message || "fetchListingCountsByDay");
+    for (const row of data || []) {
+      const day = new Date(new Date(row.created_at).getTime() + DAMASCUS_OFFSET_MS).getUTCDate();
+      counts[day] = (counts[day] || 0) + 1;
+    }
+    if (!data || data.length < PAGE) break;
+  }
+  return counts;
+}
+
+export async function fetchListingsByDay(year, month, day, { limit = 50, offset = 0 } = {}) {
+  const sb = getSupabase();
+  if (!sb) return { items: [], total: 0 };
+  const { start, end } = damascusDayRangeUtc(year, month, day, 1);
+  const { data, count, error } = await sb
+    .from("listings")
+    .select(
+      "id,title,price,currency,type,category,city,district,rooms,salle,net_area,total_area,land_area,ownership,created_at,expires_at,status,admin_status,video_url,profiles(name,verified,account_type),listing_images(url,is_main)",
+      { count: "exact" }
+    )
+    .eq("status", "active")
+    .eq("admin_status", "approved")
+    .gte("created_at", start)
+    .lt("created_at", end)
+    .lte("created_at", new Date().toISOString())
+    .or(`expires_at.is.null,expires_at.gte.${new Date().toISOString().slice(0, 10)}`)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(offset, offset + limit - 1);
+  if (error) throw new Error(error.message || "fetchListingsByDay");
+  return { items: (data || []).map(mapListingSummary), total: count || 0 };
+}
+
+// عيّنات تحليل السعر: إعلانات نشطة معتمدة غير منتهية من المدينة والفئة
+// والنوع نفسه، بسعر موجب. أعمدة عامة فقط: لا هاتف ولا extra_fields.
+// التصفية الدقيقة (الحي والعملة والشاذ) في shared/utils/priceAnalysis.js.
+export async function fetchPriceAnalysisSamples({ city, category, typeVariants }) {
+  const sb = getSupabase();
+  if (!sb || !city || !category || !typeVariants?.length) return [];
+  const rows = [];
+  const PAGE = 1000;
+  for (let offset = 0; offset < 3000; offset += PAGE) {
+    const { data, error } = await sb
+      .from("listings")
+      .select(
+        "id,title,description,location_detail,shop_location,price,currency,type,category,city,district,total_area,net_area,land_area,created_at,expires_at"
+      )
+      .eq("status", "active")
+      .eq("admin_status", "approved")
+      .eq("city", city)
+      .eq("category", category)
+      .in("type", typeVariants)
+      .gt("price", 0)
+      .lte("created_at", new Date().toISOString())
+      .or(`expires_at.is.null,expires_at.gte.${new Date().toISOString().slice(0, 10)}`)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(offset, offset + PAGE - 1);
+    if (error) throw new Error(error.message || "fetchPriceAnalysisSamples");
+    rows.push(...(data || []));
+    if (!data || data.length < PAGE) break;
+  }
+  return rows;
+}
+
 export async function fetchPendingListingsCount() {
   const sb = getSupabase();
 

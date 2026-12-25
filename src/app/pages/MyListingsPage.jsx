@@ -343,6 +343,7 @@ function MyListingsPage({
     <div style={sx.s1(DC)}>
       {editing && (
         <EditListingModal
+          DC={DC}
           listing={editing}
           onClose={() => setEditing(null)}
           onSave={updated => {
@@ -362,6 +363,7 @@ function MyListingsPage({
 
       {deleting && (
         <DeleteConfirmModal
+          DC={DC}
           listing={deleting}
           onClose={() => setDeleting(null)}
           onConfirm={deleteItem}

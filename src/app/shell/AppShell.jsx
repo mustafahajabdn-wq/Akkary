@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { C } from "../../shared/constants/colors.js";
+import { C, DARK_C } from "../../shared/constants/colors.js";
 import { ADMIN_ROLES, LIMITED_ADMIN_ROLES } from "../../shared/constants/access.js";
 import { ADMIN_ID } from "../../shared/utils/env.js";
 import { loadAppData, loadCitiesFromDB } from "../../shared/utils/geo.js";
@@ -22,6 +22,7 @@ import { getPageFromPath, pageToRoute } from "./routes.js";
 import { getAppShellStyles } from "./AppShell.styles.js";
 import AppRoutes from "./AppShell.routes.jsx";
 import SeoAreaLinks from "../components/SeoAreaLinks.jsx";
+import SupportChatWidget from "../components/SupportChatWidget.jsx";
 import { AdminApp } from "./adminBoundary.jsx";
 import { trackPageView } from "../../shared/services/metaPixel.js";
 import { subscribeConversationsChanged } from "../services/messaging.js";
@@ -103,7 +104,9 @@ export default function AppShell() {
     show: false
   });
 
-  const [dark, setDark] = useState(false);
+  const [dark, setDark] = useState(() => {
+    try { return localStorage.getItem("aqari_dark") === "1"; } catch { return false; }
+  });
   const [lang, setLang] = useState("ar");
   const [loginGate, setLoginGate] = useState(false);
   const hydratingAuthUserRef = React.useRef(null);
@@ -678,16 +681,15 @@ export default function AppShell() {
     });
   }, [user?.id, user]);
 
-  const DC = useMemo(() => dark ? {
-    ...C,
-    bg: "#0F1A14",
-    bg2: "#1A2E20",
-    white: "#1E2D22",
-    border: "#2A3D30",
-    text: "#F0F0F0",
-    text2: "#B0C0B5",
-    text3: "#607060"
-  } : C, [dark]);
+  const DC = dark ? DARK_C : C;
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    document.documentElement.style.colorScheme = dark ? "dark" : "light";
+    try { localStorage.setItem("aqari_dark", dark ? "1" : "0"); } catch {}
+    document.querySelector('meta[name="theme-color"]')
+      ?.setAttribute("content", dark ? DARK_C.bg : C.primary);
+  }, [dark]);
 
   const sx = useMemo(() => getAppShellStyles(DC, lang), [DC, lang]);
 
@@ -892,6 +894,14 @@ export default function AppShell() {
         sx={sx}
         onClose={() => setShowDeniedNotif(false)}
       />
+
+      {!location.pathname.startsWith("/admin") && page !== "chat" && (
+        <SupportChatWidget
+          user={user}
+          DC={DC}
+          bottomOffset={showNav ? 88 : page === "detail" ? 92 : 18}
+        />
+      )}
 
       {showNav && (
         <BottomNav

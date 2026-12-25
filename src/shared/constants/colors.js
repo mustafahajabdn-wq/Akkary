@@ -1,7 +1,8 @@
 // إعادة تصدير الألوان من tokens — اختصار C يُستخدم في كل الواجهة
-import { COLORS } from "../styles/tokens.js";
+import { COLORS, DARK_COLORS } from "../styles/tokens.js";
 
 export const C = COLORS;
+export const DARK_C = DARK_COLORS;
 
 export const LISTING_TYPE_COLORS = {
   sell: {
@@ -55,9 +56,18 @@ export function getListingTypeKey(value) {
   return "sell";
 }
 
-export function getListingTypeStyle(value) {
+const LISTING_TYPE_DARK = {
+  sell: { color: "#6FB98C", bg: "rgba(111,185,140,0.14)", border: "#6FB98C", strong: "#35734E" },
+  rent: { color: "#8AB6D9", bg: "rgba(138,182,217,0.14)", border: "#8AB6D9", strong: "#3D6E96" },
+  lease: { color: "#8AB6D9", bg: "rgba(138,182,217,0.14)", border: "#8AB6D9", strong: "#3D6E96" },
+  want_buy: { color: "#D8B56A", bg: "rgba(216,181,106,0.14)", border: "#D8B56A", strong: "#8F6B1F" },
+  want_rent: { color: "#D9A07A", bg: "rgba(217,160,122,0.14)", border: "#D9A07A", strong: "#96582F" },
+};
+
+export function getListingTypeStyle(value, palette) {
   const key = getListingTypeKey(value);
-  return LISTING_TYPE_COLORS[key] || LISTING_TYPE_COLORS.sell;
+  const base = LISTING_TYPE_COLORS[key] || LISTING_TYPE_COLORS.sell;
+  return palette?.isDark ? { ...base, ...LISTING_TYPE_DARK[key] } : { ...base, strong: base.color };
 }
 
 export function getListingTypeLabel(value) {

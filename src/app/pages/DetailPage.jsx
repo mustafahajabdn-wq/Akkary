@@ -21,6 +21,8 @@ import { markListingViewed } from "../../shared/utils/viewedListings.js";
 import { DS, getDetailStyles } from "./DetailPage.styles.js";
 import DetailInfoTab from "./DetailInfoTab.jsx";
 import WantMatchSection from "../components/WantMatchSection.jsx";
+import PriceAnalysisSection from "../components/PriceAnalysisSection.jsx";
+import { formatPricePerMeterBadge } from "../../shared/utils/priceAnalysis.js";
 
 
 function isExpiredListing(item) {
@@ -1001,6 +1003,11 @@ function DetailPage({
 
           <div style={DS.heroPricePill}>
             <span style={DS.heroPriceValue}>{formatListingPrice(item)}</span>
+            {formatPricePerMeterBadge(item) && (
+              <span style={{ ...DS.heroPriceCurrency, marginInlineStart: 8 }}>
+                · {formatPricePerMeterBadge(item)}
+              </span>
+            )}
           </div>
         </div>
 
@@ -1010,8 +1017,8 @@ function DetailPage({
 
             let label = "مشاهدة الرابط الخارجي";
             let icon = "🔗";
-            let color = "#374151";
-            let bg = "#F3F4F6";
+            let color = DC.text2;
+            let bg = DC.neutralSoft;
 
             const linkSx = {
               s1: (bg, color) => ({
@@ -1060,13 +1067,13 @@ function DetailPage({
               if (host.includes("youtube.com") || host.includes("youtu.be")) {
                 label = "مشاهدة الفيديو على YouTube";
                 icon = "▶";
-                color = "#DC2626";
-                bg = "#FEF2F2";
+                color = DC.danger;
+                bg = DC.dangerSoft;
               } else if (host.includes("tiktok.com")) {
                 label = "مشاهدة الفيديو على TikTok";
                 icon = "♪";
-                color = "#000";
-                bg = "#F9FAFB";
+                color = DC.text;
+                bg = DC.neutralSoft;
               } else if (
                 host.includes("facebook.com") ||
                 host.includes("fb.watch") ||
@@ -1074,18 +1081,18 @@ function DetailPage({
               ) {
                 label = "فتح الرابط على Facebook";
                 icon = "f";
-                color = "#1877F2";
-                bg = "#EFF6FF";
+                color = DC.info;
+                bg = DC.infoSoft;
               } else if (host.includes("t.me") || host.includes("telegram.me")) {
                 label = "فتح الرابط على Telegram";
                 icon = "✈";
-                color = "#0088CC";
-                bg = "#E0F2FE";
+                color = DC.info;
+                bg = DC.infoSoft;
               } else if (host.includes("instagram.com")) {
                 label = "فتح الرابط على Instagram";
                 icon = "◉";
-                color = "#E1306C";
-                bg = "#FDF2F8";
+                color = DC.isDark ? "#F08AB4" : "#E1306C";
+                bg = DC.isDark ? "rgba(240,138,180,0.13)" : "#FDF2F8";
               }
             } catch {}
 
@@ -1109,18 +1116,18 @@ function DetailPage({
             ["map", "الخريطة"]
           ].map(([k, l]) => {
             const tabSx = {
-              s1: (tab, k, C, DC) => ({
+              s1: (tab, k, DC) => ({
                 flex: 1,
                 padding: "11px 0",
                 border: "none",
                 borderBottom:
-                  tab === k ? "3px solid " + C.primary : "3px solid transparent",
+                  tab === k ? "3px solid " + DC.primary : "3px solid transparent",
                 fontSize: 13,
                 fontWeight: 800,
                 cursor: "pointer",
                 fontFamily: "inherit",
                 background: DC.white,
-                color: tab === k ? C.primary : DC.text3,
+                color: tab === k ? DC.primary : DC.text3,
                 transition: "all 0.2s"
               })
             };
@@ -1129,7 +1136,7 @@ function DetailPage({
               <button
                 key={k}
                 onClick={() => handleTabPress(k)}
-                style={tabSx.s1(tab, k, C, DC)}
+                style={tabSx.s1(tab, k, DC)}
               >
                 {l}
               </button>
@@ -1209,6 +1216,7 @@ function DetailPage({
               DC={DC}
               user={user}
             />
+            <PriceAnalysisSection item={item} DC={DC} />
             {(item?.type === "want_buy" || item?.type === "want_rent") && (
               <WantMatchSection item={item} DC={DC} enabled={wantMatchEnabled} />
             )}
@@ -1259,11 +1267,11 @@ function DetailPage({
           const tabs = [true, !!item.phone2, hasMid].filter(Boolean).length;
 
           const sx = {
-            s1: (activePhone, C, DC) => ({
+            s1: (activePhone, DC) => ({
               width: 28,
               height: 4,
               borderRadius: 2,
-              background: activePhone === 1 ? C.primary : DC.border,
+              background: activePhone === 1 ? DC.primary : DC.border,
               cursor: "pointer",
               transition: "background 0.2s"
             }),
@@ -1284,11 +1292,11 @@ function DetailPage({
             <div style={DS.footerDots}>
               <div
                 onClick={() => setActivePhone(0)}
-                style={DS.footerDot(activePhone === 0 ? C.primary : DC.border)}
+                style={DS.footerDot(activePhone === 0 ? DC.primary : DC.border)}
               />
 
               {item.phone2 && (
-                <div onClick={() => setActivePhone(1)} style={sx.s1(activePhone, C, DC)} />
+                <div onClick={() => setActivePhone(1)} style={sx.s1(activePhone, DC)} />
               )}
 
               {hasMid && (
@@ -1442,7 +1450,7 @@ function DetailPage({
                     <span>{"📞"}</span>
                     <span style={contactLabelStyle}>{contactLabel}</span>
                   </button>
-                  {phoneAdBadge({ background: "#E8F4F0", color: "#1A4A2E" })}
+                  {phoneAdBadge({ background: DC.primarySoft, color: DC.primary })}
                 </div>
 
                 <div style={contactWrapStyle}>
@@ -1499,6 +1507,7 @@ function DetailPage({
           sellerName={item.sellerName || item.seller}
           sellerId={item.sellerId}
           onClose={() => setShowRating(false)}
+          DC={DC}
         />
       )}
     </div>

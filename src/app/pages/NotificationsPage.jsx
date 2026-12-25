@@ -117,7 +117,7 @@ function NotificationsPage({
     };
   }, [user?.id, setUnreadNotifs, syncUnreadCount]);
   const unreadCount = notifs.filter(n => !n.read).length;
-  const filtered = filter === "unread" ? notifs.filter(n => !n.read) : filter === "messages" ? notifs.filter(n => n.type === "message") : filter === "question" ? notifs.filter(n => n.type === "question" || n.type === "answer") : filter === "announcement" ? notifs.filter(n => n.type === "announcement") : notifs;
+  const filtered = filter === "unread" ? notifs.filter(n => !n.read) : filter === "messages" ? notifs.filter(n => n.type === "message" || n.type === "support") : filter === "question" ? notifs.filter(n => n.type === "question" || n.type === "answer") : filter === "announcement" ? notifs.filter(n => n.type === "announcement") : notifs;
   const deleteNotif = async id => {
     const prev = notifs;
     const next = prev.filter(n => n.id !== id);
@@ -155,6 +155,8 @@ function NotificationsPage({
     if (type === "answer") return "✅";
     if (type === "announcement") return "📣";
     if (type === "message") return "💬";
+    if (type === "support") return "🎧";
+    if (type === "story") return "📸";
     if (type === "listing_match" || type === "saved_search") return "🏠";
     if (type === "ad_approved") return "✅";
     if (type === "ad_rejected") return "❌";
@@ -259,6 +261,14 @@ function NotificationsPage({
         };
         return <div key={n.id} onClick={async () => {
           await markRead(n.id);
+          if (n.type === "story") {
+            setPage("home");
+            return;
+          }
+          if (n.type === "support") {
+            window.dispatchEvent(new CustomEvent("tabu:open-support"));
+            return;
+          }
           if (n.type === "message" && n.conv && setChat) {
             setChat({
               ...n.conv

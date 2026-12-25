@@ -683,6 +683,7 @@ function SellerProfilePage({
           onClose={() => setShowRating(false)}
           sellerName={trustedSellerName}
           sellerId={sellerId}
+          DC={DC}
         />
       )}
 

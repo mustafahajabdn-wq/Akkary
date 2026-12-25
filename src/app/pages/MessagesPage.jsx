@@ -71,8 +71,8 @@ function MessagesPage({
       fontFamily: "Tajawal, sans-serif",
       direction: "rtl"
     }),
-    s2: C => ({
-      background: C.primary,
+    s2: DC => ({
+      background: DC.isDark ? "linear-gradient(160deg,#16241B,#1E3327)" : DC.primary,
       padding: "48px 16px 16px",
       color: "white"
     }),
@@ -116,12 +116,12 @@ function MessagesPage({
       color: DC.text,
       outline: "none"
     }),
-    retryBtn: C => ({
+    retryBtn: DC => ({
       marginTop: 14,
       padding: "10px 22px",
       borderRadius: 20,
       border: "none",
-      background: C.primary,
+      background: DC.primaryStrong,
       color: "white",
       fontWeight: 700,
       fontSize: 14,
@@ -136,71 +136,72 @@ function MessagesPage({
       alignItems: "flex-end",
       background: "rgba(0,0,0,0.4)"
     },
-    sheet: {
+    sheet: DC => ({
       width: "100%",
       maxWidth: 430,
       margin: "0 auto",
-      background: "white",
+      background: DC.white,
+      color: DC.text,
       borderRadius: "16px 16px 0 0",
       padding: "20px 16px 32px",
       direction: "rtl"
-    },
-    sheetTitle: {
+    }),
+    sheetTitle: DC => ({
       fontWeight: 700,
       fontSize: 15,
       marginBottom: 6,
-      color: "#1a1a1a",
+      color: DC.text,
       textAlign: "center"
-    },
-    sheetSub: {
+    }),
+    sheetSub: DC => ({
       fontSize: 12,
-      color: "#666",
+      color: DC.text3,
       textAlign: "center",
       marginBottom: 16,
       lineHeight: 1.7
-    },
-    optionBtn: {
+    }),
+    optionBtn: DC => ({
       width: "100%",
       padding: "14px",
-      background: "#f5f5f5",
+      background: DC.neutralSoft,
       border: "none",
       borderRadius: 12,
       fontSize: 15,
       fontWeight: 700,
       cursor: "pointer",
       fontFamily: "inherit",
-      color: "#1a1a1a",
+      color: DC.text,
       marginBottom: 10,
       textAlign: "right"
-    },
-    dangerBtn: {
+    }),
+    dangerBtn: DC => ({
       width: "100%",
       padding: "14px",
-      background: "#FEE2E2",
+      background: DC.dangerSoft,
       border: "none",
       borderRadius: 12,
-      color: "#EF4444",
+      color: DC.danger,
       fontSize: 15,
       fontWeight: 700,
       cursor: "pointer",
       fontFamily: "inherit",
       marginBottom: 10
-    },
-    cancelBtn: {
+    }),
+    cancelBtn: DC => ({
       width: "100%",
       padding: "14px",
-      background: "#f5f5f5",
+      background: DC.neutralSoft,
       border: "none",
       borderRadius: 12,
       fontSize: 15,
       fontWeight: 700,
       cursor: "pointer",
       fontFamily: "inherit",
-      color: "#666"
-    }
+      color: DC.text2
+    })
   };
   return <div style={sx.s1(DC)}>
-      <div style={sx.s2(C)}>
+      <div style={sx.s2(DC)}>
         <div style={sx.s3}>{"الرسائل 💬"}</div>
       </div>
       <div style={sx.searchWrap}>
@@ -210,7 +211,7 @@ function MessagesPage({
       {!loading && error && convs.length === 0 && <div style={sx.s5(DC)}>
           <div style={sx.s6}>{"⚠️"}</div>
           <div style={sx.s7}>{error}</div>
-          <button onClick={() => reloadConversations()} style={sx.retryBtn(C)}>إعادة المحاولة</button>
+          <button onClick={() => reloadConversations()} style={sx.retryBtn(DC)}>إعادة المحاولة</button>
         </div>}
       {!loading && !error && convs.length === 0 && <div style={sx.s5(DC)}>
           <div style={sx.s6}>{"💬"}</div>
@@ -226,11 +227,11 @@ function MessagesPage({
         s1: {
           position: "relative"
         },
-        s2: C => ({
+        s2: DC => ({
           width: 46,
           height: 46,
           borderRadius: "50%",
-          background: C.primary,
+          background: DC.primaryStrong,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
@@ -246,46 +247,46 @@ function MessagesPage({
           height: 10,
           borderRadius: "50%",
           background: "#22C55E",
-          border: "2px solid white"
+          border: "2px solid " + DC.white
         }
       };
       return <SwipeableConvItem key={c.id} c={c} DC={DC} setChat={setChat} setPage={setPage} pinned={pinned.has(c.id)} muted={muted.has(c.id)} onOpen={conversation => openConversation(conversation, setChat, setPage)} onDelete={() => setConfirmDelete(c)} onLongPress={setOptionsConv} onAvatarClick={openSellerProfile}>
           {/* الصورة — الضغط عليها يفتح البروفايل */}
           <div style={rowSx.s1}>
-            <div style={rowSx.s2(C)}>{c.init}</div>
+            <div style={rowSx.s2(DC)}>{c.init}</div>
             {c.online && <div style={rowSx.s3} />}
           </div>
         </SwipeableConvItem>;
     })}
       {optionsConv && <div style={sx.overlay} onClick={() => setOptionsConv(null)}>
-          <div style={sx.sheet} onClick={e => e.stopPropagation()}>
-            <div style={sx.sheetTitle}>{optionsConv.name}</div>
-            <div style={sx.sheetSub}>خيارات المحادثة</div>
+          <div style={sx.sheet(DC)} onClick={e => e.stopPropagation()}>
+            <div style={sx.sheetTitle(DC)}>{optionsConv.name}</div>
+            <div style={sx.sheetSub(DC)}>خيارات المحادثة</div>
             <button onClick={() => {
             toggleInSet(pinned, setPinned, pinnedKey, optionsConv.id);
             setOptionsConv(null);
-          }} style={sx.optionBtn}>{pinned.has(optionsConv.id) ? "📌 إلغاء التثبيت" : "📌 تثبيت المحادثة"}</button>
+          }} style={sx.optionBtn(DC)}>{pinned.has(optionsConv.id) ? "📌 إلغاء التثبيت" : "📌 تثبيت المحادثة"}</button>
             <button onClick={() => {
             toggleInSet(muted, setMuted, mutedKey, optionsConv.id);
             setOptionsConv(null);
-          }} style={sx.optionBtn}>{muted.has(optionsConv.id) ? "🔔 إلغاء الكتم" : "🔕 كتم إشعارات المحادثة"}</button>
+          }} style={sx.optionBtn(DC)}>{muted.has(optionsConv.id) ? "🔔 إلغاء الكتم" : "🔕 كتم إشعارات المحادثة"}</button>
             <button onClick={() => {
             setConfirmDelete(optionsConv);
             setOptionsConv(null);
-          }} style={sx.dangerBtn}>{"🗑️ حذف المحادثة من قائمتك"}</button>
-            <button onClick={() => setOptionsConv(null)} style={sx.cancelBtn}>إلغاء</button>
+          }} style={sx.dangerBtn(DC)}>{"🗑️ حذف المحادثة من قائمتك"}</button>
+            <button onClick={() => setOptionsConv(null)} style={sx.cancelBtn(DC)}>إلغاء</button>
           </div>
         </div>}
       {confirmDelete && <div style={sx.overlay} onClick={() => setConfirmDelete(null)}>
-          <div style={sx.sheet} onClick={e => e.stopPropagation()}>
-            <div style={sx.sheetTitle}>حذف المحادثة مع {confirmDelete.name}؟</div>
-            <div style={sx.sheetSub}>ستختفي من قائمتك فقط، وتبقى عند الطرف الآخر. تظهر مجدداً إن وصلك منها رسالة جديدة.</div>
+          <div style={sx.sheet(DC)} onClick={e => e.stopPropagation()}>
+            <div style={sx.sheetTitle(DC)}>حذف المحادثة مع {confirmDelete.name}؟</div>
+            <div style={sx.sheetSub(DC)}>ستختفي من قائمتك فقط، وتبقى عند الطرف الآخر. تظهر مجدداً إن وصلك منها رسالة جديدة.</div>
             <button onClick={async () => {
             const target = confirmDelete;
             setConfirmDelete(null);
             await deleteConversationById(target.id);
-          }} style={sx.dangerBtn}>{"🗑️ نعم، احذفها من قائمتي"}</button>
-            <button onClick={() => setConfirmDelete(null)} style={sx.cancelBtn}>إلغاء</button>
+          }} style={sx.dangerBtn(DC)}>{"🗑️ نعم، احذفها من قائمتي"}</button>
+            <button onClick={() => setConfirmDelete(null)} style={sx.cancelBtn(DC)}>إلغاء</button>
           </div>
         </div>}
     </div>;

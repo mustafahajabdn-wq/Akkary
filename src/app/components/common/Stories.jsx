@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { C } from "../../../shared/constants/colors.js";
 import { timeAgo } from "../../../shared/utils/time.js";
-import { deleteStory, fetchStories, incrementStoryViews } from "../../services/storyService.js";
+import { deleteStory, fetchStories, incrementStoryViews, reportStory, MAX_STORY_REPLY_LENGTH } from "../../services/storyService.js";
 import { S } from "../../../shared/styles/primitives.js";
 
 export const storyBubbleStyles = {
@@ -518,7 +518,10 @@ function StoryViewer({
   DC,
   onReply,
   onViewProfile,
-  onViewed
+  onViewed,
+  onOpenListing,
+  currentUserId,
+  onRequireLogin
 }) {
   const sx = storyViewerStyles;
   if (!DC) DC = C;
@@ -527,6 +530,9 @@ function StoryViewer({
   const [progress, setProgress] = useState(0);
   const [paused, setPaused] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportState, setReportState] = useState(""); // "" | "sending" | "done" | "already" | "error"
   const [replyText, setReplyText] = useState("");
   const [replySent, setReplySent] = useState(false);
   const countedViewIdsRef = useRef(new Set());
@@ -543,22 +549,51 @@ function StoryViewer({
     if (countedViewIdsRef.current.has(story.id)) return;
     countedViewIdsRef.current.add(story.id);
 
-    incrementStoryViews(story.id, story.views || 0).catch(() => {
+    incrementStoryViews(story.id).catch(() => {
       countedViewIdsRef.current.delete(story.id);
     });
-  }, [story?.id, user?.isMe, onViewed, story?.views]);
+  }, [story?.id, user?.isMe, onViewed]);
 
   const handleDelete = async () => {
-    if (!story?.id) return;
+    if (!story?.id || deleting) return;
+    if (!window.confirm("حذف هذه الحالة نهائياً؟")) return;
     setDeleting(true);
-    await deleteStory(story.id);
+    setDeleteError("");
+    const { error } = await deleteStory(story.id);
     setDeleting(false);
+    if (error) {
+      // خطأ الحذف يظهر ولا يُغلق العارض كأنها حُذفت.
+      setDeleteError(error.message || "تعذر حذف الحالة، حاول مجدداً");
+      return;
+    }
     if (onDelete) onDelete();
     if (total <= 1) onClose();else goNext();
   };
+
+  const handleReport = async (reason) => {
+    if (!currentUserId) {
+      setReportOpen(false);
+      if (onRequireLogin) onRequireLogin();
+      return;
+    }
+    setReportState("sending");
+    try {
+      const result = await reportStory({
+        reporterId: currentUserId,
+        ownerId: user?.id,
+        story,
+        reason
+      });
+      setReportState(result?.alreadyReported ? "already" : "done");
+      setReportOpen(false);
+    } catch {
+      setReportState("error");
+      setReportOpen(false);
+    }
+  };
   useEffect(() => {
     setProgress(0);
-    if (!story || paused) return;
+    if (!story || paused || reportOpen) return;
     const step = 50;
     const inc = step / DURATION * 100;
     const iv = setInterval(() => {
@@ -572,10 +607,13 @@ function StoryViewer({
       });
     }, step);
     return () => clearInterval(iv);
-  }, [story?.id, paused]);
+  }, [story?.id, paused, reportOpen]);
   const goNext = () => {
     setReplyText("");
     setReplySent(false);
+    setReportOpen(false);
+    setReportState("");
+    setDeleteError("");
     if (storyIdx < total - 1) {
       setStoryIdx(s => s + 1);
       setProgress(0);
@@ -588,6 +626,9 @@ function StoryViewer({
     }
   };
   const goPrev = () => {
+    setReportOpen(false);
+    setReportState("");
+    setDeleteError("");
     if (storyIdx > 0) {
       setStoryIdx(s => s - 1);
       setProgress(0);
@@ -678,10 +719,108 @@ function StoryViewer({
             </button>
           </div>}
 
+        {!user.isMe && <button onClick={e => {
+          e.stopPropagation();
+          setReportOpen(o => !o);
+        }} onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()} title="إبلاغ عن الحالة" style={sx.s16}>
+          🚩
+        </button>}
+
         <button onClick={onClose} style={sx.s18}>
           ✕
         </button>
       </div>
+
+      {deleteError && <div style={{
+        margin: "0 14px",
+        padding: "9px 12px",
+        borderRadius: 10,
+        background: "rgba(220,38,38,0.85)",
+        color: "white",
+        fontSize: 13,
+        fontWeight: 700,
+        textAlign: "center",
+        position: "relative",
+        zIndex: 4
+      }}>{deleteError}</div>}
+
+      {reportState === "done" && <div style={{
+        margin: "0 14px",
+        padding: "9px 12px",
+        borderRadius: 10,
+        background: "rgba(0,0,0,0.55)",
+        color: "white",
+        fontSize: 13,
+        fontWeight: 700,
+        textAlign: "center",
+        position: "relative",
+        zIndex: 4
+      }}>✅ تم إرسال البلاغ للإدارة</div>}
+      {reportState === "already" && <div style={{
+        margin: "0 14px",
+        padding: "9px 12px",
+        borderRadius: 10,
+        background: "rgba(0,0,0,0.55)",
+        color: "white",
+        fontSize: 13,
+        fontWeight: 700,
+        textAlign: "center",
+        position: "relative",
+        zIndex: 4
+      }}>سبق أن بلّغت عن هذه الحالة</div>}
+      {reportState === "error" && <div style={{
+        margin: "0 14px",
+        padding: "9px 12px",
+        borderRadius: 10,
+        background: "rgba(220,38,38,0.85)",
+        color: "white",
+        fontSize: 13,
+        fontWeight: 700,
+        textAlign: "center",
+        position: "relative",
+        zIndex: 4
+      }}>تعذر إرسال البلاغ، حاول مجدداً</div>}
+
+      {reportOpen && <div onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()} style={{
+        margin: "8px 14px 0",
+        padding: 12,
+        borderRadius: 14,
+        background: DC.white,
+        color: DC.text,
+        position: "relative",
+        zIndex: 4,
+        boxShadow: "0 8px 24px rgba(0,0,0,0.35)"
+      }}>
+        <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 10 }}>إبلاغ عن هذه الحالة</div>
+        {["محتوى مسيء", "إعلان مضلل", "احتيال أو نصب", "غير ذلك"].map(reason => <button key={reason} disabled={reportState === "sending"} onClick={() => handleReport(reason)} style={{
+          display: "block",
+          width: "100%",
+          textAlign: "right",
+          padding: "10px 12px",
+          marginBottom: 6,
+          borderRadius: 10,
+          border: "1px solid " + DC.border,
+          background: DC.bg,
+          color: DC.text,
+          fontSize: 13,
+          fontWeight: 700,
+          fontFamily: "inherit",
+          cursor: "pointer"
+        }}>{reason}</button>)}
+        <button onClick={() => setReportOpen(false)} style={{
+          display: "block",
+          width: "100%",
+          padding: "9px 12px",
+          borderRadius: 10,
+          border: "none",
+          background: "transparent",
+          color: DC.text3,
+          fontSize: 13,
+          fontWeight: 700,
+          fontFamily: "inherit",
+          cursor: "pointer"
+        }}>إلغاء</button>
+      </div>}
 
       <div style={sx.s19}>
         <div onClick={goPrev} onMouseDown={() => setPaused(true)} onMouseUp={() => setPaused(false)} onTouchStart={e => {
@@ -701,6 +840,15 @@ function StoryViewer({
       }} style={sx.s21} />
       </div>
 
+      {story.image_url && <img src={story.image_url} alt="" style={{
+        position: "absolute",
+        inset: 0,
+        width: "100%",
+        height: "100%",
+        objectFit: "cover",
+        zIndex: 0
+      }} />}
+
       <div style={sx.s22}>
         <div style={sx.s23}>
           <div style={sx.s24(story)}>
@@ -709,13 +857,51 @@ function StoryViewer({
         </div>
       </div>
 
-      {!user.isMe && <div style={sx.s25}>
-          {replySent ? <div style={sx.s26}>
+      {story.listing_id && onOpenListing && <div style={{
+        padding: "0 16px 10px",
+        position: "relative",
+        marginTop: "auto",
+        zIndex: 3,
+        textAlign: "center"
+      }}>
+        <button onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()} onClick={e => {
+          e.stopPropagation();
+          onOpenListing(story.listing_id);
+        }} style={{
+          padding: "11px 22px",
+          background: DC.primaryStrong,
+          color: "white",
+          border: "none",
+          borderRadius: 22,
+          fontSize: 14,
+          fontWeight: 800,
+          fontFamily: "inherit",
+          cursor: "pointer",
+          boxShadow: "0 4px 14px rgba(0,0,0,0.35)"
+        }}>🏠 عرض الإعلان المرتبط</button>
+      </div>}
+
+      {!user.isMe && <div style={story.listing_id ? { ...sx.s25, marginTop: 0 } : sx.s25}>
+          {!currentUserId ? <button onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()} onClick={e => {
+            e.stopPropagation();
+            if (onRequireLogin) onRequireLogin();
+          }} style={{
+            width: "100%",
+            padding: "12px",
+            background: "rgba(255,255,255,0.2)",
+            border: "1px solid rgba(255,255,255,0.35)",
+            borderRadius: 22,
+            color: "white",
+            fontSize: 13,
+            fontWeight: 700,
+            fontFamily: "inherit",
+            cursor: "pointer"
+          }}>سجّل الدخول للرد على الحالة</button> : replySent ? <div style={sx.s26}>
               ✅ تم إرسال الرد
             </div> : <div style={S.gap8}>
-              <input value={replyText} onChange={e => {
+              <input value={replyText} maxLength={MAX_STORY_REPLY_LENGTH} onChange={e => {
           e.stopPropagation();
-          setReplyText(e.target.value);
+          setReplyText(e.target.value.slice(0, MAX_STORY_REPLY_LENGTH));
         }} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)} onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()} onTouchEnd={e => e.stopPropagation()} placeholder="رد على الحالة..." style={sx.s27} />
 
               <button onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()} onClick={async e => {
@@ -753,45 +939,10 @@ function FollowButton({
       {following ? "✓ تتابعه" : "＋ متابعة"}
     </button>;
 }
-const mergeFetchedStories = ({
-  previous = [],
-  incoming = [],
-  userId,
-  followIds = new Set()
-}) => {
-  const next = pruneStoriesCache(incoming);
-  const prev = pruneStoriesCache(previous);
-
-  if (!prev.length) return next;
-
-  const prevMap = new Map(prev.map(item => [item.id, item]));
-  next.forEach(item => {
-    prevMap.set(item.id, item);
-  });
-
-  const merged = [];
-
-  const me = prevMap.get(userId) || next.find(item => item.id === userId);
-  if (me) merged.push(me);
-
-  followIds.forEach(id => {
-    if (!id || id === userId) return;
-    const item = prevMap.get(id);
-    if (item?.stories?.length) merged.push(item);
-  });
-
-  prev.forEach(item => {
-    if (!item || item.id === userId || followIds.has(item.id)) return;
-    if (item.stories?.length) merged.push(item);
-  });
-
-  next.forEach(item => {
-    if (!item || merged.some(existing => existing.id === item.id)) return;
-    if (item.id === userId || item.stories?.length) merged.push(item);
-  });
-
-  return pruneStoriesCache(merged);
-};
+// نتيجة الجلب هي الحقيقة: لا ندمج التخزين المؤقت القديم،
+// حتى لا تبقى حالة محذوفة أو من أُلغيت متابعته ظاهرة حتى انتهائها.
+// التخزين المؤقت للعرض الفوري قبل اكتمال الجلب فقط.
+const mergeFetchedStories = ({ incoming = [] }) => pruneStoriesCache(incoming);
 
 function StoriesBar({
   follows = [],
@@ -849,7 +1000,8 @@ function StoriesBar({
       const grouped = {};
       (data || []).forEach(st => {
         const uid = st.user_id;
-        if (!uid || !followedIds.has(uid)) return;
+        // الزائر بلا قائمة متابعة: يرى أحدث الحالات العامة.
+        if (!uid || (followedIds.size > 0 && !followedIds.has(uid))) return;
         const prof = profMap[uid] || {};
         if (!grouped[uid]) {
           grouped[uid] = {
@@ -866,6 +1018,8 @@ function StoriesBar({
           type: st.type,
           text: st.text,
           bg: st.bg,
+          image_url: st.image_url || null,
+          listing_id: st.listing_id || null,
           createdAt: new Date(st.created_at).getTime(),
           expiresAt: getStoryExpiryMs(st),
           views: st.views || 0
@@ -946,19 +1100,20 @@ function StoriesBar({
   const followed = allStories.filter(u => !u.isMe && safeFollowIds.has(u.id) && u.stories.length > 0);
   const others = allStories.filter(u => !u.isMe && !safeFollowIds.has(u.id) && u.stories.length > 0);
   const allVisible = [...followed, ...others];
-  if (!user) return null;
+  // الزائر يرى الشريط أيضاً؛ بلا حالات لا يظهر شريط فارغ.
+  if (!user && allVisible.length === 0) return null;
   return <div style={sx.s1(DC)}>
-      <StoryBubble user={me || {
+      {user && <StoryBubble user={me || {
       id: user.id,
       name: user.name || "أنا",
       init: (user.name || "أ")[0],
       isMe: true,
       stories: []
-    }} onView={onView} onAdd={onAdd} onProfile={onProfile} onOpenMark={handleBubbleOpen} DC={DC} viewedIds={combinedViewedIds} viewedUsers={combinedViewedUsers} />
+    }} onView={onView} onAdd={onAdd} onProfile={onProfile} onOpenMark={handleBubbleOpen} DC={DC} viewedIds={combinedViewedIds} viewedUsers={combinedViewedUsers} />}
 
       {allVisible.map(u => <StoryBubble key={u.id} user={u} onView={onView} onAdd={onAdd} onProfile={onProfile} onOpenMark={handleBubbleOpen} DC={DC} viewedIds={combinedViewedIds} viewedUsers={combinedViewedUsers} />)}
 
-      {followed.length === 0 && safeFollowIds.size === 0 && <div style={sx.s2(DC)}>
+      {user && followed.length === 0 && safeFollowIds.size === 0 && <div style={sx.s2(DC)}>
           👆 تابع بائعين لترى حالاتهم هنا
         </div>}
     </div>;

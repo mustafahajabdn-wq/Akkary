@@ -7,7 +7,16 @@ import { M } from "../../shared/styles/modalStyles.js";
 import { getCurrentAuthUser } from "../services/authService.js";
 import { checkConversationExists, upsertRating, checkExistingReport, insertReport } from "../services/ratingService.js";
 import { updateListingBasic } from "../services/listingService.js";
-import { insertStory } from "../services/storyService.js";
+import {
+  insertStory,
+  countMyStoriesLastDay,
+  MAX_STORIES_PER_DAY,
+  uploadStoryImage,
+  fetchMyActiveListingsForStory,
+  notifyFollowersOfStory
+} from "../services/storyService.js";
+import { fetchBannedWords } from "../services/messaging.js";
+import { findBannedWord } from "../services/messagingUtils.js";
 import { getListingShareData, buildListingShareText } from "../../shared/utils/listingFormatters.js";
 
 function Modal({
@@ -79,7 +88,8 @@ function PrimaryButton({
 function RatingModal({
   onClose,
   sellerName,
-  sellerId
+  sellerId,
+  DC = C
 }) {
   const [rating, setRating] = useState(0);
   const [hover, setHover] = useState(0);
@@ -144,7 +154,9 @@ function RatingModal({
     },
     s3: {
       flex: 1,
-      border: "1.5px solid #E5E7EB",
+      border: `1.5px solid ${DC.border}`,
+      background: DC.white,
+      color: DC.text,
       fontFamily: "inherit"
     }
   };
@@ -153,7 +165,7 @@ function RatingModal({
         <div style={mergeStyles(M.centerCard, M.confirmCard)}>
           <div style={S.font56}>⭐</div>
           <div style={S.modalTitle17}>تم إرسال تقييمك!</div>
-          <div style={M.bodyText(C, {
+          <div style={M.bodyText(DC, {
         marginTop: 6
       })}>شكراً لمساعدتك في بناء الثقة</div>
           <PrimaryButton onClick={onClose} style={sx.s1}>
@@ -167,40 +179,36 @@ function RatingModal({
       padding: "24px 20px"
     })}>
         <div style={M.titleCenter}>تقييم البائع</div>
-        <div style={M.subtitleCenter(C)}>{sellerName}</div>
+        <div style={M.subtitleCenter(DC)}>{sellerName}</div>
 
         <div style={M.successBox}>ℹ️ التقييم متاح فقط بعد التواصل مع البائع</div>
 
         <div style={sx.s2}>
           {[1, 2, 3, 4, 5].map(i => {
           const sx = {
-            s1: (i, hover, rating, C) => ({
+            s1: (i, hover, rating, DC) => ({
               fontSize: 36,
               cursor: "pointer",
-              color: i <= (hover || rating) ? C.gold2 : "#D1D5DB",
+              color: i <= (hover || rating) ? DC.gold2 : DC.border,
               transition: "color 0.1s"
             })
           };
 
-          return <span key={i} onClick={() => setRating(i)} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(0)} style={sx.s1(i, hover, rating, C)}>
+          return <span key={i} onClick={() => setRating(i)} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(0)} style={sx.s1(i, hover, rating, DC)}>
               {"★"}
             </span>;
         })}
         </div>
 
-        <div style={mergeStyles(M.subtitleCenter(C), {
+        <div style={mergeStyles(M.subtitleCenter(DC), {
         marginBottom: 12,
         fontWeight: 600
       })}>
           {["", "ضعيف 😞", "مقبول 😐", "جيد 🙂", "جيد جداً 😊", "ممتاز 🌟"][hover || rating] || "اختر تقييمك"}
         </div>
 
-        <textarea value={comment} onChange={e => setComment(e.target.value)} placeholder="أضف تعليقاً يساعد الآخرين... (اختياري)" style={M.textarea({
-        ...C,
-        bg: C.white,
-        text: C.text
-      }, 70, {
-        background: C.white
+        <textarea value={comment} onChange={e => setComment(e.target.value)} placeholder="أضف تعليقاً يساعد الآخرين... (اختياري)" style={M.textarea(DC, 70, {
+        background: DC.white
       })} />
 
         {error && <div style={M.errorBox}>{"⚠️"}{error}</div>}
@@ -210,10 +218,10 @@ function RatingModal({
             إلغاء
           </SecondaryButton>
 
-          <button onClick={submit} disabled={!rating || loading} style={mergeStyles(M.sheetButton(C), {
+          <button onClick={submit} disabled={!rating || loading} style={mergeStyles(M.sheetButton(DC), {
           flex: 2,
           border: "none",
-          background: rating && !loading ? C.primary : "#D1D5DB",
+          background: rating && !loading ? DC.primaryStrong : DC.border,
           color: "white",
           cursor: rating ? "pointer" : "default",
           fontFamily: "inherit"
@@ -231,7 +239,8 @@ function RatingModal({
 function EditListingModal({
   listing,
   onClose,
-  onSave
+  onSave,
+  DC = C
 }) {
   const [title, setTitle] = useState(listing.title || "");
   const [price, setPrice] = useState(String(listing.price || "").replace(/,/g, ""));
@@ -284,30 +293,30 @@ function EditListingModal({
         </CenterOverlay>
       </Modal>;
 
-  const inp = M.input(C, {
+  const inp = M.input(DC, {
     marginBottom: 14
   });
 
-  return <BottomSheet onClose={onClose} overlayStyle={S.overlay40} portal style={M.bottomSheet(C, {
+  return <BottomSheet onClose={onClose} overlayStyle={S.overlay40} portal style={M.bottomSheet(DC, {
     borderRadius: "20px 20px 0 0",
     padding: "20px 20px 40px"
   })}>
-      <SheetHandle theme={C} marginBottom={20} />
+      <SheetHandle theme={DC} marginBottom={20} />
       <div style={sx.s2}>تعديل الإعلان</div>
 
-      <div style={S.label12(C)}>عنوان الإعلان</div>
+      <div style={S.label12(DC)}>عنوان الإعلان</div>
       <input value={title} onChange={e => setTitle(e.target.value)} style={inp} />
 
-      <div style={S.label12(C)}>السعر</div>
+      <div style={S.label12(DC)}>السعر</div>
       <input value={price} onChange={e => setPrice(e.target.value)} style={mergeStyles(inp, S.ltrRight)} type="number" />
 
       <div style={S.gap10}>
-        <SecondaryButton onClick={onClose} theme={C} style={sx.s3}>إلغاء</SecondaryButton>
+        <SecondaryButton onClick={onClose} theme={DC} style={sx.s3}>إلغاء</SecondaryButton>
 
-        <button onClick={handleSave} disabled={saving} style={mergeStyles(M.sheetButton(C), {
+        <button onClick={handleSave} disabled={saving} style={mergeStyles(M.sheetButton(DC), {
         flex: 2,
         border: "none",
-        background: saving ? "#9CA3AF" : listing?.type === "want_buy" || listing?.type === "want_rent" ? "#C8952A" : C.primary,
+        background: saving ? DC.border : listing?.type === "want_buy" || listing?.type === "want_rent" ? DC.goldStrong : DC.primaryStrong,
         color: "white",
         cursor: saving ? "not-allowed" : "pointer"
       })}>
@@ -321,7 +330,8 @@ function EditListingModal({
 function DeleteConfirmModal({
   listing,
   onClose,
-  onConfirm
+  onConfirm,
+  DC = C
 }) {
   const [deletePulse, setDeletePulse] = useState(false);
 
@@ -330,9 +340,9 @@ function DeleteConfirmModal({
       textAlign: "center",
       marginBottom: 20
     },
-    s2: C => ({
+    s2: DC => ({
       fontWeight: 700,
-      color: C.text
+      color: DC.text
     }),
     s3: {
       flex: 1
@@ -340,7 +350,7 @@ function DeleteConfirmModal({
     s4: active => ({
       flex: 1,
       border: "none",
-      background: C.danger,
+      background: DC.dangerStrong,
       color: "white",
       transform: active ? "scale(0.96)" : "scale(1)",
       boxShadow: active ? "0 0 0 6px rgba(239,68,68,0.16)" : "none",
@@ -355,12 +365,12 @@ function DeleteConfirmModal({
             <div style={S.font48}>{"🗑️"}</div>
             <div style={S.modalTitle17}>حذف الإعلان</div>
 
-            <div style={mergeStyles(M.bodyText(C), {
+            <div style={mergeStyles(M.bodyText(DC), {
             marginTop: 8,
             lineHeight: 1.5
           })}>
               هل أنت متأكد من حذف إعلان<br />
-              <span style={sx.s2(C)}>
+              <span style={sx.s2(DC)}>
                 "{listing.title}"
               </span>
               ؟<br />
@@ -369,7 +379,7 @@ function DeleteConfirmModal({
           </div>
 
           <div style={S.gap10}>
-            <SecondaryButton onClick={onClose} theme={C} style={sx.s3}>إلغاء</SecondaryButton>
+            <SecondaryButton onClick={onClose} theme={DC} style={sx.s3}>إلغاء</SecondaryButton>
 
             <button
               onClick={() => {
@@ -377,7 +387,7 @@ function DeleteConfirmModal({
                 setTimeout(() => setDeletePulse(false), 140);
                 setTimeout(() => onConfirm(listing.id), 120);
               }}
-              style={mergeStyles(M.sheetButton(C), sx.s4(deletePulse))}
+              style={mergeStyles(M.sheetButton(DC), sx.s4(deletePulse))}
             >
               حذف نهائياً
             </button>
@@ -406,9 +416,9 @@ function ReportModal({
     s2: {
       marginTop: 10,
       fontSize: 12,
-      color: "#92400E",
-      background: "#FFFBEB",
-      border: "1px solid #FDE68A",
+      color: "var(--aq-warn)",
+      background: "var(--aq-warn-soft)",
+      border: "1px solid var(--aq-warn)",
       borderRadius: 10,
       padding: "8px 10px"
     },
@@ -607,16 +617,16 @@ function ReportModal({
 
         {REASONS.map(r => {
         const sx = {
-          s1: (reason, r, C, DC) => ({
+          s1: (reason, r, DC) => ({
             width: "100%",
             textAlign: "right",
             padding: "10px 14px",
             marginBottom: 6,
             borderRadius: 10,
             border: "2px solid",
-            borderColor: reason === r ? C.danger : DC.border,
-            background: reason === r ? "#FEF2F2" : DC.bg,
-            color: reason === r ? C.danger : DC.text,
+            borderColor: reason === r ? DC.danger : DC.border,
+            background: reason === r ? DC.dangerSoft : DC.bg,
+            color: reason === r ? DC.danger : DC.text,
             fontSize: 13,
             fontWeight: reason === r ? 700 : 400,
             cursor: "pointer",
@@ -627,7 +637,7 @@ function ReportModal({
           })
         };
 
-        return <button key={r} onClick={() => setReason(r)} style={sx.s1(reason, r, C, DC)}>
+        return <button key={r} onClick={() => setReason(r)} style={sx.s1(reason, r, DC)}>
             <span style={S.font16}>{reason === r ? "🔴" : "⚪"}</span>
             {r}
           </button>;
@@ -644,10 +654,10 @@ function ReportModal({
             إلغاء
           </SecondaryButton>
 
-          <button onClick={submit} disabled={!reason || loading} style={mergeStyles(M.sheetButton(C), {
+          <button onClick={submit} disabled={!reason || loading} style={mergeStyles(M.sheetButton(DC), {
           flex: 2,
           border: "none",
-          background: reason && !loading ? C.danger : "#D1D5DB",
+          background: reason && !loading ? DC.dangerStrong : DC.border,
           color: "white",
           cursor: reason ? "pointer" : "default",
           fontFamily: "inherit"
@@ -1035,7 +1045,7 @@ function AddUpdateModal({
     },
     s5: C => ({
       fontSize: 11,
-      color: C.gold,
+      color: DC.gold,
       fontWeight: 600
     }),
     s6: typeInfo => ({
@@ -1137,7 +1147,7 @@ function AddUpdateModal({
           </div>
         </div>}
 
-      <button onClick={handleAdd} disabled={!text.trim() || submitted} style={mergeStyles(M.primaryButton(!text.trim() || submitted ? DC.border : C.primary), {
+      <button onClick={handleAdd} disabled={!text.trim() || submitted} style={mergeStyles(M.primaryButton(!text.trim() || submitted ? DC.border : DC.primaryStrong), {
       width: "100%",
       padding: "13px",
       borderRadius: 11,
@@ -1187,7 +1197,7 @@ function AddStoryModal({
       fontSize: 12
     },
     s5: C => ({
-      background: C.gold,
+      background: DC.goldStrong,
       border: "none",
       color: "white",
       borderRadius: 20,
@@ -1272,11 +1282,11 @@ function AddStoryModal({
       marginBottom: 20
     },
     s18: {
-      color: "#DC2626",
+      color: "var(--aq-danger)",
       fontSize: 13,
       textAlign: "center",
       padding: "8px 12px",
-      background: "#FEF2F2",
+      background: "var(--aq-danger-soft)",
       borderRadius: 8,
       marginBottom: 10
     }
@@ -1290,6 +1300,42 @@ function AddStoryModal({
   const [preview, setPreview] = useState(false);
   const [storyError, setStoryError] = useState("");
   const [storyLoading, setStoryLoading] = useState(false);
+  const [imageFile, setImageFile] = useState(null);
+  const [imagePreview, setImagePreview] = useState("");
+  const [linkedListingId, setLinkedListingId] = useState("");
+  const [myListings, setMyListings] = useState([]);
+  const publishingRef = useRef(false);
+
+  useEffect(() => {
+    let alive = true;
+    if (user?.id) {
+      fetchMyActiveListingsForStory(user.id)
+        .then(rows => { if (alive) setMyListings(rows || []); })
+        .catch(() => { if (alive) setMyListings([]); });
+    }
+    return () => { alive = false; };
+  }, [user?.id]);
+
+  useEffect(() => () => {
+    if (imagePreview) URL.revokeObjectURL(imagePreview);
+  }, [imagePreview]);
+
+  const handlePickImage = e => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!String(file.type || "").startsWith("image/")) {
+      setStoryError("اختر ملف صورة");
+      return;
+    }
+    if (file.size > 25 * 1024 * 1024) {
+      setStoryError("الصورة كبيرة جداً — الحد الأقصى 25MB");
+      return;
+    }
+    setStoryError("");
+    setImageFile(file);
+    setImagePreview(URL.createObjectURL(file));
+  };
 
   const handleTypeChange = k => {
     setType(k);
@@ -1297,60 +1343,94 @@ function AddStoryModal({
   };
 
   const handleAdd = async () => {
-    if (!text.trim()) return;
+    // منع النشر المزدوج: قفل فوري لا ينتظر إعادة الرسم.
+    if (!text.trim() || publishingRef.current) return;
 
     if (!user?.id) {
       setStoryError("يجب تسجيل الدخول أولاً");
       return;
     }
 
+    publishingRef.current = true;
     setStoryLoading(true);
     setStoryError("");
 
-    const insertData = {
-      user_id: user.id,
-      type,
-      text: text.trim(),
-      bg: selBg,
-      expires_at: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
-      views: 0
-    };
+    try {
+      // فحص الكلمات المحظورة بنفس قائمة الرسائل وتطبيعها.
+      const bannedWords = await fetchBannedWords().catch(() => null);
+      if (bannedWords && findBannedWord(text.trim(), bannedWords)) {
+        setStoryError("⚠️ حالتك تحتوي على كلام غير لائق");
+        return;
+      }
 
-    const { error: ie } = await insertStory(insertData);
+      // حد عدد الحالات اليومي ضد الإغراق.
+      const todayCount = await countMyStoriesLastDay(user.id).catch(() => 0);
+      if (todayCount >= MAX_STORIES_PER_DAY) {
+        setStoryError(`بلغت حد الحالات اليومي (${MAX_STORIES_PER_DAY} حالات خلال 24 ساعة)`);
+        return;
+      }
 
-    if (ie) {
-      console.error("story insert error:", ie);
-      const msg = ie.message || ie.details || ie.hint || JSON.stringify(ie);
-      setStoryError("خطأ:" + msg);
+      let imageUrl = null;
+      if (imageFile) {
+        imageUrl = await uploadStoryImage(user.id, imageFile);
+      }
+
+      const { error: ie } = await insertStory({
+        user_id: user.id,
+        type,
+        text: text.trim(),
+        bg: selBg,
+        image_url: imageUrl,
+        listing_id: linkedListingId ? Number(linkedListingId) : null
+      });
+
+      if (ie) {
+        console.error("story insert error:", ie);
+        const msg = ie.message || ie.details || ie.hint || JSON.stringify(ie);
+        setStoryError("خطأ:" + msg);
+        return;
+      }
+
+      // إشعار المتابِعين؛ فشله لا يُفشل النشر.
+      notifyFollowersOfStory({ authorId: user.id, authorName: user.name }).catch(() => {});
+
+      onAdd();
+      onClose();
+    } catch (e) {
+      setStoryError(e?.message || "تعذر نشر الحالة، حاول مجدداً");
+    } finally {
+      publishingRef.current = false;
       setStoryLoading(false);
-      return;
     }
-
-    setStoryLoading(false);
-    onAdd();
-    onClose();
   };
 
   const BG_PALETTES = ["1A4A2E", "2D6B45", "1565C0", "6B21A8", "92400E", "374151", "C8952A", "DC2626", "0D9488", "1E3A5F"];
 
   if (preview) return <div style={sx.s1(selBg)}>
-        <div style={sx.s2}>
+        {imagePreview && <img src={imagePreview} alt="" style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          objectFit: "cover"
+        }} />}
+        <div style={{ ...sx.s2, position: "relative", zIndex: 2 }}>
           <button onClick={() => setPreview(false)} style={sx.s3}>
             ← تعديل
           </button>
-          <span style={sx.s4}>معاينة</span>
-          <button onClick={handleAdd} style={sx.s5(C)}>
-            {"نشر ✓"}
+          <span style={sx.s4}>{storyError || "معاينة"}</span>
+          <button onClick={handleAdd} disabled={storyLoading} style={{ ...sx.s5(C), opacity: storyLoading ? 0.6 : 1, position: "relative", zIndex: 2 }}>
+            {storyLoading ? "جاري النشر..." : "نشر ✓"}
           </button>
         </div>
 
-        <div style={sx.s6}>
+        <div style={{ ...sx.s6, position: "relative", zIndex: 2 }}>
           <div style={sx.s7(text)}>
             {text || "اكتب نص حالتك..."}
           </div>
         </div>
 
-        <div style={sx.s8}>
+        <div style={{ ...sx.s8, position: "relative", zIndex: 2 }}>
           <div style={sx.s9}>
             <span style={S.font16}>{STORY_TYPES_LABELS.find(t => t.key === type)?.icon}</span>
             <span style={sx.s10}>{STORY_TYPES_LABELS.find(t => t.key === type)?.label}</span>
@@ -1437,6 +1517,56 @@ function AddStoryModal({
           <div style={sx.s17}>
             {BG_PALETTES.map(bg => <div key={bg} onClick={() => setSelBg(bg)} style={M.colorSwatch(DC, bg, selBg === bg)} />)}
           </div>
+
+          <div style={S.label12(DC, 8)}>صورة الحالة (اختياري)</div>
+          {imagePreview ? <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 20 }}>
+            <img src={imagePreview} alt="" style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 12, border: `1px solid ${DC.border}` }} />
+            <button onClick={() => { setImageFile(null); setImagePreview(""); }} style={{
+              padding: "8px 14px",
+              borderRadius: 10,
+              border: `1px solid ${DC.border}`,
+              background: DC.bg,
+              color: DC.danger,
+              fontSize: 13,
+              fontWeight: 700,
+              fontFamily: "inherit",
+              cursor: "pointer"
+            }}>🗑 إزالة الصورة</button>
+          </div> : <label style={{
+            display: "block",
+            textAlign: "center",
+            padding: "13px",
+            marginBottom: 20,
+            borderRadius: 11,
+            border: `1.5px dashed ${DC.border}`,
+            background: DC.bg,
+            color: DC.text2,
+            fontSize: 14,
+            fontWeight: 700,
+            cursor: "pointer"
+          }}>
+            📷 إضافة صورة
+            <input type="file" accept="image/*" onChange={handlePickImage} style={{ display: "none" }} />
+          </label>}
+
+          <div style={S.label12(DC, 8)}>ربط بإعلان من إعلاناتك (اختياري)</div>
+          <select value={linkedListingId} onChange={e => setLinkedListingId(e.target.value)} style={{
+            width: "100%",
+            padding: "12px",
+            marginBottom: 8,
+            borderRadius: 11,
+            border: `1px solid ${DC.border}`,
+            background: DC.white,
+            color: DC.text,
+            fontSize: 14,
+            fontFamily: "inherit"
+          }}>
+            <option value="">بدون ربط</option>
+            {myListings.map(listing => <option key={listing.id} value={listing.id}>
+              {listing.title}{listing.city ? ` — ${listing.city}` : ""}{listing.district ? ` / ${listing.district}` : ""}
+            </option>)}
+          </select>
+          {myListings.length === 0 && <div style={{ ...S.textMuted11(DC), marginBottom: 8 }}>لا إعلانات نشطة معتمدة باسمك لربطها</div>}
         </div>
 
         <div style={sheetFooterStyle}>
@@ -1458,7 +1588,7 @@ function AddStoryModal({
 
             <button onClick={handleAdd} disabled={!text.trim() || storyLoading} style={mergeStyles(M.sheetButton(DC), {
             flex: 2,
-            background: !text.trim() ? DC.border : C.primary,
+            background: !text.trim() ? DC.border : DC.primaryStrong,
             color: "white",
             border: "none",
             borderRadius: 11,

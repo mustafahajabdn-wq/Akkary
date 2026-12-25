@@ -32,7 +32,7 @@ function SwipeableConvItem({
       bottom: 0,
       width: BTN_W,
       zIndex: 10,
-      background: "#EF4444",
+      background: DC.dangerStrong,
       display: "flex",
       flexDirection: "column",
       alignItems: "center",
@@ -52,7 +52,7 @@ function SwipeableConvItem({
       alignItems: "center",
       gap: 12,
       padding: "14px 16px",
-      background: pressed ? "#D1E8DA" : c.unread > 0 ? "#E8F4F0" : DC.white,
+      background: pressed ? DC.bg2 : c.unread > 0 ? DC.primarySoft : DC.white,
       transform: `translateX(${offset}px)`,
       transition: startXRef.current ? "none" : "transform 0.2s ease, background 0.15s ease",
       cursor: "pointer",
@@ -106,11 +106,11 @@ function SwipeableConvItem({
     },
     s13: {
       fontSize: 11,
-      color: "#1A4A2E",
+      color: DC.primary,
       marginTop: 2
     },
     s14: {
-      background: "#1A4A2E",
+      background: DC.primaryStrong,
       color: "white",
       borderRadius: "50%",
       minWidth: 20,

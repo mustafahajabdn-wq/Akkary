@@ -83,6 +83,20 @@ export function buildAdminProfileMenu(user, counts = {}) {
       show: isFullAdmin
     },
     {
+      icon: "🎧",
+      label: "الدعم الفني",
+      action: "adminSupport",
+      show: isFullAdmin,
+      count: formatCount(counts.supportUnreadCount),
+      countColor: "#DC2626"
+    },
+    {
+      icon: "📸",
+      label: "الحالات",
+      action: "adminStories",
+      show: isFullAdmin
+    },
+    {
       icon: "🗑️",
       label: "حذف إعلانات اليوم",
       action: "adminDeleteToday",

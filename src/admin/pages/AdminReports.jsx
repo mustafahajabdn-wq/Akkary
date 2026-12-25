@@ -507,7 +507,7 @@ export default function AdminReports({
         <input value={search} onChange={e => setSearch(e.target.value)} placeholder="ابحث بالاسم أو الهاتف أو عنوان الإعلان..." style={sx.s8(DC)} />
 
         <div style={sx.s9}>
-          {[["", "الكل"], ["listing", "إعلانات"], ["profile", "مستخدمون"], ["chat", "محادثات"]].map(([val, label]) => <FilterButton key={val} active={sourceFilter === val} onClick={() => setSourceFilter(val)}>{label}</FilterButton>)}
+          {[["", "الكل"], ["listing", "إعلانات"], ["profile", "مستخدمون"], ["chat", "محادثات"], ["story", "حالات"]].map(([val, label]) => <FilterButton key={val} active={sourceFilter === val} onClick={() => setSourceFilter(val)}>{label}</FilterButton>)}
         </div>
       </div>
 
@@ -651,7 +651,7 @@ export default function AdminReports({
               <div style={sx.s2(index)}>
                 <div style={sx.s3}>
                   <Badge bg="#FEF2F2" color="#B91C1C" border="#FECACA">🚩 {group.reps.length} بلاغ</Badge>
-                  <Badge>{group.source === "listing" ? "📋 إعلان" : group.source === "profile" ? "👤 ملف" : "💬 محادثة"}</Badge>
+                  <Badge>{group.source === "listing" ? "📋 إعلان" : group.source === "profile" ? "👤 ملف" : group.source === "story" ? "📸 حالة" : "💬 محادثة"}</Badge>
                   <Badge>{fmtDate(group.reps[0]?.created_at)}</Badge>
                 </div>
 

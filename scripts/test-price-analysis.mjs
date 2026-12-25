@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import {
+  analyzePrice,
+  formatPricePerMeterBadge,
+  listingLocationClass,
+  pricePerMeter,
+  trimPriceOutliers,
+} from "../src/shared/utils/priceAnalysis.js";
+
+const base = {
+  id: 1,
+  title: "شقة على الشارع الرئيسي",
+  description: "",
+  price: 85000,
+  currency: "USD",
+  type: "sell",
+  category: "شقة",
+  city: "حماة",
+  district: "جنوب الملعب",
+  total_area: 100,
+};
+
+assert.equal(pricePerMeter(base), 850);
+assert.equal(pricePerMeter({ price: 0, total_area: 100 }), null);
+assert.equal(pricePerMeter({ price: 1000, total_area: 0, net_area: 50 }), 20);
+assert.equal(formatPricePerMeterBadge(base), "850 $/م²");
+assert.equal(
+  formatPricePerMeterBadge({ ...base, type: "rent", price: 250 }),
+  "2.5 $/م²/شهر"
+);
+assert.equal(formatPricePerMeterBadge({ ...base, type: "want_buy" }), null);
+
+// تصنيف الموقع
+assert.equal(listingLocationClass(base), "main");
+assert.equal(listingLocationClass({ title: "بيت خلفي بدخلة" }), "back");
+assert.equal(listingLocationClass({ title: "محل على شارع فرعي" }), "side");
+assert.equal(listingLocationClass({ title: "شقة قرب الشارع الرئيسي" }), null);
+assert.equal(listingLocationClass({ title: "شقة بلكون خلفي على الشارع الرئيسي" }), "main");
+assert.equal(listingLocationClass({ title: "واجهة على الشارع الفرعي" }), "side");
+assert.equal(listingLocationClass({ title: "شقة عادية" }), null);
+
+// استبعاد الشاذ جداً
+assert.deepEqual(trimPriceOutliers([800, 850, 900, 950, 20000]), [800, 850, 900, 950]);
+
+function sample(id, perMeter, extra = {}) {
+  return {
+    id,
+    title: "شقة على الشارع الرئيسي",
+    description: "",
+    price: perMeter * 100,
+    currency: "USD",
+    type: "sell",
+    category: "شقة",
+    city: "حماة",
+    district: "جنوب الملعب",
+    total_area: 100,
+    ...extra,
+  };
+}
+
+// عيّنات فئة الموقع كافية: الوسيط منها لا من الحي كله
+const classResult = analyzePrice(base, [
+  sample(2, 1000),
+  sample(3, 1100),
+  sample(4, 1200),
+  sample(5, 400, { title: "شقة خلفية" }),
+  sample(6, 450, { title: "شقة خلفية" }),
+  sample(7, 500, { title: "شقة خلفية" }),
+  // مستبعدات: حي آخر، عملة أخرى، فئة أخرى، نوع آخر، الإعلان نفسه
+  sample(8, 100, { district: "حي آخر" }),
+  sample(9, 100, { currency: "SYP" }),
+  sample(10, 100, { category: "محل" }),
+  sample(11, 100, { type: "rent" }),
+  sample(1, 100),
+]);
+assert.equal(classResult.scope, "class");
+assert.equal(classResult.count, 3);
+assert.equal(classResult.median, 1100);
+assert.equal(classResult.min, 1000);
+assert.equal(classResult.max, 1200);
+assert.ok(classResult.diffPct < 0); // أرخص من الوسيط
+assert.equal(classResult.fewSamples, false);
+
+// عيّنات الفئة قليلة: رجوع لمتوسط الحي مع تنبيه
+const fallback = analyzePrice(base, [
+  sample(2, 700),
+  sample(3, 400, { title: "شقة خلفية" }),
+  sample(4, 450, { title: "شقة خلفية" }),
+  sample(5, 500, { title: "شقة عادية" }),
+]);
+assert.equal(fallback.scope, "district");
+assert.equal(fallback.fewSamples, true);
+assert.equal(fallback.count, 4);
+
+// بيانات غير كافية: لا تحليل
+assert.equal(analyzePrice(base, [sample(2, 1000), sample(3, 1100)]), null);
+assert.equal(analyzePrice({ ...base, district: "" }, [sample(2, 1), sample(3, 2), sample(4, 3)]), null);
+assert.equal(analyzePrice({ ...base, type: "want_buy" }, []), null);
+
+console.log("price-analysis tests passed");

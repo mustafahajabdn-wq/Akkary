@@ -9,6 +9,8 @@ export const adminPageRoutes = [
   { path: "investment-opportunities", pageName: "adminInvestmentOpportunities", component: "InvestmentOpportunitiesPage" },
   { path: "match-optouts", pageName: "adminMatchOptouts", component: "AdminMatchOptoutsPage" },
   { path: "ownership-reports", pageName: "adminOwnershipReports", component: "AdminOwnershipReportsPage" },
+  { path: "support", pageName: "adminSupport", component: "AdminSupportPage" },
+  { path: "stories", pageName: "adminStories", component: "AdminStoriesPage" },
   { path: "restricted-areas", pageName: "adminListings", component: "RestrictedAreasPage" },
   { path: "reports", pageName: "adminReports", component: "AdminReports" },
   { path: "broadcast", pageName: "adminBroadcast", component: "AdminBroadcast" },

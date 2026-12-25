@@ -29,7 +29,7 @@ export const DS = {
   },
   homeButton: {
     padding: '10px 24px',
-    background: '#1A4A2E',
+    background: C.primaryStrong,
     color: 'white',
     border: 'none',
     borderRadius: 12,
@@ -223,28 +223,28 @@ export const DS = {
     marginTop: 10,
     border: '1px solid ' + DC.border
   }),
-  sellerRatingButton: {
+  sellerRatingButton: (DC = C) => ({
     marginTop: 10,
     width: '100%',
     padding: '9px',
     borderRadius: 10,
-    border: '1px solid #FCD34D',
-    background: '#FFFBEB',
+    border: '1px solid ' + DC.gold,
+    background: DC.goldSoft,
     fontSize: 12,
-    color: '#92400E',
+    color: DC.gold,
     fontWeight: 700,
     cursor: 'pointer',
     fontFamily: 'inherit'
-  },
-  reportButton: hasReported => ({
+  }),
+  reportButton: (hasReported, DC = C) => ({
     marginTop: 8,
     width: '100%',
     padding: '9px',
     borderRadius: 10,
-    border: `1px solid ${hasReported ? '#D1D5DB' : '#FCA5A5'}`,
-    background: hasReported ? '#F8FAFC' : '#FEF2F2',
+    border: `1px solid ${hasReported ? DC.border : DC.danger}`,
+    background: hasReported ? DC.neutralSoft : DC.dangerSoft,
     fontSize: 12,
-    color: hasReported ? '#64748B' : '#EF4444',
+    color: hasReported ? DC.text3 : DC.danger,
     fontWeight: 700,
     cursor: hasReported ? 'default' : 'pointer',
     fontFamily: 'inherit'
@@ -327,9 +327,9 @@ export const DS = {
     padding: '6px 10px',
     borderRadius: 999,
     border: '1.5px solid',
-    borderColor: isActive ? type.color : '#D9E2EC',
-    background: isActive ? type.color : 'rgba(255,255,255,0.96)',
-    color: isActive ? 'white' : '#334155',
+    borderColor: isActive ? type.color : 'var(--aq-border)',
+    background: isActive ? type.color : 'var(--aq-surface)',
+    color: isActive ? 'white' : 'var(--aq-text-2)',
     fontSize: 11,
     fontWeight: 800,
     cursor: 'pointer',
@@ -341,8 +341,8 @@ export const DS = {
     opacity: isLoading ? 0.7 : 1
   }),
   poiCount: isActive => ({
-    background: isActive ? 'rgba(255,255,255,0.22)' : '#EEF2F7',
-    color: isActive ? 'white' : '#475569',
+    background: isActive ? 'rgba(255,255,255,0.22)' : 'var(--aq-surface-soft)',
+    color: isActive ? 'white' : 'var(--aq-text-2)',
     borderRadius: 999,
     padding: '0 5px',
     fontSize: 10,
@@ -353,9 +353,9 @@ export const DS = {
   poiClear: {
     padding: '6px 10px',
     borderRadius: 999,
-    border: '1.5px solid #FCA5A5',
-    background: 'rgba(255,255,255,0.96)',
-    color: '#DC2626',
+    border: '1.5px solid var(--aq-danger)',
+    background: 'var(--aq-surface)',
+    color: 'var(--aq-danger)',
     fontSize: 11,
     fontWeight: 800,
     cursor: 'pointer',
@@ -394,23 +394,23 @@ export const DS = {
     color: DC.text3,
     marginTop: 2
   }),
-  mapAccuracyChip: approx => ({
+  mapAccuracyChip: (approx, DC = C) => ({
     fontSize: 10,
     fontWeight: 800,
     borderRadius: 999,
     padding: '3px 8px',
-    background: approx ? '#FEF3C7' : '#E8F4F0',
-    color: approx ? '#B45309' : C.primary,
-    border: `1px solid ${approx ? '#F59E0B' : '#B7E4D3'}`
+    background: approx ? DC.warnSoft : DC.primarySoft,
+    color: approx ? DC.warn : DC.primary,
+    border: `1px solid ${approx ? DC.warn : DC.primary}`
   }),
   mapPriceWrap: {
     textAlign: 'center'
   },
-  mapPrice: {
+  mapPrice: (DC = C) => ({
     fontSize: 16,
     fontWeight: 900,
-    color: C.primary
-  },
+    color: DC.primary
+  }),
   mapCurrency: DC => ({
     fontSize: 10,
     color: DC.text3
@@ -451,7 +451,7 @@ export const DS = {
     padding: 13,
     borderRadius: 12,
     border: 'none',
-    background: C.primary,
+    background: C.primaryStrong,
     color: 'white',
     fontSize: 13,
     fontWeight: 800,
@@ -467,7 +467,7 @@ export const DS = {
     padding: 13,
     borderRadius: 12,
     border: 'none',
-    background: '#1877F2',
+    background: '#1668D6',
     color: 'white',
     fontSize: 13,
     fontWeight: 800,
@@ -484,9 +484,9 @@ export const DS = {
     flex: 1,
     padding: 13,
     borderRadius: 12,
-    border: '1.5px solid ' + C.primary,
+    border: '1.5px solid ' + DC.primary,
     background: DC.white,
-    color: C.primary,
+    color: DC.primary,
     fontSize: 13,
     fontWeight: 800,
     cursor: 'pointer',
@@ -503,7 +503,7 @@ export const DS = {
     padding: 13,
     borderRadius: 12,
     border: 'none',
-    background: '#25D366',
+    background: '#0F7A42',
     color: 'white',
     fontSize: 13,
     fontWeight: 800,
@@ -557,8 +557,8 @@ export function getDetailStyles(DC) {
       alignItems: "center",
       gap: 8,
       padding: "9px 14px",
-      background: isOffline ? "#FFF7ED" : "#EFF6FF",
-      borderBottom: "1px solid " + (isOffline ? "#FED7AA" : "#BFDBFE"),
+      background: isOffline ? DC.warnSoft : DC.infoSoft,
+      borderBottom: "1px solid " + (isOffline ? DC.warn : DC.info),
       fontSize: 12,
       fontFamily: "Tajawal,sans-serif",
       direction: "rtl"
@@ -567,7 +567,7 @@ export function getDetailStyles(DC) {
       fontSize: 15
     },
     s5: isOffline => ({
-      color: isOffline ? "#92400E" : "#1E40AF",
+      color: isOffline ? DC.warn : DC.info,
       fontWeight: 700
     }),
     s6: {

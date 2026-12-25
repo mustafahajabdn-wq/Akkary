@@ -82,7 +82,7 @@ function ChatPage({
       alignItems: "center",
       justifyContent: "center",
       minHeight: "100vh",
-      color: "#999",
+      color: "var(--aq-text-muted)",
       fontFamily: "Tajawal"
     },
     s2: DC => ({
@@ -104,7 +104,8 @@ function ChatPage({
       left: "50%",
       transform: "translateX(-50%)",
       zIndex: 9999,
-      background: "#1A2E20",
+      background: "var(--aq-surface)",
+      border: "1px solid var(--aq-border)",
       color: "white",
       padding: "10px 20px",
       borderRadius: 20,
@@ -113,8 +114,8 @@ function ChatPage({
       whiteSpace: "nowrap",
       boxShadow: "0 4px 12px rgba(0,0,0,0.3)"
     },
-    s4: C => ({
-      background: C.primary,
+    s4: DC => ({
+      background: DC.isDark ? "linear-gradient(160deg,#16241B,#1E3327)" : DC.primary,
       padding: "44px 16px 14px",
       display: "flex",
       alignItems: "center",
@@ -196,7 +197,7 @@ function ChatPage({
       fontSize: 14,
       fontWeight: 700,
       cursor: "pointer",
-      color: "#EF4444",
+      color: DC.danger,
       fontFamily: "Tajawal,sans-serif",
       borderBottom: "1px solid " + DC.border
     }),
@@ -204,16 +205,16 @@ function ChatPage({
       width: "100%",
       padding: "14px 16px",
       border: "none",
-      background: hasReported ? "#F8FAFC" : "none",
+      background: hasReported ? DC.neutralSoft : "none",
       textAlign: "right",
       fontSize: 14,
       fontWeight: 700,
       cursor: hasReported ? "default" : "pointer",
-      color: hasReported ? "#64748B" : DC.text,
+      color: hasReported ? DC.text3 : DC.text,
       fontFamily: "Tajawal,sans-serif",
       borderBottom: "1px solid " + DC.border
     }),
-    s15: {
+    s15: DC => ({
       width: "100%",
       padding: "14px 16px",
       border: "none",
@@ -222,9 +223,9 @@ function ChatPage({
       fontSize: 14,
       fontWeight: 700,
       cursor: "pointer",
-      color: "#22C55E",
+      color: DC.success,
       fontFamily: "Tajawal,sans-serif"
-    },
+    }),
     s16: DC => ({
       width: "100%",
       padding: "14px 16px",
@@ -264,37 +265,37 @@ function ChatPage({
       position: "relative",
       alignItems: "center"
     }),
-    s21: {
+    s21: DC => ({
       flex: 1,
       textAlign: "center",
-      color: "#EF4444",
+      color: DC.danger,
       fontWeight: 700,
       fontSize: 13
-    },
-    s22: C => ({
+    }),
+    s22: DC => ({
       background: "none",
       border: "none",
-      color: C.primary,
+      color: DC.primary,
       fontWeight: 700,
       cursor: "pointer",
       fontFamily: "inherit",
       fontSize: 13
     }),
-    s23: {
+    s23: DC => ({
       position: "absolute",
       bottom: 70,
       right: 16,
       left: 16,
-      background: "#FEF2F2",
-      border: "1px solid #FECACA",
+      background: DC.dangerSoft,
+      border: "1px solid " + DC.danger,
       borderRadius: 10,
       padding: "8px 14px",
       fontSize: 12,
       fontWeight: 700,
-      color: "#EF4444",
+      color: DC.danger,
       textAlign: "center",
       zIndex: 5
-    },
+    }),
     s24: DC => ({
       flex: 1,
       padding: "11px 14px",
@@ -307,12 +308,12 @@ function ChatPage({
       outline: "none",
       minWidth: 0
     }),
-    s25: (text, C) => ({
+    s25: (text, DC) => ({
       width: 44,
       height: 44,
       borderRadius: "50%",
       border: "none",
-      background: text.trim() ? C.primary : "#ccc",
+      background: text.trim() ? DC.primaryStrong : DC.border,
       color: "white",
       fontSize: 20,
       cursor: text.trim() ? "pointer" : "default",
@@ -326,71 +327,72 @@ function ChatPage({
       alignItems: "flex-end",
       background: "rgba(0,0,0,0.4)"
     },
-    s27: {
+    s27: DC => ({
       width: "100%",
       maxWidth: 430,
       margin: "0 auto",
-      background: "white",
+      background: DC.white,
+      color: DC.text,
       borderRadius: "16px 16px 0 0",
       padding: "20px 16px 32px",
       direction: "rtl",
       maxHeight: "85dvh",
       overflowY: "auto"
-    },
-    s28: {
+    }),
+    s28: DC => ({
       fontWeight: 700,
       fontSize: 15,
       marginBottom: 16,
-      color: "#1a1a1a",
+      color: DC.text,
       textAlign: "center"
-    },
-    s29: {
+    }),
+    s29: DC => ({
       width: "100%",
       padding: "14px",
-      background: "#FEE2E2",
+      background: DC.dangerSoft,
       border: "none",
       borderRadius: 12,
-      color: "#EF4444",
+      color: DC.danger,
       fontSize: 15,
       fontWeight: 700,
       cursor: "pointer",
       fontFamily: "inherit",
       marginBottom: 10
-    },
-    s30: {
+    }),
+    s30: DC => ({
       width: "100%",
       padding: "14px",
-      background: "#f5f5f5",
+      background: DC.neutralSoft,
       border: "none",
       borderRadius: 12,
       fontSize: 15,
       fontWeight: 700,
       cursor: "pointer",
       fontFamily: "inherit",
-      color: "#666"
-    },
-    sheetSub: {
+      color: DC.text2
+    }),
+    sheetSub: DC => ({
       fontSize: 12,
-      color: "#666",
+      color: DC.text3,
       textAlign: "center",
       marginTop: -8,
       marginBottom: 16,
       lineHeight: 1.7
-    },
-    optionBtn: {
+    }),
+    optionBtn: DC => ({
       width: "100%",
       padding: "14px",
-      background: "#f5f5f5",
+      background: DC.neutralSoft,
       border: "none",
       borderRadius: 12,
       fontSize: 15,
       fontWeight: 700,
       cursor: "pointer",
       fontFamily: "inherit",
-      color: "#1a1a1a",
+      color: DC.text,
       marginBottom: 10,
       textAlign: "right"
-    },
+    }),
     daySep: DC => ({
       alignSelf: "center",
       background: DC.white,
@@ -401,10 +403,10 @@ function ChatPage({
       borderRadius: 14,
       boxShadow: "0 1px 3px rgba(0,0,0,0.08)"
     }),
-    loadOlderBtn: (DC, C) => ({
+    loadOlderBtn: DC => ({
       alignSelf: "center",
       background: DC.white,
-      color: C.primary,
+      color: DC.primary,
       border: `1px solid ${DC.border}`,
       fontSize: 12,
       fontWeight: 700,
@@ -423,14 +425,14 @@ function ChatPage({
       cursor: "pointer",
       flexShrink: 0
     }),
-    listingThumb: {
+    listingThumb: DC => ({
       width: 42,
       height: 42,
       borderRadius: 8,
       objectFit: "cover",
       flexShrink: 0,
-      background: "#E8F4F0"
-    },
+      background: DC.primarySoft
+    }),
     listingTitle: DC => ({
       fontSize: 13,
       fontWeight: 700,
@@ -451,13 +453,13 @@ function ChatPage({
       background: DC.white,
       flexShrink: 0
     }),
-    quickChip: (DC, C) => ({
+    quickChip: DC => ({
       flexShrink: 0,
       padding: "7px 14px",
       borderRadius: 18,
-      border: `1.5px solid ${C.primary}`,
+      border: `1.5px solid ${DC.primary}`,
       background: "none",
-      color: C.primary,
+      color: DC.primary,
       fontSize: 12,
       fontWeight: 700,
       cursor: "pointer",
@@ -484,26 +486,28 @@ function ChatPage({
       borderRadius: "18px 18px 4px 18px",
       boxShadow: "0 1px 4px rgba(0,0,0,0.08)"
     }),
-    retryBtn: {
+    retryBtn: DC => ({
       background: "none",
       border: "none",
-      color: "#EF4444",
+      color: DC.danger,
       fontWeight: 800,
       cursor: "pointer",
       fontFamily: "inherit",
       fontSize: 11,
       padding: 0,
       textDecoration: "underline"
-    },
-    editReplyInput: {
+    }),
+    editReplyInput: DC => ({
       flex: 1,
       padding: "10px 12px",
       borderRadius: 10,
-      border: "1.5px solid #E5E7EB",
+      border: `1.5px solid ${DC.border}`,
+      background: DC.bg,
+      color: DC.text,
       fontSize: 14,
       fontFamily: "inherit",
       minWidth: 0
-    }
+    })
   };
   useEffect(() => {
     if (!user?.id || !otherUserId) {
@@ -638,7 +642,7 @@ function ChatPage({
       {toast && <div style={sx.s3}>
           {toast}
         </div>}
-      <div style={sx.s4(C)}>
+      <div style={sx.s4(DC)}>
         <button onClick={() => setPage("messages")} style={sx.s5}>→</button>
         <div onClick={() => {
         if (setSeller && otherUserId) {
@@ -671,7 +675,7 @@ function ChatPage({
               closeMenu();
               setEditingReplies(true);
             }} style={sx.s16(DC)}>{"⚡ تعديل الردود السريعة"}</button>
-              {blocked ? <button onClick={unblockUserHandler} style={sx.s15}>{"✅ فك حظر المستخدم"}</button> : <button onClick={blockUserHandler} style={sx.s16(DC)}>{"🚫 حظر المستخدم"}</button>}
+              {blocked ? <button onClick={unblockUserHandler} style={sx.s15(DC)}>{"✅ فك حظر المستخدم"}</button> : <button onClick={blockUserHandler} style={sx.s16(DC)}>{"🚫 حظر المستخدم"}</button>}
             </div>}
         </div>
       </div>
@@ -679,7 +683,7 @@ function ChatPage({
       {conv?.listing_id && listingTitle && <div onClick={() => {
         if (listingPreview && openDetail) openDetail(listingPreview, "chat");
       }} style={sx.listingBar(DC)}>
-          {listingImage ? <img src={listingImage} alt="" style={sx.listingThumb} /> : <div style={{ ...sx.listingThumb, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18 }}>🏠</div>}
+          {listingImage ? <img src={listingImage} alt="" style={sx.listingThumb(DC)} /> : <div style={{ ...sx.listingThumb(DC), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18 }}>🏠</div>}
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={sx.listingTitle(DC)}>{listingTitle}</div>
             <div style={sx.listingSub(DC)}>{listingPrice ? `${listingPrice} — ` : ""}اضغط لفتح الإعلان</div>
@@ -693,7 +697,7 @@ function ChatPage({
         {loading && messages.length === 0 && <div style={sx.s19(DC)}>جاري التحميل...</div>}
         {!loading && loadError && messages.length === 0 && <div style={sx.s19(DC)}>
             <div>{loadError}</div>
-            <button onClick={() => reloadMessages()} style={{ ...sx.loadOlderBtn(DC, C), marginTop: 12 }}>إعادة المحاولة</button>
+            <button onClick={() => reloadMessages()} style={{ ...sx.loadOlderBtn(DC), marginTop: 12 }}>إعادة المحاولة</button>
           </div>}
         {!loading && !loadError && messages.length === 0 && <div style={sx.s19(DC)}>
             <div style={{ fontSize: 36, marginBottom: 8 }}>💬</div>
@@ -702,7 +706,7 @@ function ChatPage({
         {hasMoreOlder && messages.length > 0 && <button disabled={loadingOlder} onClick={() => {
           prevScrollHeightRef.current = scrollRef.current?.scrollHeight ?? null;
           loadOlderMessages();
-        }} style={sx.loadOlderBtn(DC, C)}>{loadingOlder ? "جارٍ التحميل…" : "تحميل الرسائل الأقدم"}</button>}
+        }} style={sx.loadOlderBtn(DC)}>{loadingOlder ? "جارٍ التحميل…" : "تحميل الرسائل الأقدم"}</button>}
         {groupedItems.map(item => {
         if (item.type === "day") {
           return <div key={item.key} style={sx.daySep(DC)}>{item.label}</div>;
@@ -717,13 +721,13 @@ function ChatPage({
             maxWidth: "75%",
             padding: m.imageUrl ? 6 : "10px 14px",
             borderRadius: m.from === "me" ? "18px 18px 18px 4px" : "18px 18px 4px 18px",
-            background: m.from === "me" ? DC.white : C.primary,
+            background: m.from === "me" ? DC.white : DC.primaryStrong,
             color: m.from === "me" ? DC.text : "white",
             fontSize: 14,
             boxShadow: "0 1px 4px rgba(0,0,0,0.08)",
             userSelect: "none",
             opacity: m.pending ? 0.75 : 1,
-            border: m.failed ? "1px solid #EF4444" : "none",
+            border: m.failed ? `1px solid ${DC.danger}` : "none",
             overflowWrap: "anywhere"
           }),
           s3: {
@@ -778,7 +782,7 @@ function ChatPage({
                 </div> : <div>{m.text}</div>}
               <div style={bubbleSx.s5(m)}>
                 {m.pending && <span>جارٍ الإرسال…</span>}
-                {m.failed && <span style={bubbleSx.s6}>فشل الإرسال{m.text ? <> — <button onClick={() => retryMessage(m)} style={sx.retryBtn}>إعادة الإرسال</button></> : ""}</span>}
+                {m.failed && <span style={bubbleSx.s6}>فشل الإرسال{m.text ? <> — <button onClick={() => retryMessage(m)} style={sx.retryBtn(DC)}>إعادة الإرسال</button></> : ""}</span>}
                 <span>{m.time}</span>
                 {m.from === "me" && !m.pending && !m.failed && <span style={bubbleSx.ticks(m)} title={m.is_read ? "قُرئت" : "أُرسلت"}>{m.is_read ? "✓✓" : "✓"}</span>}
               </div>
@@ -789,13 +793,13 @@ function ChatPage({
         <div ref={bottomRef} />
       </div>
       {!blocked && quickReplies.length > 0 && <div style={sx.quickWrap(DC)}>
-          {quickReplies.map(reply => <button key={reply} onClick={() => handleSend(reply)} style={sx.quickChip(DC, C)}>{reply}</button>)}
+          {quickReplies.map(reply => <button key={reply} onClick={() => handleSend(reply)} style={sx.quickChip(DC)}>{reply}</button>)}
         </div>}
       <div style={sx.s20(DC)}>
-        {blocked ? <div style={sx.s21}>{"🚫 حظرت هذا المستخدم —"}{""}
-              <button onClick={unblockUserHandler} style={sx.s22(C)}>فك الحظر</button>
+        {blocked ? <div style={sx.s21(DC)}>{"🚫 حظرت هذا المستخدم —"}{""}
+              <button onClick={unblockUserHandler} style={sx.s22(DC)}>فك الحظر</button>
             </div> : <>
-              {warnMsg && <div style={sx.s23}>
+              {warnMsg && <div style={sx.s23(DC)}>
                   {warnMsg}
                 </div>}
               <input ref={fileInputRef} type="file" accept="image/*" style={{ display: "none" }} onChange={e => {
@@ -813,55 +817,55 @@ function ChatPage({
             handleSend();
           }
         }} placeholder="اكتب رسالة..." style={sx.s24(DC)} />
-              <button onClick={() => handleSend()} style={sx.s25(text, C)}>↑</button>
+              <button onClick={() => handleSend()} style={sx.s25(text, DC)}>↑</button>
             </>}
       </div>
       {selectedMsg && <div style={sx.s26} onClick={() => setSelectedMsg(null)}>
-          <div style={sx.s27} onClick={e => e.stopPropagation()}>
-            <div style={sx.s28}>خيارات الرسالة</div>
-            <button onClick={() => copyMessage(selectedMsg)} style={sx.optionBtn}>{"📋 نسخ الرسالة"}</button>
+          <div style={sx.s27(DC)} onClick={e => e.stopPropagation()}>
+            <div style={sx.s28(DC)}>خيارات الرسالة</div>
+            <button onClick={() => copyMessage(selectedMsg)} style={sx.optionBtn(DC)}>{"📋 نسخ الرسالة"}</button>
             {selectedMsg.failed && selectedMsg.text && <button onClick={() => {
             const target = selectedMsg;
             setSelectedMsg(null);
             retryMessage(target);
-          }} style={sx.optionBtn}>{"🔁 إعادة إرسال الرسالة"}</button>}
+          }} style={sx.optionBtn(DC)}>{"🔁 إعادة إرسال الرسالة"}</button>}
             {selectedMsg.from === "me" && !selectedMsg.pending && <button onClick={async () => {
             const ok = await deleteMessageById(selectedMsg.id);
             if (ok) setSelectedMsg(null);
-          }} style={sx.s29}>{"🗑️ حذف الرسالة"}</button>}
-            <button onClick={() => setSelectedMsg(null)} style={sx.s30}>إلغاء</button>
+          }} style={sx.s29(DC)}>{"🗑️ حذف الرسالة"}</button>}
+            <button onClick={() => setSelectedMsg(null)} style={sx.s30(DC)}>إلغاء</button>
           </div>
         </div>}
       {confirmDeleteConv && <div style={sx.s26} onClick={() => setConfirmDeleteConv(false)}>
-          <div style={sx.s27} onClick={e => e.stopPropagation()}>
-            <div style={sx.s28}>حذف المحادثة مع {conv?.name || "المستخدم"}؟</div>
-            <div style={sx.sheetSub}>ستختفي من قائمتك فقط، وتبقى عند الطرف الآخر. تظهر مجدداً إن وصلك منها رسالة جديدة.</div>
-            <button onClick={deleteConv} style={sx.s29}>{"🗑️ نعم، احذفها من قائمتي"}</button>
-            <button onClick={() => setConfirmDeleteConv(false)} style={sx.s30}>إلغاء</button>
+          <div style={sx.s27(DC)} onClick={e => e.stopPropagation()}>
+            <div style={sx.s28(DC)}>حذف المحادثة مع {conv?.name || "المستخدم"}؟</div>
+            <div style={sx.sheetSub(DC)}>ستختفي من قائمتك فقط، وتبقى عند الطرف الآخر. تظهر مجدداً إن وصلك منها رسالة جديدة.</div>
+            <button onClick={deleteConv} style={sx.s29(DC)}>{"🗑️ نعم، احذفها من قائمتي"}</button>
+            <button onClick={() => setConfirmDeleteConv(false)} style={sx.s30(DC)}>إلغاء</button>
           </div>
         </div>}
       {editingReplies && <div style={sx.s26} onClick={() => setEditingReplies(false)}>
-          <div style={sx.s27} onClick={e => e.stopPropagation()}>
-            <div style={sx.s28}>⚡ الردود السريعة</div>
-            <div style={sx.sheetSub}>عدّل الردود أو احذفها أو أضف رداً جديداً — تُحفظ على جهازك.</div>
+          <div style={sx.s27(DC)} onClick={e => e.stopPropagation()}>
+            <div style={sx.s28(DC)}>⚡ الردود السريعة</div>
+            <div style={sx.sheetSub(DC)}>عدّل الردود أو احذفها أو أضف رداً جديداً — تُحفظ على جهازك.</div>
             {quickReplies.map((reply, index) => <div key={index} style={{ display: "flex", gap: 8, marginBottom: 10 }}>
                 <input value={reply} onChange={e => {
               const next = [...quickReplies];
               next[index] = e.target.value;
               setQuickReplies(next);
-            }} style={sx.editReplyInput} />
-                <button onClick={() => setQuickReplies(quickReplies.filter((_, i) => i !== index))} style={{ background: "#FEE2E2", border: "none", borderRadius: 10, padding: "0 14px", cursor: "pointer", fontSize: 15 }}>🗑️</button>
+            }} style={sx.editReplyInput(DC)} />
+                <button onClick={() => setQuickReplies(quickReplies.filter((_, i) => i !== index))} style={{ background: DC.dangerSoft, border: "none", borderRadius: 10, padding: "0 14px", cursor: "pointer", fontSize: 15 }}>🗑️</button>
               </div>)}
-            {quickReplies.length < 12 && <button onClick={() => setQuickReplies([...quickReplies, ""])} style={sx.optionBtn}>{"➕ إضافة رد سريع"}</button>}
+            {quickReplies.length < 12 && <button onClick={() => setQuickReplies([...quickReplies, ""])} style={sx.optionBtn(DC)}>{"➕ إضافة رد سريع"}</button>}
             <button onClick={() => {
             saveQuickReplies(quickReplies);
             setEditingReplies(false);
             showToast("✅ تم حفظ الردود السريعة");
-          }} style={{ ...sx.optionBtn, background: C.primary, color: "white", textAlign: "center" }}>حفظ</button>
+          }} style={{ ...sx.optionBtn(DC), background: DC.primaryStrong, color: "white", textAlign: "center" }}>حفظ</button>
             <button onClick={() => {
             setQuickReplies(loadQuickReplies(user?.id));
             setEditingReplies(false);
-          }} style={sx.s30}>إلغاء</button>
+          }} style={sx.s30(DC)}>إلغاء</button>
           </div>
         </div>}
       {showReport && <ReportModal itemId={otherUserId} itemType="chat" itemTitle={conv?.otherName || conv?.name || ""} conversationId={conv?.id || null} onClose={() => setShowReport(false)} onReported={() => {

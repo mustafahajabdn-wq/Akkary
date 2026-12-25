@@ -832,18 +832,18 @@ export default function SearchPage({
       marginBottom: 4,
       letterSpacing: 1
     },
-    s4: C => ({
+    s4: DC => ({
       fontSize: 20,
       fontWeight: 900,
-      color: C.white,
+      color: "#FFFFFF",
       marginBottom: 14
     }),
-    s5: C => ({
-      background: C.white,
+    s5: DC => ({
+      background: DC.white,
       borderRadius: 12,
       overflow: "hidden"
     }),
-    s6: C => ({
+    s6: DC => ({
       width: "100%",
       padding: "13px 14px",
       border: "none",
@@ -852,7 +852,7 @@ export default function SearchPage({
       fontFamily: "Tajawal, sans-serif",
       direction: "rtl",
       resize: "none",
-      color: C.text,
+      color: DC.text,
       boxSizing: "border-box"
     }),
     s7: {
@@ -861,12 +861,12 @@ export default function SearchPage({
       alignItems: "center",
       padding: "6px 12px 10px"
     },
-    s8: C => ({
+    s8: DC => ({
       fontSize: 11,
-      color: C.text3
+      color: DC.text3
     }),
-    s9: C => ({
-      background: C.primary,
+    s9: DC => ({
+      background: DC.primaryStrong,
       color: "white",
       border: "none",
       borderRadius: 8,
@@ -876,14 +876,14 @@ export default function SearchPage({
       fontFamily: "Tajawal, sans-serif",
       cursor: "pointer"
     }),
-    s10: C => ({
+    s10: DC => ({
       width: "100%",
-      background: "#E8F4F0",
-      border: "1px solid " + C.primary2,
+      background: DC.primarySoft,
+      border: "1px solid " + DC.primary,
       borderRadius: 10,
       padding: "11px 14px",
       fontSize: 13,
-      color: C.primary,
+      color: DC.primary,
       fontFamily: "Tajawal, sans-serif",
       cursor: "pointer",
       textAlign: "right",
@@ -899,16 +899,16 @@ export default function SearchPage({
       textOverflow: "ellipsis",
       whiteSpace: "nowrap"
     },
-    s12: C => ({
+    s12: DC => ({
       fontSize: 11,
-      color: C.text3,
+      color: DC.text3,
       fontWeight: 400,
       flexShrink: 0
     }),
-    s13: C => ({
+    s13: DC => ({
       textAlign: "center",
       padding: "40px 0",
-      color: C.text3,
+      color: DC.text3,
       fontSize: 15
     }),
     s14: DC => ({
@@ -918,9 +918,9 @@ export default function SearchPage({
       marginBottom: 12,
       border: "1px solid " + DC.border
     }),
-    s15: C => ({
+    s15: DC => ({
       fontSize: 11,
-      color: C.text3,
+      color: DC.text3,
       marginBottom: 6
     }),
     s16: {
@@ -939,11 +939,11 @@ export default function SearchPage({
       fontWeight: 800,
       color: DC.text
     }),
-    s19: C => ({
+    s19: DC => ({
       fontSize: 11,
-      color: C.primary,
-      background: "#E8F4F0",
-      border: "1px solid " + C.primary2,
+      color: DC.primary,
+      background: DC.primarySoft,
+      border: "1px solid " + DC.primary,
       borderRadius: 8,
       padding: "5px 10px",
       cursor: "pointer",
@@ -959,10 +959,10 @@ export default function SearchPage({
       fontFamily: "inherit",
       textDecoration: "underline"
     }),
-    s21: C => ({
+    s21: DC => ({
       textAlign: "center",
       padding: "30px 0",
-      color: C.text3
+      color: DC.text3
     }),
     s22: {
       marginTop: 10,
@@ -1166,24 +1166,24 @@ export default function SearchPage({
 
   return (
     <div style={sx.s1(DC)} dir="rtl">
-      <div style={{ background: C.primary, padding: "48px 16px 34px", position: "relative", overflow: "hidden" }}>
+      <div style={{ background: DC.isDark ? "linear-gradient(160deg,#16241B,#1E3327)" : DC.primary, padding: "48px 16px 34px", position: "relative", overflow: "hidden" }}>
         <IslamicPattern opacity={0.1} color="#FFFFFF" />
         <div style={sx.s2}><BackButton onPress={() => setPage ? setPage("home") : window.history.back()} /></div>
         <div style={{ position: "relative", zIndex: 1 }}>
           <div style={sx.s3}>البحث الذكي</div>
-          <div style={sx.s4(C)}>ابحث بطريقتك</div>
-          <div style={sx.s5(C)}>
+          <div style={sx.s4(DC)}>ابحث بطريقتك</div>
+          <div style={sx.s5(DC)}>
             <textarea
               value={query}
               onChange={e => setQuery(e.target.value)}
               placeholder="مثال: شقة للبيع في ركن الدين 3 غرف طابو أخضر"
               rows={2}
-              style={sx.s6(C)}
+              style={sx.s6(DC)}
               onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); doSearch(query); } }}
             />
             <div style={sx.s7}>
-              <span style={sx.s8(C)}>{lastSearch ? "آخر بحث: " + lastSearch : "اكتب وصف العقار المطلوب"}</span>
-              <button onClick={() => doSearch(query)} style={sx.s9(C)} disabled={loading}>{loading ? "..." : "بحث"}</button>
+              <span style={sx.s8(DC)}>{lastSearch ? "آخر بحث: " + lastSearch : "اكتب وصف العقار المطلوب"}</span>
+              <button onClick={() => doSearch(query)} style={sx.s9(DC)} disabled={loading}>{loading ? "..." : "بحث"}</button>
             </div>
           </div>
         </div>
@@ -1191,12 +1191,12 @@ export default function SearchPage({
       </div>
 
       <div style={{ padding: 16 }}>
-        {lastSearch && !query && <button onClick={() => { setQuery(lastSearch); doSearch(lastSearch); }} style={sx.s10(C)}><span>🔁</span><span style={sx.s11}>إعادة آخر بحث</span><span style={sx.s12(C)}>{lastSearch}</span></button>}
+        {lastSearch && !query && <button onClick={() => { setQuery(lastSearch); doSearch(lastSearch); }} style={sx.s10(DC)}><span>🔁</span><span style={sx.s11}>إعادة آخر بحث</span><span style={sx.s12(DC)}>{lastSearch}</span></button>}
 
-        {notice && <div style={{ ...sx.s14(DC), color: notice.type === "error" ? "#B91C1C" : C.primary }}>{notice.text}</div>}
+        {notice && <div style={{ ...sx.s14(DC), color: notice.type === "error" ? DC.danger : DC.primary }}>{notice.text}</div>}
 
         {!results && <div style={sx.s14(DC)}>
-          <div style={sx.s15(C)}>اقتراحات</div>
+          <div style={sx.s15(DC)}>اقتراحات</div>
           <div style={sx.s16}>{suggestions.map(s => <button key={s} onClick={() => { setQuery(s); doSearch(s); }} style={{ border: "1px solid " + DC.border, background: DC.white, color: DC.text2, borderRadius: 20, padding: "7px 10px", fontSize: 12, fontFamily: "inherit" }}>{s}</button>)}</div>
         </div>}
 
@@ -1204,12 +1204,12 @@ export default function SearchPage({
           <div style={sx.s17}>
             <div>
               <div style={sx.s18(DC)}>{!results.length ? "لا توجد نتائج" : canLoadMore ? `عرض ${visibleResults.length} من النتائج` : `${results.length} نتيجة`}</div>
-              {tags.length > 0 && <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 6 }}>{tags.slice(0, 8).map(t => <span key={t} style={{ background: "#E8F4F0", color: C.primary, borderRadius: 12, padding: "3px 8px", fontSize: 10, fontWeight: 700 }}>{t}</span>)}</div>}
+              {tags.length > 0 && <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 6 }}>{tags.slice(0, 8).map(t => <span key={t} style={{ background: DC.primarySoft, color: DC.primary, borderRadius: 12, padding: "3px 8px", fontSize: 10, fontWeight: 700 }}>{t}</span>)}</div>}
             </div>
-            {query && <button onClick={handleSaveSearch} disabled={savingSearch} style={sx.s19(C)}>{savingSearch ? "..." : "🔔 حفظ"}</button>}
+            {query && <button onClick={handleSaveSearch} disabled={savingSearch} style={sx.s19(DC)}>{savingSearch ? "..." : "🔔 حفظ"}</button>}
           </div>
 
-          {visibleResults.length > 0 ? visibleResults.map(item => <ListingCard key={item.id} item={item} favs={favs} toggleFav={toggleFav} DC={DC} highlightViewed onClick={() => { if (openDetail) openDetail(item, "search"); else { setDetail(item); setDetailPrevPage("search"); setPage("detail"); } }} />) : <div style={sx.s13(C)}>لم نجد إعلاناً مطابقاً. جرّب توسيع البحث أو حذف بعض الشروط.<div style={sx.s22}><button onClick={() => { setQuery(""); setResults(null); setTags([]); }} style={sx.s20(DC)}>بحث جديد</button></div></div>}
+          {visibleResults.length > 0 ? visibleResults.map(item => <ListingCard key={item.id} item={item} favs={favs} toggleFav={toggleFav} DC={DC} highlightViewed onClick={() => { if (openDetail) openDetail(item, "search"); else { setDetail(item); setDetailPrevPage("search"); setPage("detail"); } }} />) : <div style={sx.s13(DC)}>لم نجد إعلاناً مطابقاً. جرّب توسيع البحث أو حذف بعض الشروط.<div style={sx.s22}><button onClick={() => { setQuery(""); setResults(null); setTags([]); }} style={sx.s20(DC)}>بحث جديد</button></div></div>}
 
           {canLoadMore && <LoadMoreButton loading={loadingMore} onPress={handleLoadMore} label="تحميل المزيد" />}
           {results.length > 0 && !canLoadMore && (
@@ -1219,7 +1219,7 @@ export default function SearchPage({
           )}
         </>}
 
-        {loading && <div style={sx.s21(C)}>⏳ جارٍ البحث...</div>}
+        {loading && <div style={sx.s21(DC)}>⏳ جارٍ البحث...</div>}
       </div>
     </div>
   );

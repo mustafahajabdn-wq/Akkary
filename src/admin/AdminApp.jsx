@@ -28,6 +28,8 @@ const DeleteTodayListingsPage = lazy(() => import("./pages/DeleteTodayListingsPa
 const InvestmentOpportunitiesPage = lazy(() => import("./pages/InvestmentOpportunitiesPage.jsx"));
 const AdminMatchOptoutsPage = lazy(() => import("./pages/AdminMatchOptoutsPage.jsx"));
 const AdminOwnershipReportsPage = lazy(() => import("./pages/AdminOwnershipReportsPage.jsx"));
+const AdminSupportPage = lazy(() => import("./pages/AdminSupportPage.jsx"));
+const AdminStoriesPage = lazy(() => import("./pages/AdminStoriesPage.jsx"));
 
 const ADMIN_COMPONENTS = {
   AdminDashboard,
@@ -52,6 +54,8 @@ const ADMIN_COMPONENTS = {
   InvestmentOpportunitiesPage,
   AdminMatchOptoutsPage,
   AdminOwnershipReportsPage,
+  AdminSupportPage,
+  AdminStoriesPage,
 };
 
 function buildAdminElement(route, props) {

@@ -31,7 +31,7 @@ const IX = {
   value: (label, DC) => ({
     fontSize: 13,
     fontWeight: 700,
-    color: label === "السعر" ? C.primary : label === "رقم الإعلان" ? "#C8952A" : DC.text,
+    color: label === "السعر" ? DC.primary : label === "رقم الإعلان" ? DC.gold : DC.text,
     textAlign: "left",
     wordBreak: "break-word"
   }),
@@ -56,15 +56,15 @@ const IX = {
     direction: "ltr",
     margin: "0 auto"
   },
-  compassLabel: {
+  compassLabel: (DC = C) => ({
     display: "block",
     textAlign: "center",
     fontSize: 12,
     fontWeight: 700,
-    color: C.primary,
+    color: DC.primary,
     marginTop: 6
-  },
-  compassCell: (isCenter, isActive) => ({
+  }),
+  compassCell: (isCenter, isActive, DC = C) => ({
     width: 52,
     height: 36,
     textAlign: "center",
@@ -72,9 +72,9 @@ const IX = {
     borderRadius: 8,
     fontSize: 11,
     fontWeight: 900,
-    background: isCenter ? "transparent" : isActive ? "#E8F4F0" : "#F9FAFB",
-    color: isCenter ? "#D1D5DB" : isActive ? C.primary : "#D1D5DB",
-    border: isCenter ? "none" : `1.5px solid ${isActive ? C.primary : "#E5E7EB"}`,
+    background: isCenter ? "transparent" : isActive ? DC.primarySoft : DC.neutralSoft,
+    color: isCenter ? DC.border : isActive ? DC.primary : DC.text3,
+    border: isCenter ? "none" : `1.5px solid ${isActive ? DC.primary : DC.border}`,
     boxShadow: isActive ? "0 2px 6px rgba(26,74,46,0.18)" : "none"
   }),
   extraCard: DC => ({
@@ -133,28 +133,28 @@ const IX = {
     marginTop: 10,
     border: "1px solid " + DC.border
   }),
-  sellerRatingButton: {
+  sellerRatingButton: (DC = C) => ({
     marginTop: 10,
     width: "100%",
     padding: "9px",
     borderRadius: 10,
-    border: "1px solid #FCD34D",
-    background: "#FFFBEB",
+    border: "1px solid " + DC.gold,
+    background: DC.goldSoft,
     fontSize: 12,
-    color: "#92400E",
+    color: DC.gold,
     fontWeight: 700,
     cursor: "pointer",
     fontFamily: "inherit"
-  },
-  reportButton: hasReported => ({
+  }),
+  reportButton: (hasReported, DC = C) => ({
     marginTop: 8,
     width: "100%",
     padding: "9px",
     borderRadius: 10,
-    border: `1px solid ${hasReported ? "#D1D5DB" : "#FCA5A5"}`,
-    background: hasReported ? "#F8FAFC" : "#FEF2F2",
+    border: `1px solid ${hasReported ? DC.border : DC.danger}`,
+    background: hasReported ? DC.neutralSoft : DC.dangerSoft,
     fontSize: 12,
-    color: hasReported ? "#64748B" : "#EF4444",
+    color: hasReported ? DC.text3 : DC.danger,
     fontWeight: 700,
     cursor: hasReported ? "default" : "pointer",
     fontFamily: "inherit"
@@ -196,7 +196,7 @@ function normalizeDirection(value) {
     .replace(/\bغرب\b/g, "غربي");
 }
 
-function DirectionCompass({ value }) {
+function DirectionCompass({ value, DC = C }) {
   const normalized = normalizeDirection(value);
 
   return (
@@ -211,7 +211,7 @@ function DirectionCompass({ value }) {
                 const isActive = !isCenter && normalized.includes(d.k);
 
                 return (
-                  <td key={idx} style={IX.compassCell(isCenter, isActive)}>
+                  <td key={idx} style={IX.compassCell(isCenter, isActive, DC)}>
                     {d.ar}
                   </td>
                 );
@@ -220,7 +220,7 @@ function DirectionCompass({ value }) {
           ))}
         </tbody>
       </table>
-      <span style={IX.compassLabel}>{value}</span>
+      <span style={IX.compassLabel(DC)}>{value}</span>
     </span>
   );
 }
@@ -286,7 +286,7 @@ function renderValue(label, value, ctx = {}) {
   }
 
   if (label === "الجهة") {
-    return <DirectionCompass value={value} />;
+    return <DirectionCompass value={value} DC={ctx.DC || C} />;
   }
 
   return value;
@@ -422,7 +422,7 @@ function DetailTable({ rows, DC, user, navigate }) {
       {rows.map(([label, value], i) => (
         <div key={label + "-" + i} style={IX.row(i, rows, DC)}>
           <span style={IX.label(DC)}>{label}</span>
-          <span style={IX.value(label, DC)}>{renderValue(label, value, { isAdmin, navigate })}</span>
+          <span style={IX.value(label, DC)}>{renderValue(label, value, { isAdmin, navigate, DC })}</span>
         </div>
       ))}
     </div>
@@ -459,9 +459,9 @@ function ExtraFieldsCard({ item, DC, user }) {
       {renderFields(publicValues)}
 
       {adminValues.length > 0 && (
-        <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid " + (DC.border || "#E5E7EB") }}>
+        <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid " + DC.border }}>
           <div style={IX.extraHeader(DC)}>
-            <span style={{ ...IX.extraTitle(DC), color: "#DC2626" }}>⊕ معلومات</span>
+            <span style={{ ...IX.extraTitle(DC), color: DC.danger }}>⊕ معلومات</span>
           </div>
           {renderFields(adminValues)}
         </div>
@@ -470,23 +470,23 @@ function ExtraFieldsCard({ item, DC, user }) {
   );
 }
 
-function DetailBadges({ item }) {
+function DetailBadges({ item, DC = C }) {
   return (
     <div style={IX.chipRow}>
       {item?.verified && (
-        <span style={IX.softChip(C.primary, "#E8F4F0")}>
+        <span style={IX.softChip(DC.primary, DC.primarySoft)}>
           ✓ موثّق
         </span>
       )}
 
       {item?.whatsapp && (
-        <span style={IX.softChip("#25D366", "#F0FDF4")}>
+        <span style={IX.softChip(DC.success, DC.successSoft)}>
           💬 واتساب
         </span>
       )}
 
       {item?.messenger_id && item.messenger_id.trim() !== "" && (
-        <span style={IX.softChip("#1877F2", "#EFF6FF")}>
+        <span style={IX.softChip(DC.info, DC.infoSoft)}>
           📘 فيسبوك
         </span>
       )}
@@ -521,11 +521,11 @@ export default function DetailInfoTab({
     <div style={IX.wrap}>
       <DetailTable rows={rows} DC={DC} user={user} navigate={navigate} />
       <ExtraFieldsCard item={item} DC={DC} user={user} />
-      <DetailBadges item={item} />
+      <DetailBadges item={item} DC={DC} />
       <SellerRatingCard item={item} DC={DC} />
 
       {user && item?.sellerId && user.id !== item.sellerId && (
-        <button type="button" onClick={onRateSeller} style={IX.sellerRatingButton}>
+        <button type="button" onClick={onRateSeller} style={IX.sellerRatingButton(DC)}>
           ⭐ تقييم البائع
         </button>
       )}
@@ -534,7 +534,7 @@ export default function DetailInfoTab({
         type="button"
         onClick={onReport}
         disabled={hasReported}
-        style={IX.reportButton(hasReported)}
+        style={IX.reportButton(hasReported, DC)}
       >
         {hasReported ? "🛡️ تم الإبلاغ مسبقًا" : "🚩 الإبلاغ عن هذا الإعلان"}
       </button>
@@ -548,10 +548,10 @@ export default function DetailInfoTab({
           width: "100%",
           padding: "9px",
           borderRadius: 10,
-          border: `1px solid ${ownershipReported ? "#D1D5DB" : "#FCD34D"}`,
-          background: ownershipReported ? "#F8FAFC" : "#FFFBEB",
+          border: `1px solid ${ownershipReported ? DC.border : DC.gold}`,
+          background: ownershipReported ? DC.neutralSoft : DC.goldSoft,
           fontSize: 12,
-          color: ownershipReported ? "#64748B" : "#92400E",
+          color: ownershipReported ? DC.text3 : DC.gold,
           fontWeight: 700,
           cursor: ownershipReported ? "default" : "pointer",
           fontFamily: "inherit"

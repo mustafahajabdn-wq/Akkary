@@ -1,8 +1,9 @@
 import React from "react";
-import { C, LISTING_TYPE_COLORS as TYPE_COLORS } from "../../../shared/constants/colors.js";
+import { C, getListingTypeStyle } from "../../../shared/constants/colors.js";
 import { S, mergeStyles } from "../../../shared/styles/primitives.js";
 import { updateSavedSearchNotif, deleteSavedSearch } from "../../services/savedSearchService.js";
 import { CC } from "../../../shared/styles/componentStyles.js";
+import ListingsCalendarButton from "../ListingsCalendar.jsx";
 
 // =====================================================================
 //  ثوابت تحويل النوع — مرجع واحد بدل ~4 مواضع متكررة
@@ -179,9 +180,9 @@ const MORE_ACTIVE_KEYS = ["condition", "finishing", "elevator", "parking", "furn
 export const filterBarStyles = {
   s1: DC => ({ borderTop: "1px solid " + DC.border, paddingTop: 10 }),
   s3: DC => ({ borderTop: "1px solid " + DC.border, paddingTop: 10, marginTop: 8 }),
-  s5: C => ({
+  s5: DC => ({
     fontSize: 11,
-    color: C.primary,
+    color: DC.primary,
     fontWeight: 700,
     background: "none",
     border: "none",
@@ -193,7 +194,7 @@ export const filterBarStyles = {
   s11: { maxHeight: 420, overflowY: "auto" },
   s15: DC => ({ fontSize: 11, fontWeight: 800, color: DC.text3, marginBottom: 5 }),
   s16: { display: "flex", flexWrap: "wrap", gap: 5 },
-  errorText: { fontSize: 11, color: "#EF4444" }
+  errorText: { fontSize: 11, color: "var(--aq-danger)" }
 };
 
 // =====================================================================
@@ -238,24 +239,26 @@ const PILL_SIZES = {
 
 function FilterPill({
   DC, size = "sm", active = false,
-  color = C.primary, bg = "#E8F4F0",
+  color, bg,
   idleColor, idleBorder, idleBg = "transparent",
   showCheck = false, flex = false, fullWidth = false, wrap = false,
   minHeight, dir, rightSlot, style: extraStyle,
   onClick, title, ariaLabel, children
 }) {
   const t = PILL_SIZES[size] || PILL_SIZES.sm;
-  const _idleBorder = idleBorder || (DC && DC.border) || "#E5E7EB";
-  const _idleColor = idleColor || (DC && DC.text2) || "#445";
+  const _color = color || (DC && DC.primary) || C.primary;
+  const _bg = bg || (DC && DC.primarySoft) || C.primarySoft;
+  const _idleBorder = idleBorder || (DC && DC.border) || C.border;
+  const _idleColor = idleColor || (DC && DC.text2) || C.text2;
   const useRow = !!rightSlot || fullWidth;
 
   const baseStyle = {
     padding: t.padding,
     borderRadius: t.borderRadius,
     fontSize: t.fontSize,
-    border: t.borderWidth + "px solid " + (active ? color : _idleBorder),
-    background: active ? bg : idleBg,
-    color: active ? color : _idleColor,
+    border: t.borderWidth + "px solid " + (active ? _color : _idleBorder),
+    background: active ? _bg : idleBg,
+    color: active ? _color : _idleColor,
     fontWeight: active ? 800 : 600,
     cursor: "pointer",
     fontFamily: "inherit",
@@ -289,7 +292,7 @@ function FilterPill({
   );
 }
 
-function ApplyButton({ count, onClick }) {
+function ApplyButton({ count, onClick, DC = C }) {
   return (
     <button
       type="button"
@@ -300,7 +303,7 @@ function ApplyButton({ count, onClick }) {
         minHeight: 42,
         borderRadius: 12,
         border: "none",
-        background: C.primary,
+        background: DC.primaryStrong,
         color: "#fff",
         fontSize: 14,
         fontWeight: 800,
@@ -338,15 +341,15 @@ function TypeOptionLabel({ icon, text }) {
 // =====================================================================
 //  TypeDots
 // =====================================================================
-function TypeDots({ activeType, setActiveType }) {
+function TypeDots({ activeType, setActiveType, DC = C }) {
   const activeKey = getActiveTypeKey(activeType);
 
   const dots = [
-    { key: "sell", value: "للبيع", color: TYPE_COLORS.sell.color, title: "للبيع" },
-    { key: "rent", value: "للإيجار", color: TYPE_COLORS.rent.color, title: "للإيجار" },
-    { key: "want_buy", value: "want_buy", color: TYPE_COLORS.want_buy.color, title: "مطلوب شراء" },
-    { key: "want_rent", value: "want_rent", color: TYPE_COLORS.want_rent.color, title: "مطلوب للإيجار" }
-  ];
+    { key: "sell", value: "للبيع", title: "للبيع" },
+    { key: "rent", value: "للإيجار", title: "للإيجار" },
+    { key: "want_buy", value: "want_buy", title: "مطلوب شراء" },
+    { key: "want_rent", value: "want_rent", title: "مطلوب للإيجار" }
+  ].map(d => ({ ...d, ...getListingTypeStyle(d.key, DC) }));
 
   return (
     <div style={{
@@ -370,8 +373,8 @@ function TypeDots({ activeType, setActiveType }) {
               width: 28,
               height: 28,
               borderRadius: 9,
-              border: active ? "2px solid " + dot.color : "1px solid #DADDD6",
-              background: active ? dot.color + "12" : "#FFFFFF",
+              border: active ? "2px solid " + dot.color : "1px solid " + DC.border,
+              background: active ? dot.bg : DC.white,
               display: "inline-flex",
               alignItems: "center",
               justifyContent: "center",
@@ -398,7 +401,7 @@ function TypeDots({ activeType, setActiveType }) {
 // =====================================================================
 //  QuickFilters
 // =====================================================================
-function QuickFilters({ activeType, setActiveType, filters = {}, setFilters }) {
+function QuickFilters({ activeType, setActiveType, filters = {}, setFilters, DC = C }) {
   const quickItems = [
     {
       key: "new",
@@ -447,8 +450,8 @@ function QuickFilters({ activeType, setActiveType, filters = {}, setFilters }) {
               padding: "4px 10px",
               borderRadius: 20,
               border: "none",
-              background: isActive ? C.primary : "none",
-              color: isActive ? "#fff" : C.primary,
+              background: isActive ? DC.primaryStrong : "none",
+              color: isActive ? "#fff" : DC.primary,
               transition: "all 0.2s",
               whiteSpace: "nowrap"
             }}
@@ -660,10 +663,10 @@ function FilterBar({
   return <div style={CC.filterRoot(DC)}>
     <div style={CC.filterScroll}>
       {topPills.map(([key, label, active, clearFn]) => {
-        const typeStyle = key === "type" && active && TYPE_COLORS[activeTypeKey]
-          ? TYPE_COLORS[activeTypeKey] : null;
-        const pillColor = typeStyle ? typeStyle.color : C.primary;
-        const pillBg = typeStyle ? typeStyle.bg : "#E8F4F0";
+        const typeStyle = key === "type" && active && activeTypeKey !== "all"
+          ? getListingTypeStyle(activeTypeKey, DC) : null;
+        const pillColor = typeStyle ? typeStyle.color : DC.primary;
+        const pillBg = typeStyle ? typeStyle.bg : DC.primarySoft;
 
         return (
           <button
@@ -686,22 +689,22 @@ function FilterBar({
       })}
 
       {user && (
-        <button onClick={() => openSavedSheet("top")} style={CC.savedButton(activeSheet === "saved")}>
+        <button onClick={() => openSavedSheet("top")} style={CC.savedButton(activeSheet === "saved", DC)}>
           ⭐ محفوظة
           {savedSearches.length > 0 && (
-            <span style={CC.savedCount(activeSheet === "saved")}>{savedSearches.length}</span>
+            <span style={CC.savedCount(activeSheet === "saved", DC)}>{savedSearches.length}</span>
           )}
-          <span style={CC.savedChevron(activeSheet === "saved")}>
+          <span style={CC.savedChevron(activeSheet === "saved", DC)}>
             {activeSheet === "saved" ? "▲" : "▼"}
           </span>
         </button>
       )}
 
       {hasFilters && saveSearch && user && (
-        <button onClick={saveSearch} style={CC.saveButton}>🔔 حفظ</button>
+        <button onClick={saveSearch} style={CC.saveButton(DC)}>🔔 حفظ</button>
       )}
       {hasFilters && (
-        <button onClick={clearFilters} style={CC.clearButton}>مسح ✕</button>
+        <button onClick={clearFilters} style={CC.clearButton(DC)}>مسح ✕</button>
       )}
     </div>
 
@@ -710,10 +713,10 @@ function FilterBar({
       {/* النوع */}
       {activeSheet === "type" && <div style={S.gap8}>
         {[
-          ["للبيع", TYPE_COLORS.sell],
-          ["للإيجار", TYPE_COLORS.rent],
-          ["want_buy", TYPE_COLORS.want_buy],
-          ["want_rent", TYPE_COLORS.want_rent]
+          ["للبيع", getListingTypeStyle("sell", DC)],
+          ["للإيجار", getListingTypeStyle("rent", DC)],
+          ["want_buy", getListingTypeStyle("want_buy", DC)],
+          ["want_rent", getListingTypeStyle("want_rent", DC)]
         ].map(([v, tc]) => {
           const active = getActiveTypeKey(activeType) === getActiveTypeKey(v);
           return (
@@ -771,8 +774,8 @@ function FilterBar({
               key={c}
               DC={DC}
               size="md"
-              color={C.gold}
-              bg="#FEF3C7"
+              color={DC.gold}
+              bg={DC.goldSoft}
               active={activeCity === c}
               onClick={() => {
                 if (c === "الكل") { resetCityChain(); closeSheet(); return; }
@@ -854,7 +857,7 @@ function FilterBar({
               onClick={closeSheet}
               style={{
                 marginTop: 8, width: "100%", minHeight: 44, borderRadius: 12,
-                border: "none", background: C.primary, color: "#fff",
+                border: "none", background: DC.primaryStrong, color: "#fff",
                 fontSize: 15, fontWeight: 800, cursor: "pointer",
                 fontFamily: "inherit"
               }}
@@ -1098,7 +1101,7 @@ function FilterBar({
             );
           })}
         </div>
-        {hasFloorFilter && <ApplyButton count={floorList.length} onClick={closeSheet} />}
+        {hasFloorFilter && <ApplyButton count={floorList.length} onClick={closeSheet} DC={DC} />}
       </div>}
 
       {/* الجهة (متعدد) */}
@@ -1123,7 +1126,7 @@ function FilterBar({
             );
           })}
         </div>
-        {hasFacingFilter && <ApplyButton count={facingList.length} onClick={closeSheet} />}
+        {hasFacingFilter && <ApplyButton count={facingList.length} onClick={closeSheet} DC={DC} />}
       </div>}
 
       {/* الطابو */}
@@ -1137,7 +1140,7 @@ function FilterBar({
               size="md"
               active={a}
               showCheck
-              bg={C.primary + "15"}
+              bg={DC.primarySoft}
               idleColor={DC.text}
               onClick={() => {
                 setFilters(f => ({ ...f, ownership: v === "الكل" ? "" : v }));
@@ -1256,7 +1259,7 @@ function FilterBar({
                           setSavedSearches(p => p.filter(x => x.id !== s.id));
                           await deleteSavedSearch(s.id);
                         }}
-                        style={CC.deleteSavedSearch}
+                        style={CC.deleteSavedSearch(DC)}
                       >✕</button>
                     )}
                   </div>
@@ -1285,7 +1288,7 @@ function FilterBar({
                     size="sm"
                     active={a}
                     showCheck
-                    bg={C.primary + "15"}
+                    bg={DC.primarySoft}
                     idleColor={DC.text}
                     onClick={() => setFilters(f => ({ ...f, [key]: v === "الكل" ? "" : v }))}
                   >
@@ -1316,7 +1319,7 @@ function FilterBar({
                       flex
                       active={a}
                       showCheck
-                      bg={C.primary + "15"}
+                      bg={DC.primarySoft}
                       idleColor={DC.text}
                       onClick={() => setFilters(f => ({ ...f, [key]: v === "الكل" ? "" : v }))}
                       style={{ borderRadius: 10, textAlign: "center", padding: "7px 4px" }}
@@ -1339,12 +1342,15 @@ function FilterBar({
           setActiveType={setActiveType}
           filters={filters}
           setFilters={setFilters}
+          DC={DC}
         />
       )}
 
       {extraRight}
 
-      <TypeDots activeType={activeType} setActiveType={setActiveType} />
+      <TypeDots activeType={activeType} setActiveType={setActiveType} DC={DC} />
+
+      <ListingsCalendarButton DC={DC} />
 
       {user && (
         <button
@@ -1356,9 +1362,9 @@ function FilterBar({
             width: 28,
             height: 28,
             borderRadius: 9,
-            border: activeSheet === "saved" ? "2px solid " + C.gold : "1px solid #DADDD6",
-            background: activeSheet === "saved" ? "#FEF3C7" : "#FFFFFF",
-            color: C.gold,
+            border: activeSheet === "saved" ? "2px solid " + DC.gold : "1px solid " + DC.border,
+            background: activeSheet === "saved" ? DC.goldSoft : DC.white,
+            color: DC.gold,
             display: "inline-flex",
             alignItems: "center",
             justifyContent: "center",
