@@ -1,19 +1,11 @@
 import React, { useMemo } from "react";
+import { cities as geoCities } from "../../shared/utils/geo.js";
 
 // روابط داخلية لصفحات المحافظات والأحياء (/real-estate/...) حتى لا تبقى
 // صفحات SEO يتيمة لا يصلها الزاحف إلا من السايت ماب.
-// المحافظات ثابتة (فيها إعلانات فعلاً)، والأحياء تُشتق من الإعلانات المحمّلة
-// فلا نشير أبداً إلى حي بلا إعلانات.
-const GOVERNORATES = [
-  "دمشق",
-  "ريف دمشق",
-  "حلب",
-  "حمص",
-  "حماة",
-  "اللاذقية",
-  "طرطوس",
-  "إدلب",
-];
+// المحافظات من قائمة المدن المحمّلة من جدول cities (geo.js)، مقصورة على
+// ما فيه إعلانات محمّلة فعلاً وبترتيب عددها، والأحياء تُشتق من الإعلانات
+// فلا نشير أبداً إلى مدينة أو حي بلا إعلانات.
 
 function areaHref(city, district = "") {
   const slug = (value) =>
@@ -24,6 +16,18 @@ function areaHref(city, district = "") {
 }
 
 export default function SeoAreaLinks({ listings = [], DC }) {
+  const governorates = useMemo(() => {
+    const counts = new Map();
+    for (const item of Array.isArray(listings) ? listings : []) {
+      const city = String(item?.city || "").trim();
+      if (!city) continue;
+      if (item?.type && item.type !== "sell" && item.type !== "rent") continue;
+      counts.set(city, (counts.get(city) || 0) + 1);
+    }
+    const known = geoCities.filter((city) => counts.has(city));
+    const ordered = known.sort((a, b) => counts.get(b) - counts.get(a));
+    return ordered.length ? ordered.slice(0, 8) : geoCities.slice(0, 8);
+  }, [listings]);
   const topDistricts = useMemo(() => {
     const counts = new Map();
     for (const item of Array.isArray(listings) ? listings : []) {
@@ -71,7 +75,7 @@ export default function SeoAreaLinks({ listings = [], DC }) {
       <nav aria-label="عقارات المحافظات">
         <h2 style={headingStyle}>عقارات سوريا بحسب المحافظة</h2>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-          {GOVERNORATES.map((city) => (
+          {governorates.map((city) => (
             <a key={city} href={areaHref(city)} style={linkStyle}>
               عقارات {city} للبيع والإيجار
             </a>
