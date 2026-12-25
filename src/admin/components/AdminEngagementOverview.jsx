@@ -6,14 +6,14 @@ import {
   getAdminEngagementStats,
 } from "../services/engagementStatsService.js";
 
-const UI_VERSION = "2";
+const UI_VERSION = "3";
 
 const METRICS = [
-  { key: "views", icon: "👁", label: "المشاهدات", color: "#0F766E", bg: "#ECFDF5" },
-  { key: "phoneClicks", icon: "📞", label: "فتح الهاتف", color: "#1D4ED8", bg: "#EFF6FF" },
-  { key: "whatsappClicks", icon: "💬", label: "فتح واتساب", color: "#15803D", bg: "#F0FDF4" },
-  { key: "favorites", icon: "❤️", label: "إضافة للمفضلة", color: "#BE123C", bg: "#FFF1F2" },
-  { key: "conversations", icon: "✉️", label: "بدء محادثة", color: "#7C3AED", bg: "#F5F3FF" },
+  { key: "views", icon: "👁", label: "المشاهدات", color: "#0F766E", darkColor: "#5EEAD4", bg: "#ECFDF5" },
+  { key: "phoneClicks", icon: "📞", label: "فتح الهاتف", color: "#1D4ED8", darkColor: "#93C5FD", bg: "#EFF6FF" },
+  { key: "whatsappClicks", icon: "💬", label: "فتح واتساب", color: "#15803D", darkColor: "#86EFAC", bg: "#F0FDF4" },
+  { key: "favorites", icon: "❤️", label: "إضافة للمفضلة", color: "#BE123C", darkColor: "#FDA4AF", bg: "#FFF1F2" },
+  { key: "conversations", icon: "✉️", label: "بدء محادثة", color: "#7C3AED", darkColor: "#C4B5FD", bg: "#F5F3FF" },
 ];
 
 const PERIODS = [
@@ -41,21 +41,21 @@ function formatNumber(value) {
   return Number(value || 0).toLocaleString("en-US");
 }
 
-function FilterSelect({ value, onChange, label, options, formatOption }) {
+function FilterSelect({ value, onChange, label, options, formatOption, DC }) {
   return (
     <label style={{ display: "grid", gap: 4, minWidth: 0 }}>
-      <span style={{ fontSize: 9, fontWeight: 800, color: "#64748B" }}>{label}</span>
+      <span style={{ fontSize: 9, fontWeight: 800, color: DC?.text3 || "#64748B" }}>{label}</span>
       <select
         value={value}
         onChange={event => onChange(event.target.value)}
         style={{
           width: "100%",
           minWidth: 0,
-          border: "1px solid #DDE8E1",
+          border: `1px solid ${DC?.border || "#DDE8E1"}`,
           borderRadius: 10,
           padding: "8px 9px",
-          background: "#fff",
-          color: "#1A2E20",
+          background: DC?.white || "#fff",
+          color: DC?.text || "#1A2E20",
           fontFamily: "inherit",
           fontSize: 11,
           fontWeight: 700,
@@ -81,6 +81,7 @@ export default function AdminEngagementOverview({ DC }) {
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const requestRef = useRef(0);
 
   useEffect(() => {
     const anchor = anchorRef.current;
@@ -111,20 +112,26 @@ export default function AdminEngagementOverview({ DC }) {
       .then(setOptions)
       .catch(loadError => {
         console.warn("Failed to load engagement filter options", loadError);
+        setError("تعذر تحميل خيارات الفلاتر");
       });
   }, []);
 
   async function load(nextFilters = filters) {
+    const requestId = ++requestRef.current;
     setLoading(true);
     setError("");
 
     try {
-      setStats(await getAdminEngagementStats(nextFilters));
+      const nextStats = await getAdminEngagementStats(nextFilters);
+      // تجاهل نتيجة طلب أقدم وصلت بعد تغيير الفلتر.
+      if (requestRef.current !== requestId) return;
+      setStats(nextStats);
     } catch (loadError) {
+      if (requestRef.current !== requestId) return;
       console.error("Failed to load engagement stats", loadError);
-      setError("تعذر تحميل إحصائيات التفاعل");
+      setError("تعذر تحميل إحصائيات التفاعل، والأرقام الظاهرة قديمة");
     } finally {
-      setLoading(false);
+      if (requestRef.current === requestId) setLoading(false);
     }
   }
 
@@ -178,7 +185,7 @@ export default function AdminEngagementOverview({ DC }) {
             </span>
           </div>
           <div style={{ fontSize: 10, color: DC?.text3 || "#64748B", marginTop: 3 }}>
-            أرقام تراكمية ضمن {formatNumber(stats?.listings)} إعلان مطابق للفلتر
+            {stats ? `أرقام تراكمية ضمن ${formatNumber(stats.listings)} إعلان ظاهر للزوار مطابق للفلتر` : "جارٍ حساب أرقام التفاعل..."}
           </div>
         </div>
 
@@ -188,7 +195,7 @@ export default function AdminEngagementOverview({ DC }) {
           disabled={loading}
           style={{
             border: `1px solid ${C.primary}`,
-            background: "#fff",
+            background: DC?.white || "#fff",
             color: C.primary,
             borderRadius: 10,
             padding: "7px 10px",
@@ -221,9 +228,9 @@ export default function AdminEngagementOverview({ DC }) {
               onClick={() => updateFilter("period", value)}
               style={{
                 flexShrink: 0,
-                border: active ? `1px solid ${C.primary}` : "1px solid #DDE8E1",
-                background: active ? C.primary : "#fff",
-                color: active ? "#fff" : "#64748B",
+                border: active ? `1px solid ${C.primary}` : `1px solid ${DC?.border || "#DDE8E1"}`,
+                background: active ? C.primary : DC?.white || "#fff",
+                color: active ? "#fff" : DC?.text3 || "#64748B",
                 borderRadius: 999,
                 padding: "7px 10px",
                 fontFamily: "inherit",
@@ -248,12 +255,14 @@ export default function AdminEngagementOverview({ DC }) {
       >
         <FilterSelect
           label="المدينة"
+          DC={DC}
           value={filters.city}
           options={options.cities}
           onChange={value => updateFilter("city", value)}
         />
         <FilterSelect
           label="نوع الإعلان"
+          DC={DC}
           value={filters.type}
           options={options.types}
           formatOption={value => TYPE_LABELS[value] || value}
@@ -261,6 +270,7 @@ export default function AdminEngagementOverview({ DC }) {
         />
         <FilterSelect
           label="الفئة"
+          DC={DC}
           value={filters.category}
           options={options.categories}
           onChange={value => updateFilter("category", value)}
@@ -273,9 +283,9 @@ export default function AdminEngagementOverview({ DC }) {
           onClick={() => setFilters(EMPTY_FILTERS)}
           style={{
             width: "100%",
-            border: "1px dashed #CBD5E1",
-            background: "#F8FAFC",
-            color: "#475569",
+            border: `1px dashed ${DC?.border || "#CBD5E1"}`,
+            background: DC?.bg2 || "#F8FAFC",
+            color: DC?.text2 || "#475569",
             borderRadius: 10,
             padding: "7px 10px",
             fontFamily: "inherit",
@@ -293,45 +303,70 @@ export default function AdminEngagementOverview({ DC }) {
         style={{
           padding: "8px 10px",
           borderRadius: 10,
-          background: "#FFFBEB",
-          border: "1px solid #FDE68A",
-          color: "#92400E",
+          background: DC?.warnSoft || "#FFFBEB",
+          border: `1px solid ${DC?.warn || "#FDE68A"}`,
+          color: DC?.isDark ? DC.warn : "#92400E",
           fontSize: 9.5,
           fontWeight: 700,
           lineHeight: 1.7,
           marginBottom: 10,
         }}
       >
-        فلتر المدة يعتمد تاريخ نشر الإعلان؛ أمّا أرقام التفاعل نفسها فهي عدادات تراكمية.
+        تُحسب الإعلانات الظاهرة للزوار فقط (نشطة معتمدة غير منتهية). فلتر المدة بتوقيت دمشق ويعتمد تاريخ نشر الإعلان؛ أمّا أرقام التفاعل نفسها فهي عدادات تراكمية منذ النشر.
       </div>
 
       {error ? (
         <div
           style={{
-            padding: 12,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 8,
+            padding: "9px 11px",
             borderRadius: 12,
-            background: "#FEF2F2",
-            color: "#B91C1C",
-            fontSize: 12,
-            fontWeight: 700,
+            background: DC?.dangerSoft || "#FEF2F2",
+            color: DC?.isDark ? DC.danger : "#B91C1C",
+            fontSize: 11,
+            fontWeight: 800,
+            marginBottom: 10,
           }}
         >
-          {error}
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => load(filters)}
+            style={{
+              flexShrink: 0,
+              border: "none",
+              background: "transparent",
+              color: "inherit",
+              fontFamily: "inherit",
+              fontSize: 11,
+              fontWeight: 900,
+              cursor: "pointer",
+            }}
+          >
+            إعادة المحاولة
+          </button>
         </div>
-      ) : (
+      ) : null}
+      {(
         <div
+          aria-busy={loading}
           style={{
             display: "grid",
             gridTemplateColumns: "repeat(auto-fit, minmax(105px, 1fr))",
             gap: 8,
+            opacity: loading && stats ? 0.55 : 1,
+            transition: "opacity 0.15s",
           }}
         >
-          {METRICS.map(metric => (
+          {METRICS.map(metric => { const metricColor = DC?.isDark ? metric.darkColor : metric.color; return (
             <div
               key={metric.key}
               style={{
-                background: metric.bg,
-                border: `1px solid ${metric.color}22`,
+                background: DC?.isDark ? DC.bg2 : metric.bg,
+                border: `1px solid ${metricColor}33`,
                 borderRadius: 13,
                 padding: "11px 9px",
                 textAlign: "center",
@@ -344,17 +379,17 @@ export default function AdminEngagementOverview({ DC }) {
                   fontSize: 20,
                   lineHeight: 1,
                   fontWeight: 950,
-                  color: metric.color,
+                  color: metricColor,
                   fontVariantNumeric: "tabular-nums",
                 }}
               >
                 {loading && !stats ? "—" : formatNumber(stats?.[metric.key])}
               </div>
-              <div style={{ fontSize: 9.5, fontWeight: 800, color: metric.color, marginTop: 5 }}>
+              <div style={{ fontSize: 9.5, fontWeight: 800, color: metricColor, marginTop: 5 }}>
                 {metric.label}
               </div>
             </div>
-          ))}
+          ); })}
         </div>
       )}
     </section>

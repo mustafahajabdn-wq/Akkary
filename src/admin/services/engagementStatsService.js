@@ -1,15 +1,18 @@
 import { adminGet } from "./adminApi.js";
 
 const PAGE_SIZE = 1000;
-const ID_CHUNK_SIZE = 100;
+const ID_CHUNK_SIZE = 250;
+const CHUNK_CONCURRENCY = 6;
+// سوريا على UTC+3 طوال العام، وهو المعتمد نفسه في تقويم الإعلانات.
+const DAMASCUS_OFFSET_MS = 3 * 60 * 60 * 1000;
 
 function asArray(value) {
   return Array.isArray(value) ? value : [];
 }
 
-function safeNumber(value) {
+function safeCount(value) {
   const number = Number(value || 0);
-  return Number.isFinite(number) ? number : 0;
+  return Number.isFinite(number) ? Math.max(0, Math.floor(number)) : 0;
 }
 
 function countByListingId(rows) {
@@ -26,44 +29,39 @@ function uniqueSorted(values) {
     .sort((a, b) => a.localeCompare(b, "ar"));
 }
 
-function getPeriodStart(period) {
-  const now = new Date();
+// بداية اليوم بتوقيت دمشق قبل عدد من الأيام، بصيغة UTC للاستعلام.
+// اليوم = منذ منتصف ليل دمشق، و7 أيام = اليوم و6 قبله، و30 = اليوم و29 قبله.
+export function getPeriodStart(period, now = new Date()) {
+  const daysBack = period === "today" ? 0 : period === "week" ? 6 : period === "month" ? 29 : null;
+  if (daysBack === null) return "";
 
-  if (period === "today") {
-    now.setHours(0, 0, 0, 0);
-    return now.toISOString();
-  }
+  const damascusNow = new Date(now.getTime() + DAMASCUS_OFFSET_MS);
+  const startUtc =
+    Date.UTC(
+      damascusNow.getUTCFullYear(),
+      damascusNow.getUTCMonth(),
+      damascusNow.getUTCDate() - daysBack
+    ) - DAMASCUS_OFFSET_MS;
 
-  if (period === "week") {
-    now.setDate(now.getDate() - 7);
-    return now.toISOString();
-  }
-
-  if (period === "month") {
-    now.setDate(now.getDate() - 30);
-    return now.toISOString();
-  }
-
-  return "";
+  return new Date(startUtc).toISOString();
 }
 
-async function safeGet(path) {
-  try {
-    return await adminGet(path, []);
-  } catch (error) {
-    console.warn("[engagementStats] fetch skipped", path, error);
-    return [];
-  }
-}
-
-async function safeGetAll(basePath) {
+async function getAll(basePath, { strict = true } = {}) {
   const allRows = [];
 
   for (let offset = 0; ; offset += PAGE_SIZE) {
     const separator = basePath.includes("?") ? "&" : "?";
-    const page = asArray(
-      await safeGet(`${basePath}${separator}limit=${PAGE_SIZE}&offset=${offset}`)
-    );
+    let page;
+    try {
+      page = asArray(
+        await adminGet(`${basePath}${separator}limit=${PAGE_SIZE}&offset=${offset}`, [])
+      );
+    } catch (error) {
+      // في إحصائيات التفاعل لا نبتلع الخطأ: صفر صامت رقم كاذب.
+      if (strict) throw error;
+      console.warn("[engagementStats] fetch skipped", basePath, error);
+      return allRows;
+    }
 
     allRows.push(...page);
     if (page.length < PAGE_SIZE) break;
@@ -72,33 +70,48 @@ async function safeGetAll(basePath) {
   return allRows;
 }
 
-async function fetchRowsForListingIds(table, ids) {
-  const rows = [];
-
+async function fetchRowsForListingIds(table, ids, { strict = true } = {}) {
+  const chunks = [];
   for (let index = 0; index < ids.length; index += ID_CHUNK_SIZE) {
-    const chunk = ids.slice(index, index + ID_CHUNK_SIZE);
-    const inFilter = chunk.map(encodeURIComponent).join(",");
+    chunks.push(ids.slice(index, index + ID_CHUNK_SIZE));
+  }
 
-    rows.push(
-      ...(await safeGetAll(
-        `/rest/v1/${table}?listing_id=in.(${inFilter})&select=listing_id&order=listing_id.asc`
-      ))
+  const rows = [];
+  for (let index = 0; index < chunks.length; index += CHUNK_CONCURRENCY) {
+    const batch = chunks.slice(index, index + CHUNK_CONCURRENCY);
+    const pages = await Promise.all(
+      batch.map(chunk =>
+        getAll(
+          `/rest/v1/${table}?listing_id=in.(${chunk.map(encodeURIComponent).join(",")})&select=listing_id&order=listing_id.asc`,
+          { strict }
+        )
+      )
     );
+    for (const page of pages) rows.push(...page);
   }
 
   return rows;
 }
 
-function buildListingsStatsPath(filters = {}) {
-  const params = new URLSearchParams();
-  params.set(
-    "select",
-    "id,views,phone_clicks,whatsapp_clicks,created_at,city,type,category"
-  );
-  params.set("order", "id.asc");
+// معيار الظهور العام نفسه في الموقع والتقويم: نشط معتمد غير منتهٍ،
+// ولا إعلانات مستقبلية التاريخ. بهذا لا تدخل المعلّقة والمرفوضة والمنتهية.
+function applyVisibility(params, now = new Date()) {
+  params.set("status", "eq.active");
+  params.set("admin_status", "eq.approved");
+  params.set("or", `(expires_at.is.null,expires_at.gte.${now.toISOString().slice(0, 10)})`);
+  params.set("created_at", `lte.${now.toISOString()}`);
+  return params;
+}
 
-  const periodStart = getPeriodStart(filters.period);
-  if (periodStart) params.set("created_at", `gte.${periodStart}`);
+function buildListingsStatsPath(filters = {}, now = new Date()) {
+  const params = new URLSearchParams();
+  params.set("select", "id,views,phone_clicks,whatsapp_clicks,created_at,city,type,category");
+  params.set("order", "id.asc");
+  applyVisibility(params, now);
+
+  const periodStart = getPeriodStart(filters.period, now);
+  // created_at له حد أعلى من applyVisibility، فالفترة حد أدنى إضافي بصيغة and.
+  if (periodStart) params.set("and", `(created_at.gte.${periodStart})`);
   if (filters.city) params.set("city", `eq.${filters.city}`);
   if (filters.type) params.set("type", `eq.${filters.type}`);
   if (filters.category) params.set("category", `eq.${filters.category}`);
@@ -107,9 +120,12 @@ function buildListingsStatsPath(filters = {}) {
 }
 
 export async function getAdminEngagementFilterOptions() {
-  const rows = await safeGetAll(
-    "/rest/v1/listings?select=city,type,category&order=id.asc"
-  );
+  const params = new URLSearchParams();
+  params.set("select", "city,type,category");
+  params.set("order", "id.asc");
+  applyVisibility(params);
+
+  const rows = await getAll(`/rest/v1/listings?${params.toString()}`);
 
   return {
     cities: uniqueSorted(rows.map(row => row?.city)),
@@ -119,10 +135,10 @@ export async function getAdminEngagementFilterOptions() {
 }
 
 export async function getAdminEngagementStats(filters = {}) {
-  const listingRows = await safeGetAll(buildListingsStatsPath(filters));
-  const ids = listingRows
-    .map(listing => String(listing?.id ?? "").trim())
-    .filter(Boolean);
+  const listingRows = await getAll(buildListingsStatsPath(filters));
+  const ids = [
+    ...new Set(listingRows.map(listing => String(listing?.id ?? "").trim()).filter(Boolean)),
+  ];
 
   const [favoriteRows, conversationRows] = ids.length
     ? await Promise.all([
@@ -133,39 +149,34 @@ export async function getAdminEngagementStats(filters = {}) {
 
   const totals = listingRows.reduce(
     (result, listing) => {
-      result.views += safeNumber(listing?.views);
-      result.phoneClicks += safeNumber(listing?.phone_clicks);
-      result.whatsappClicks += safeNumber(listing?.whatsapp_clicks);
+      result.views += safeCount(listing?.views);
+      result.phoneClicks += safeCount(listing?.phone_clicks);
+      result.whatsappClicks += safeCount(listing?.whatsapp_clicks);
       return result;
     },
-    {
-      views: 0,
-      phoneClicks: 0,
-      whatsappClicks: 0,
-    }
+    { views: 0, phoneClicks: 0, whatsappClicks: 0 }
   );
 
   return {
     ...totals,
     favorites: favoriteRows.length,
     conversations: conversationRows.length,
-    listings: listingRows.length,
+    listings: ids.length,
   };
 }
 
 export async function enrichAdminListingsEngagement(listings = []) {
   const rows = asArray(listings);
   const ids = [
-    ...new Set(
-      rows.map(item => String(item?.id ?? "").trim()).filter(Boolean)
-    ),
+    ...new Set(rows.map(item => String(item?.id ?? "").trim()).filter(Boolean)),
   ];
 
   if (!ids.length) return rows;
 
+  // هنا لا نُفشل صفحة الإعلانات إن تعذر عدّ المفضلة/المحادثات.
   const [favoriteRows, conversationRows] = await Promise.all([
-    fetchRowsForListingIds("favorites", ids),
-    fetchRowsForListingIds("conversations", ids),
+    fetchRowsForListingIds("favorites", ids, { strict: false }),
+    fetchRowsForListingIds("conversations", ids, { strict: false }),
   ]);
 
   const favoritesMap = countByListingId(favoriteRows);
