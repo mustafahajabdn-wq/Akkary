@@ -92,12 +92,16 @@ export const storyViewerStyles = {
     s1: {
       position: "fixed",
       inset: 0,
-      zIndex: 1000,
+      height: "100dvh",
+      // فوق دائرة الدعم (9002) وشريط التنقل حتى لا يغطيا أسفل العارض.
+      zIndex: 9500,
       background: "#111",
       display: "flex",
       flexDirection: "column",
       alignItems: "center",
-      justifyContent: "center"
+      justifyContent: "center",
+      boxSizing: "border-box",
+      paddingBottom: "env(safe-area-inset-bottom, 0px)"
     },
     s2: {
       fontSize: 60,
@@ -137,10 +141,14 @@ export const storyViewerStyles = {
     s7: bg => ({
       position: "fixed",
       inset: 0,
-      zIndex: 1000,
+      // 100dvh حتى لا يقع مربع الرد تحت شريط متصفح الهاتف.
+      height: "100dvh",
+      // فوق دائرة الدعم (9002) وشريط التنقل حتى لا يغطيا مربع الرد.
+      zIndex: 9500,
       background: "#" + bg,
       display: "flex",
-      flexDirection: "column"
+      flexDirection: "column",
+      boxSizing: "border-box"
     }),
     s8: {
       display: "flex",
@@ -236,7 +244,7 @@ export const storyViewerStyles = {
       top: 0,
       left: 0,
       right: 0,
-      bottom: "90px",
+      bottom: "120px",
       display: "flex",
       zIndex: 1
     },
@@ -270,10 +278,15 @@ export const storyViewerStyles = {
       whiteSpace: "pre-line"
     }),
     s25: {
-      padding: "0 16px 20px",
+      // شريط رد واضح فوق أسفل الشاشة ومنطقة الأمان، بخلفية داكنة
+      // حتى يظهر على الحالات الفاتحة أيضاً.
+      padding: "14px 16px calc(18px + env(safe-area-inset-bottom, 0px))",
       position: "relative",
       marginTop: "auto",
-      zIndex: 3
+      zIndex: 3,
+      background: "linear-gradient(to top, rgba(0,0,0,0.55), rgba(0,0,0,0))",
+      boxSizing: "border-box",
+      width: "100%"
     },
     s26: {
       textAlign: "center",
@@ -286,22 +299,29 @@ export const storyViewerStyles = {
     },
     s27: {
       flex: 1,
-      padding: "11px 14px",
-      background: "rgba(255,255,255,0.15)",
-      border: "1px solid rgba(255,255,255,0.3)",
-      borderRadius: 22,
+      minWidth: 0,
+      minHeight: 50,
+      padding: "12px 16px",
+      background: "rgba(0,0,0,0.5)",
+      border: "1.5px solid rgba(255,255,255,0.65)",
+      borderRadius: 25,
       color: "white",
-      fontSize: 13,
+      fontSize: 16,
       fontFamily: "inherit",
-      outline: "none"
+      outline: "none",
+      boxSizing: "border-box"
     },
     s28: (replyText, C) => ({
-      padding: "11px 16px",
-      background: replyText.trim() ? C.primary : "rgba(255,255,255,0.2)",
-      border: "none",
-      borderRadius: 22,
+      minHeight: 50,
+      padding: "12px 20px",
+      background: replyText.trim() ? C.primary : "rgba(0,0,0,0.5)",
+      border: "1.5px solid rgba(255,255,255,0.65)",
+      borderRadius: 25,
       color: "white",
-      fontSize: 18,
+      fontSize: 15,
+      fontWeight: 800,
+      fontFamily: "inherit",
+      flexShrink: 0,
       cursor: replyText.trim() ? "pointer" : "default"
     })
   };
@@ -887,12 +907,13 @@ function StoryViewer({
             if (onRequireLogin) onRequireLogin();
           }} style={{
             width: "100%",
+            minHeight: 50,
             padding: "12px",
-            background: "rgba(255,255,255,0.2)",
-            border: "1px solid rgba(255,255,255,0.35)",
-            borderRadius: 22,
+            background: "rgba(0,0,0,0.5)",
+            border: "1.5px solid rgba(255,255,255,0.65)",
+            borderRadius: 25,
             color: "white",
-            fontSize: 13,
+            fontSize: 15,
             fontWeight: 700,
             fontFamily: "inherit",
             cursor: "pointer"
@@ -902,7 +923,7 @@ function StoryViewer({
               <input value={replyText} maxLength={MAX_STORY_REPLY_LENGTH} onChange={e => {
           e.stopPropagation();
           setReplyText(e.target.value.slice(0, MAX_STORY_REPLY_LENGTH));
-        }} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)} onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()} onTouchEnd={e => e.stopPropagation()} placeholder="رد على الحالة..." style={sx.s27} />
+        }} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)} onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()} onTouchEnd={e => e.stopPropagation()} placeholder="اكتب ردك على الحالة..." aria-label="الرد على الحالة" style={sx.s27} />
 
               <button onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()} onClick={async e => {
           e.stopPropagation();
@@ -912,7 +933,7 @@ function StoryViewer({
           setReplySent(true);
           setTimeout(() => setReplySent(false), 2500);
         }} style={sx.s28(replyText, C)}>
-                ➤
+                إرسال
               </button>
             </div>}
         </div>}
