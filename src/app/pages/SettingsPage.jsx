@@ -1,5 +1,6 @@
 import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import { getCityNames } from "../services/geoCache.js";
+import { CITY_COORDS } from "../../shared/utils/mapLocation.js";
 import React, { useState, useEffect } from "react";
 import { C } from "../../shared/constants/colors.js";
 import { T } from "../../shared/utils/i18n.js";
@@ -391,21 +392,14 @@ function SettingsPage({
     return { x, y };
   }
 
-  const CITY_BOUNDS = {
-    "دمشق": { minLat: 33.4, maxLat: 33.6, minLng: 36.2, maxLng: 36.4 },
-    "حلب": { minLat: 36.1, maxLat: 36.3, minLng: 37.05, maxLng: 37.25 },
-    "حمص": { minLat: 34.65, maxLat: 34.8, minLng: 36.65, maxLng: 36.8 },
-    "حماة": { minLat: 35.1, maxLat: 35.2, minLng: 36.7, maxLng: 36.8 },
-    "اللاذقية": { minLat: 35.48, maxLat: 35.58, minLng: 35.75, maxLng: 35.87 },
-    "طرطوس": { minLat: 34.85, maxLat: 34.95, minLng: 35.85, maxLng: 35.95 },
-    "دير الزور": { minLat: 35.3, maxLat: 35.4, minLng: 40.1, maxLng: 40.2 },
-    "الرقة": { minLat: 35.93, maxLat: 36.02, minLng: 38.95, maxLng: 39.1 },
-    "إدلب": { minLat: 35.9, maxLat: 36, minLng: 36.6, maxLng: 36.7 },
-    "السويداء": { minLat: 32.68, maxLat: 32.78, minLng: 36.55, maxLng: 36.65 },
-    "درعا": { minLat: 32.6, maxLat: 32.7, minLng: 36.08, maxLng: 36.18 },
-    "القنيطرة": { minLat: 33.1, maxLat: 33.2, minLng: 35.8, maxLng: 35.9 },
-    "الحسكة": { minLat: 36.48, maxLat: 36.58, minLng: 40.72, maxLng: 40.82 },
-  };
+  // حدود كل مدينة مشتقة من إحداثياتها الموحدة في mapLocation.js،
+  // فلا قائمة ثانية تتخلف عنها (كانت بلا ريف دمشق وفيها السويداء).
+  const CITY_BOUNDS = Object.fromEntries(
+    Object.entries(CITY_COORDS).map(([name, [lat, lng]]) => [
+      name,
+      { minLat: lat - 0.1, maxLat: lat + 0.1, minLng: lng - 0.1, maxLng: lng + 0.1 },
+    ])
+  );
 
   async function downloadCityTiles(cityName) {
     const bounds = CITY_BOUNDS[cityName];
