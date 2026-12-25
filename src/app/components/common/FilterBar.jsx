@@ -396,7 +396,7 @@ function TypeDots({ activeType, setActiveType, DC = C }) {
 }
 
 // =====================================================================
-//  مربعات الفئات — محل، شقة، ثم بقية الفئات
+//  مربعات الفئات — شقة/بيت، محل، ثم بقية الفئات
 // =====================================================================
 const CATEGORY_ICONS = {
   "محل تجاري": "🏪",
@@ -430,6 +430,23 @@ function squareButtonStyle(DC, active) {
   };
 }
 
+// مربع «جديد» — من المربعات الثابتة لا الممرَّرة
+function NewSquare({ filters = {}, setFilters, DC = C }) {
+  const newActive = !!filters._newOnly;
+  return (
+    <button
+      type="button"
+      title="جديد"
+      aria-label="جديد"
+      aria-pressed={newActive}
+      onClick={() => setFilters(f => ({ ...f, _newOnly: !f._newOnly }))}
+      style={squareButtonStyle(DC, newActive)}
+    >
+      ✨
+    </button>
+  );
+}
+
 function CategorySquares({ activeType, setActiveType, filters = {}, setFilters, homeTypes = [], DC = C }) {
   const fromDb = mergeCategoryOptions(homeTypes || [])
     .map(t => ({ name: normalizeCategoryKey(t.name), icon: (t.icon || "").trim() }))
@@ -440,25 +457,13 @@ function CategorySquares({ activeType, setActiveType, filters = {}, setFilters, 
     if (!byName.has(t.name)) byName.set(t.name, t);
     else if (t.icon) byName.set(t.name, { ...byName.get(t.name), icon: t.icon });
   });
-  // محل ثم شقة/بيت أولاً، وبقية الفئات بعدهما بترتيبها
-  const head = ["محل تجاري", APARTMENT_HOUSE_LABEL].map(n => byName.get(n)).filter(Boolean);
+  // شقة/بيت ثم محل أولاً، وبقية الفئات بعدهما بترتيبها
+  const head = [APARTMENT_HOUSE_LABEL, "محل تجاري"].map(n => byName.get(n)).filter(Boolean);
   const rest = [...byName.values()].filter(t => t.name !== "محل تجاري" && t.name !== APARTMENT_HOUSE_LABEL);
   const categories = [...head, ...rest];
 
-  const newActive = !!filters._newOnly;
-
   return (
     <>
-      <button
-        type="button"
-        title="جديد"
-        aria-label="جديد"
-        aria-pressed={newActive}
-        onClick={() => setFilters(f => ({ ...f, _newOnly: !f._newOnly }))}
-        style={squareButtonStyle(DC, newActive)}
-      >
-        ✨
-      </button>
       {categories.map(cat => {
         const active = normalizeCategoryKey(filters.category) === cat.name;
         const label = cat.name === "محل تجاري" ? "محل" : cat.name;
@@ -1361,15 +1366,22 @@ function FilterBar({
     </div>}
 
     <div style={{ ...CC.filterFooter(DC), justifyContent: "flex-start" }}>
+      {/* المفضلة والملونة وجديد ثابتة، والفئات والتقويم يمرَّران بجانبها */}
       <div style={{
         display: "flex",
         alignItems: "center",
         gap: 7,
         flexWrap: "nowrap",
-        overflowX: "auto",
-        scrollbarWidth: "none",
-        maxWidth: "100%"
+        maxWidth: "100%",
+        width: "100%"
       }}>
+        <div style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 7,
+          flexWrap: "nowrap",
+          flexShrink: 0
+        }}>
         {user && (
           <button
             type="button"
@@ -1400,19 +1412,35 @@ function FilterBar({
         <TypeDots activeType={activeType} setActiveType={setActiveType} DC={DC} />
 
         {showQuickFilters && (
-          <CategorySquares
-            activeType={activeType}
-            setActiveType={setActiveType}
-            filters={filters}
-            setFilters={setFilters}
-            homeTypes={homeTypes}
-            DC={DC}
-          />
+          <NewSquare filters={filters} setFilters={setFilters} DC={DC} />
         )}
+        </div>
 
-        {extraRight}
+        <div style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 7,
+          flexWrap: "nowrap",
+          overflowX: "auto",
+          scrollbarWidth: "none",
+          flex: 1,
+          minWidth: 0
+        }}>
+          {showQuickFilters && (
+            <CategorySquares
+              activeType={activeType}
+              setActiveType={setActiveType}
+              filters={filters}
+              setFilters={setFilters}
+              homeTypes={homeTypes}
+              DC={DC}
+            />
+          )}
 
-        <ListingsCalendarButton DC={DC} />
+          {extraRight}
+
+          <ListingsCalendarButton DC={DC} />
+        </div>
       </div>
     </div>
   </div>;
