@@ -27,7 +27,7 @@ import {
 
 const MAP_QUERY_LIMIT = 200;
 const FETCH_DEBOUNCE_MS = 320;
-const CLUSTER_MIN_SIZE = 3;
+const CLUSTER_MIN_SIZE = 2;
 const APPROX_STACK_MIN = 2;
 const MAP_ACTIVE_TYPE_KEY = "aqari_active_type";
 
@@ -394,11 +394,14 @@ async function fetchMapListingsInBounds({ bounds, ...ctx }) {
 }
 
 function getClusterPrecision(zoom) {
-  if (zoom <= 7) return 0.55;
-  if (zoom <= 9) return 0.28;
-  if (zoom <= 11) return 0.12;
-  if (zoom <= 12) return 0.055;
-  if (zoom <= 13) return 0.022;
+  // تجميع قوي: لا بالونات فردية إلا عند القرب الشديد (zoom 16+)
+  if (zoom <= 7) return 0.8;
+  if (zoom <= 9) return 0.4;
+  if (zoom <= 11) return 0.18;
+  if (zoom <= 12) return 0.09;
+  if (zoom <= 13) return 0.045;
+  if (zoom <= 14) return 0.02;
+  if (zoom <= 15) return 0.009;
   return 0;
 }
 
@@ -506,8 +509,8 @@ const STATIC_SX = {
   },
   floatingStatus: {
     position: "absolute",
-    top: 12,
-    left: 86,
+    top: 10,
+    left: 10,
     right: 10,
     zIndex: 1100,
     display: "flex",
@@ -515,7 +518,7 @@ const STATIC_SX = {
     gap: 6,
     alignItems: "flex-start",
     pointerEvents: "none",
-    maxWidth: "calc(100% - 96px)",
+    maxWidth: "calc(100% - 20px)",
   },
   statusLine: {
     display: "flex",
@@ -662,13 +665,13 @@ function getLocationButtonStyle(locationFilter, DC) {
   const exact = locationFilter === "exact";
 
   return {
-    padding: "7px 12px",
+    padding: "4px 9px",
     borderRadius: 20,
     border: "1.5px solid",
     borderColor: approx ? "#F59E0B" : exact ? C.primary : DC.border || "rgba(0,0,0,.15)",
     background: approx ? "rgba(254,243,199,.96)" : exact ? "rgba(232,244,240,.96)" : "rgba(255,255,255,.96)",
     color: approx ? "#B45309" : exact ? C.primary : DC.text2,
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: 800,
     cursor: "pointer",
     fontFamily: "inherit",
@@ -676,7 +679,7 @@ function getLocationButtonStyle(locationFilter, DC) {
     alignItems: "center",
     gap: 4,
     whiteSpace: "nowrap",
-    minHeight: 32,
+    minHeight: 25,
     boxShadow: "0 3px 12px rgba(0,0,0,.12)",
     backdropFilter: "blur(10px)",
     pointerEvents: "auto",
@@ -760,8 +763,8 @@ export default function MapViewPage({ setPage, openDetail, DC = C, user }) {
         color: DC.text,
         border: `1px solid ${DC.border || "rgba(0,0,0,.08)"}`,
         borderRadius: 999,
-        padding: "6px 10px",
-        fontSize: 11,
+        padding: "4px 8px",
+        fontSize: 10,
         fontWeight: 800,
         boxShadow: "0 3px 12px rgba(0,0,0,.12)",
         backdropFilter: "blur(10px)",
@@ -771,8 +774,8 @@ export default function MapViewPage({ setPage, openDetail, DC = C, user }) {
         color: "#92400E",
         border: "1px solid rgba(245,158,11,.35)",
         borderRadius: 999,
-        padding: "6px 10px",
-        fontSize: 11,
+        padding: "4px 8px",
+        fontSize: 10,
         fontWeight: 900,
         boxShadow: "0 3px 12px rgba(0,0,0,.12)",
         backdropFilter: "blur(10px)",
@@ -889,7 +892,7 @@ export default function MapViewPage({ setPage, openDetail, DC = C, user }) {
 
     ensureMapMarkerStyles();
 
-    const map = L.map(mapRef.current, { zoomControl: true, markerZoomAnimation: true }).setView(initCenter, initZoom);
+    const map = L.map(mapRef.current, { zoomControl: false, markerZoomAnimation: true }).setView(initCenter, initZoom);
 
     tileLayerRef.current = makeTileLayer(L, "streets", false).addTo(map);
 
@@ -1355,22 +1358,14 @@ export default function MapViewPage({ setPage, openDetail, DC = C, user }) {
               </button>
 
               <div style={sx.badge}>
-                {totalInBounds} عقار في المنطقة الظاهرة
-                {fetching && <span style={{ marginInlineStart: 6, opacity: 0.65 }}>…</span>}
+                {totalInBounds} عقار
+                {fetching && <span style={{ marginInlineStart: 4, opacity: 0.65 }}>…</span>}
               </div>
             </div>
 
-            {hasMoreResults && <div style={sx.warningBadge}>يعرض أحدث {filtered.length} — قرّب لعرض الباقي</div>}
+            {hasMoreResults && <div style={sx.warningBadge}>قرّب لعرض الباقي</div>}
 
-            <div style={sx.badge}>
-              📍 دقيق: {exactCount} · 〰️ تقريبي: {approxCount}
-            </div>
 
-            <div style={{ ...sx.badge, display: "flex", gap: 8, alignItems: "center" }}>
-              <span><i style={{ display: "inline-block", width: 9, height: 9, borderRadius: "50%", background: "#1A4A2E", marginInlineEnd: 3 }} />بيع</span>
-              <span><i style={{ display: "inline-block", width: 9, height: 9, borderRadius: "50%", background: "#2C5F8A", marginInlineEnd: 3 }} />إيجار</span>
-              <span><i style={{ display: "inline-block", width: 9, height: 9, borderRadius: "50%", background: "#C8952A", marginInlineEnd: 3 }} />مطلوب</span>
-            </div>
 
             {!fetching && totalInBounds === 0 && !dataError && (
               <div style={sx.warningBadge}>لا عقارات هنا — حرّك الخريطة أو وسّع المنطقة</div>
@@ -1382,14 +1377,14 @@ export default function MapViewPage({ setPage, openDetail, DC = C, user }) {
         )}
 
         {mapReady && !mapError && (
-          <div style={{ position: "absolute", left: 10, bottom: 96, zIndex: 1100, display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ position: "absolute", left: 10, bottom: 88, zIndex: 1100, display: "flex", flexDirection: "column", gap: 6 }}>
             {[
               { label: locating ? "…" : "🎯", title: "موقعي", onClick: goToMyLocation },
               { label: mapStyle === "satellite" ? "🗺️" : "🛰️", title: mapStyle === "satellite" ? "خريطة" : "قمر صناعي", onClick: () => setMapStyle((v) => (v === "satellite" ? "streets" : "satellite")) },
               { label: "☰", title: "قائمة المنطقة", onClick: () => setShowAreaList(true) },
             ].map((btn) => (
               <button key={btn.title} type="button" title={btn.title} aria-label={btn.title} onClick={btn.onClick}
-                style={{ width: 44, height: 44, borderRadius: 14, border: `1px solid ${DC.border || "rgba(0,0,0,.12)"}`, background: DC.white, color: DC.text, fontSize: 19, cursor: "pointer", boxShadow: "0 4px 14px rgba(0,0,0,.2)", fontFamily: "inherit" }}>
+                style={{ width: 36, height: 36, borderRadius: 11, border: `1px solid ${DC.border || "rgba(0,0,0,.12)"}`, background: DC.white, color: DC.text, fontSize: 15, cursor: "pointer", boxShadow: "0 4px 14px rgba(0,0,0,.2)", fontFamily: "inherit" }}>
                 {btn.label}
               </button>
             ))}
