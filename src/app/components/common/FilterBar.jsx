@@ -550,8 +550,9 @@ function FilterBar({
   filters = filters || {};
 
   const [showAllCities, setShowAllCities] = React.useState(false);
-  const openSheet = name => { setShowAllCities(false); setActiveSheet(s => s === name ? null : name); };
-  const closeSheet = () => { setShowAllCities(false); setActiveSheet(null); };
+  const [showAllDistricts, setShowAllDistricts] = React.useState(false);
+  const openSheet = name => { setShowAllCities(false); setShowAllDistricts(false); setActiveSheet(s => s === name ? null : name); };
+  const closeSheet = () => { setShowAllCities(false); setShowAllDistricts(false); setActiveSheet(null); };
 
   // المحفوظة: مصدر الفتح يحدد الواجهة (top/mini)
   const [savedOpenSource, setSavedOpenSource] = React.useState("top");
@@ -627,6 +628,7 @@ function FilterBar({
     setActiveVillage("الكل");
   };
   const resetDistrictChain = () => {
+    setShowAllDistricts(false);
     setActiveDistrict("الكل");
     setActiveVillage("الكل");
   };
@@ -934,7 +936,9 @@ function FilterBar({
           )}
 
           {!loadingDistricts && filterDistricts.length > 0 && <>
-            <input
+            {/* عند اختيار حي تختفي بقية الأحياء لتوفير مساحة للقرى،
+                و«كل الأحياء» يعيد إظهارها؛ والضغط عليها وهي ظاهرة يمسح الاختيار. */}
+            {!(activeDistrict !== "الكل" && !showAllDistricts) && <input
               value={districtQuery}
               onChange={e => setDistrictQuery(e.target.value)}
               placeholder="🔍 ابحث عن حي بالاسم"
@@ -948,17 +952,20 @@ function FilterBar({
                 fontSize: 14, fontWeight: 700, fontFamily: "inherit",
                 outline: "none", background: DC.bg, color: DC.text
               }}
-            />
+            />}
             {(() => {
-              const q = normalizeArabicSearch(districtQuery);
-              const names = filterDistricts.map(d => d.name)
-                .filter(name => !q || normalizeArabicSearch(name).includes(q))
-                .sort(byCountThenName);
+              const collapsed = activeDistrict !== "الكل" && !showAllDistricts;
+              const q = collapsed ? "" : normalizeArabicSearch(districtQuery);
+              const names = collapsed
+                ? [activeDistrict]
+                : filterDistricts.map(d => d.name)
+                  .filter(name => !q || normalizeArabicSearch(name).includes(q))
+                  .sort(byCountThenName);
               if (!names.length) {
                 return <div style={S.textMuted11(DC)}>لا توجد أحياء مطابقة لبحثك</div>;
               }
               return (
-            <div style={mergeStyles(CC.filterWrap6, { maxHeight: 260, overflowY: "auto" })}>
+            <div style={mergeStyles(CC.filterWrap6, { maxHeight: collapsed ? "none" : 260, overflowY: "auto" })}>
               {[...(q ? [] : ["الكل"]), ...names].map(d => (
                 <FilterPill
                   key={d}
@@ -966,7 +973,14 @@ function FilterBar({
                   size="sm"
                   active={activeDistrict === d}
                   onClick={() => {
-                    if (d === "الكل") { resetDistrictChain(); closeSheet(); return; }
+                    if (d === "الكل") {
+                      if (activeDistrict !== "الكل" && !showAllDistricts) {
+                        setDistrictQuery(""); setShowAllDistricts(true); return;
+                      }
+                      resetDistrictChain(); closeSheet(); return;
+                    }
+                    setShowAllDistricts(false);
+                    setDistrictQuery("");
                     if (activeDistrict === d) { setActiveVillage("الكل"); closeSheet(); return; }
                     setActiveDistrict(d);
                     setActiveVillage("الكل");
@@ -1007,7 +1021,7 @@ function FilterBar({
                 outline: "none", background: DC.bg, color: DC.text
               }}
             />
-            <div style={mergeStyles(CC.filterWrap6, { maxHeight: 180, overflowY: "auto" })}>
+            <div style={mergeStyles(CC.filterWrap6, { maxHeight: showAllDistricts ? 180 : 340, overflowY: "auto" })}>
               {[...(normalizeArabicSearch(villageQuery) ? [] : ["الكل"]),
                 ...filterVillages.map(v => v.name)
                   .filter(name => !normalizeArabicSearch(villageQuery) || normalizeArabicSearch(name).includes(normalizeArabicSearch(villageQuery)))
