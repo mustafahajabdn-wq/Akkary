@@ -9,6 +9,7 @@ import { getAllGeoCoords, getDistricts as getDistrictsCache, getDistrictByName, 
 import { resolveMapLocation } from "../../shared/utils/mapLocation.js";
 import { S, mergeStyles } from "../../shared/styles/primitives.js";
 import { AW } from "../../shared/styles/addWant.styles.js";
+import { APARTMENT_HOUSE_CANONICAL, categoryDisplayLabel, isApartmentHouseCategory } from "../../shared/utils/categoryGroups.js";
 function WantPage({
   setPage,
   DC = C,
@@ -222,7 +223,9 @@ function WantPage({
         {/* نوع العقار */}
         <label style={lbl}>نوع العقار</label>
         <div style={sx.s14}>
-          {propTypes.map(t => {
+          {propTypes
+            .filter(t => !isApartmentHouseCategory(t.name) || t.name === APARTMENT_HOUSE_CANONICAL)
+            .map(t => {
             const active = category === t.name;
             return <button
               key={t.id || t.name}
@@ -230,7 +233,7 @@ function WantPage({
               style={AW.compactButton({ active, color: activeTypeStyle.color, bg: activeTypeStyle.bg, border: activeTypeStyle.border })}
             >
               <span style={S.font22}>{t.icon || "🏠"}</span>
-              <span style={{ fontSize: 11, fontWeight: 700, color: active ? "white" : activeTypeStyle.color }}>{t.name}</span>
+              <span style={{ fontSize: 11, fontWeight: 700, color: active ? "white" : activeTypeStyle.color }}>{categoryDisplayLabel(t.name)}</span>
             </button>;
           })}
         </div>
