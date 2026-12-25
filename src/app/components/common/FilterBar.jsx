@@ -558,7 +558,11 @@ function FilterBar({
   const [savedOpenSource, setSavedOpenSource] = React.useState("top");
   const [districtQuery, setDistrictQuery] = React.useState("");
   const [villageQuery, setVillageQuery] = React.useState("");
-  const [locationCounts, setLocationCounts] = React.useState({});
+  // عدّادات كل مستوى مستقلة؛ لا تُستبدل أعداد المدن بأعداد الأحياء أو القرى،
+  // وإلا قُرئ عدد حيّ يحمل اسم المدينة نفسه مكان عدد المدينة بعد اختيارها.
+  const [locationCounts, setLocationCounts] = React.useState({
+    city: {}, districtScope: "", district: {}, villageScope: "", village: {}
+  });
   const [pinnedLocation, setPinnedLocation] = React.useState(readPinnedLocation);
   const pinnedAppliedRef = React.useRef(false);
 
@@ -594,24 +598,50 @@ function FilterBar({
   React.useEffect(() => { setDistrictQuery(""); }, [activeCity]);
   React.useEffect(() => { setVillageQuery(""); }, [activeDistrict]);
 
-  // أعداد الإعلانات للمستوى الحالي: مدن، ثم أحياء المدينة، ثم قرى الحي
+  // أعداد الإعلانات لكل مستوى على حدة: المدن دائماً، وأحياء المدينة
+  // المختارة، وقرى الحي المختار. تبقى أعداد المستوى الأعلى ظاهرة وصحيحة
+  // بعد النزول إلى المستوى التالي، ولا تختلط أسماء المستويات ببعضها.
   React.useEffect(() => {
     if (activeSheet !== "city") return;
     const city = activeCity === "الكل" ? "" : activeCity;
     const district = activeDistrict === "الكل" ? "" : activeDistrict;
-    const key = city + "|" + district;
-    if (locationCountsCache.has(key)) { setLocationCounts(locationCountsCache.get(key)); return; }
+    const requests = [
+      { level: "city", scope: "", key: "|", args: {} }
+    ];
+    if (city) requests.push({ level: "district", scope: city, key: city + "|", args: { city } });
+    if (city && district) {
+      requests.push({
+        level: "village", scope: city + "|" + district,
+        key: city + "|" + district, args: { city, district }
+      });
+    }
     let cancelled = false;
-    fetchLocationCounts({ city, district }).then(counts => {
-      locationCountsCache.set(key, counts);
-      if (!cancelled) setLocationCounts(counts);
-    }).catch(() => { if (!cancelled) setLocationCounts({}); });
+    const applyCounts = (level, scope, counts) => {
+      if (cancelled) return;
+      setLocationCounts(prev => level === "city"
+        ? { ...prev, city: counts }
+        : { ...prev, [level + "Scope"]: scope, [level]: counts });
+    };
+    for (const request of requests) {
+      if (locationCountsCache.has(request.key)) {
+        applyCounts(request.level, request.scope, locationCountsCache.get(request.key));
+        continue;
+      }
+      fetchLocationCounts(request.args).then(counts => {
+        locationCountsCache.set(request.key, counts);
+        applyCounts(request.level, request.scope, counts);
+      }).catch(() => applyCounts(request.level, request.scope, {}));
+    }
     return () => { cancelled = true; };
   }, [activeSheet, activeCity, activeDistrict]);
 
-  const countBadge = name => locationCounts[name] ? " · " + locationCounts[name] : "";
-  const byCountThenName = (a, b) =>
-    (locationCounts[b] || 0) - (locationCounts[a] || 0) || a.localeCompare(b, "ar");
+  const cityCounts = locationCounts.city;
+  const districtCounts = locationCounts.districtScope === activeCity ? locationCounts.district : {};
+  const villageCounts = locationCounts.villageScope === activeCity + "|" + activeDistrict
+    ? locationCounts.village : {};
+  const countBadge = (counts, name) => counts[name] ? " · " + counts[name] : "";
+  const byCountThenName = counts => (a, b) =>
+    (counts[b] || 0) - (counts[a] || 0) || a.localeCompare(b, "ar");
 
   const openSavedSheet = source => {
     const previousSource = savedOpenSource;
@@ -906,7 +936,7 @@ function FilterBar({
         })}>
           {(activeCity !== "الكل" && !showAllCities
             ? ["الكل", activeCity]
-            : [...cityOptions].sort((a, b) => a === "الكل" ? -1 : b === "الكل" ? 1 : byCountThenName(a, b))
+            : [...cityOptions].sort((a, b) => a === "الكل" ? -1 : b === "الكل" ? 1 : byCountThenName(cityCounts)(a, b))
           ).map(c => (
             <FilterPill
               key={c}
@@ -928,7 +958,7 @@ function FilterBar({
                 resetDistrictChain();
               }}
             >
-              {c === "الكل" ? "كل المدن" : c + countBadge(c)}
+              {c === "الكل" ? "كل المدن" : c + countBadge(cityCounts, c)}
             </FilterPill>
           ))}
         </div>
@@ -970,7 +1000,7 @@ function FilterBar({
                 ? [activeDistrict]
                 : filterDistricts.map(d => d.name)
                   .filter(name => !q || normalizeArabicSearch(name).includes(q))
-                  .sort(byCountThenName);
+                  .sort(byCountThenName(districtCounts));
               if (!names.length) {
                 return <div style={S.textMuted11(DC)}>لا توجد أحياء مطابقة لبحثك <button type="button" onClick={() => setDistrictQuery("")} style={{ border: "none", background: "transparent", color: DC.primary, cursor: "pointer", fontWeight: 800, fontFamily: "inherit", padding: 4 }}>مسح البحث</button></div>;
               }
@@ -996,7 +1026,7 @@ function FilterBar({
                     setActiveVillage("الكل");
                   }}
                 >
-                  {d === "الكل" ? "كل الأحياء" : d + (activeDistrict === "الكل" ? countBadge(d) : "")}
+                  {d === "الكل" ? "كل الأحياء" : d + countBadge(districtCounts, d)}
                 </FilterPill>
               ))}
             </div>
@@ -1038,7 +1068,7 @@ function FilterBar({
               const q = normalizeArabicSearch(villageQuery);
               const names = filterVillages.map(v => v.name)
                 .filter(name => !q || normalizeArabicSearch(name).includes(q))
-                .sort(byCountThenName);
+                .sort(byCountThenName(villageCounts));
               if (!names.length) {
                 return <div style={S.textMuted11(DC)}>لا توجد قرى مطابقة لبحثك <button type="button" onClick={() => setVillageQuery("")} style={{ border: "none", background: "transparent", color: DC.primary, cursor: "pointer", fontWeight: 800, fontFamily: "inherit", padding: 4 }}>مسح البحث</button></div>;
               }
@@ -1058,7 +1088,7 @@ function FilterBar({
                     closeSheet();
                   }}
                 >
-                  {v === "الكل" ? "كل القرى" : v + countBadge(v)}
+                  {v === "الكل" ? "كل القرى" : v + countBadge(villageCounts, v)}
                 </FilterPill>
               ))}
             </div>
