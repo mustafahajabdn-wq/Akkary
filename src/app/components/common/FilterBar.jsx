@@ -885,13 +885,13 @@ function FilterBar({
       {activeSheet === "city" && <div>
         {/* خطوات الموقع: مدينة ثم حي ثم قرية، ومسح كل مستوى وحده */}
         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 10, fontSize: 12, fontWeight: 800 }}>
-          <span style={{ color: DC.primary }}>١ المدينة{activeCity !== "الكل" ? ": " + activeCity : ""}</span>
+          <span style={{ color: DC.primary }}>١ {activeCity !== "الكل" ? activeCity : "المدينة"}</span>
           {activeCity !== "الكل" && <button type="button" aria-label="مسح المدينة" onClick={resetCityChain} style={{ border: "none", background: "transparent", color: DC.danger || "#C0392B", cursor: "pointer", fontWeight: 900, padding: 2 }}>✕</button>}
           <span style={{ color: DC.muted }}>›</span>
-          <span style={{ color: activeCity !== "الكل" ? DC.primary : DC.muted }}>٢ الحي{activeDistrict !== "الكل" ? ": " + activeDistrict : ""}</span>
+          <span style={{ color: activeCity !== "الكل" ? DC.primary : DC.muted }}>٢ {activeDistrict !== "الكل" ? activeDistrict : "الحي"}</span>
           {activeDistrict !== "الكل" && <button type="button" aria-label="مسح الحي" onClick={resetDistrictChain} style={{ border: "none", background: "transparent", color: DC.danger || "#C0392B", cursor: "pointer", fontWeight: 900, padding: 2 }}>✕</button>}
           <span style={{ color: DC.muted }}>›</span>
-          <span style={{ color: activeDistrict !== "الكل" ? DC.primary : DC.muted }}>٣ القرية{activeVillage !== "الكل" ? ": " + activeVillage : ""}</span>
+          <span style={{ color: activeDistrict !== "الكل" ? DC.primary : DC.muted }}>٣ {activeVillage !== "الكل" ? activeVillage : "القرية"}</span>
           {activeVillage !== "الكل" && <button type="button" aria-label="مسح القرية" onClick={() => setActiveVillage("الكل")} style={{ border: "none", background: "transparent", color: DC.danger || "#C0392B", cursor: "pointer", fontWeight: 900, padding: 2 }}>✕</button>}
         </div>
         <div style={mergeStyles(CC.filterWrap6, {
