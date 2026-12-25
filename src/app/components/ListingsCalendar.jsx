@@ -7,16 +7,20 @@ import {
 } from "../services/listingService.js";
 
 // تقويم الإعلانات: زر بلونه الخاص (بنفسجي، لا يشبه ألوان الأنواع)
-// بجانب مربعات الأنواع، يفتح تقويماً شهرياً كل يوم فيه مربع ملون
-// بعدد الإعلانات المنشورة فيه، ونقر اليوم يعرض إعلاناته.
+// بجانب مربعات الأنواع، يفتح شاشة كاملة بنمط تقويم الطاقة:
+// الأشهر تتمرر طولياً واحداً تحت الآخر (الحالي ثم السابق بالتمرير لأسفل)،
+// وكل يوم مربع ملون بعدد الإعلانات المنشورة فيه، ونقر اليوم يعرض إعلاناته.
+// العرض لا يتجاوز شاشة الهاتف أبداً: أعمدة minmax(0,1fr) وأسماء أيام قصيرة.
 export const CALENDAR_COLOR = "#7C3AED";
 const CALENDAR_COLOR_DARK = "#A78BFA";
+const MAX_MONTHS_BACK = 60;
 
 const MONTHS = [
   "كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران",
   "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول",
 ];
-const WEEKDAYS = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+// أسماء قصيرة حتى لا تدفع الأعمدة العرض خارج الشاشة على الهاتف.
+const WEEKDAYS = ["أحد", "اثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت"];
 
 // لون المربع بحسب العدد، بنمط صورة الطاقة: أزرق قليل، أصفر متوسط، أحمر كثير.
 function dayColor(count, DC) {
@@ -37,6 +41,13 @@ function damascusToday() {
   return { year: get("year"), month: get("month"), day: get("day") };
 }
 
+function shiftMonth(year, month, delta) {
+  const date = new Date(Date.UTC(year, month - 1 + delta, 1));
+  return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 };
+}
+
+const monthKey = ({ year, month }) => `${year}-${month}`;
+
 function formatPrice(item) {
   const price = Number(item?.priceNum ?? item?.price) || 0;
   if (!price) return "السعر عند التواصل";
@@ -48,48 +59,76 @@ export default function ListingsCalendarButton({ DC = C }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const today = useMemo(damascusToday, []);
-  const [view, setView] = useState({ year: today.year, month: today.month });
-  const [counts, setCounts] = useState({});
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [selectedDay, setSelectedDay] = useState(null);
+  // الأشهر المعروضة من الأحدث إلى الأقدم، تُضاف بالتمرير لأسفل.
+  const [months, setMonths] = useState([]);
+  // بيانات كل شهر: { counts, total, loading, error }
+  const [monthData, setMonthData] = useState({});
+  const [selected, setSelected] = useState(null); // { year, month, day }
   const [dayItems, setDayItems] = useState([]);
   const [dayTotal, setDayTotal] = useState(0);
   const [dayLoading, setDayLoading] = useState(false);
-  const requestRef = useRef(0);
+  const [dayError, setDayError] = useState("");
+  const loadingRef = useRef(new Set());
+  const scrollRef = useRef(null);
+  const sentinelRef = useRef(null);
 
   const accent = DC.isDark ? CALENDAR_COLOR_DARK : CALENDAR_COLOR;
-  const isCurrentMonth = view.year === today.year && view.month === today.month;
-  const daysInMonth = new Date(Date.UTC(view.year, view.month, 0)).getUTCDate();
-  const firstWeekday = new Date(Date.UTC(view.year, view.month - 1, 1)).getUTCDay();
-  const monthTotal = useMemo(
-    () => Object.values(counts).reduce((sum, n) => sum + n, 0),
-    [counts]
-  );
 
-  const loadCounts = useCallback(async () => {
-    const request = ++requestRef.current;
-    setLoading(true);
-    setError("");
+  const loadMonth = useCallback(async ({ year, month }) => {
+    const key = `${year}-${month}`;
+    if (loadingRef.current.has(key)) return;
+    loadingRef.current.add(key);
+    setMonthData(prev => ({
+      ...prev,
+      [key]: { counts: prev[key]?.counts || {}, total: prev[key]?.total || 0, loading: true, error: "" },
+    }));
     try {
-      const result = await fetchListingCountsByDay(view.year, view.month);
-      if (requestRef.current !== request) return;
-      setCounts(result || {});
+      const counts = (await fetchListingCountsByDay(year, month)) || {};
+      const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
+      setMonthData(prev => ({ ...prev, [key]: { counts, total, loading: false, error: "" } }));
     } catch {
-      if (requestRef.current !== request) return;
-      setCounts({});
-      setError("تعذر تحميل التقويم؛ حاول مرة أخرى.");
+      setMonthData(prev => ({
+        ...prev,
+        [key]: { counts: {}, total: 0, loading: false, error: "تعذر تحميل هذا الشهر؛ حاول مرة أخرى." },
+      }));
     } finally {
-      if (requestRef.current === request) setLoading(false);
+      loadingRef.current.delete(key);
     }
-  }, [view.year, view.month]);
+  }, []);
 
+  // عند الفتح: الشهر الحالي والذي قبله، من الأعلى.
   useEffect(() => {
     if (!open) return;
-    setSelectedDay(null);
+    const current = { year: today.year, month: today.month };
+    const initial = [current, shiftMonth(current.year, current.month, -1)];
+    setMonths(initial);
+    setSelected(null);
     setDayItems([]);
-    loadCounts();
-  }, [open, loadCounts]);
+    setDayError("");
+    initial.forEach(loadMonth);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [open, today, loadMonth]);
+
+  // التمرير لأسفل يضيف الشهر السابق واحداً تلو الآخر.
+  useEffect(() => {
+    if (!open || !sentinelRef.current || !scrollRef.current) return undefined;
+    const observer = new IntersectionObserver(
+      entries => {
+        if (!entries.some(e => e.isIntersecting)) return;
+        setMonths(prev => {
+          if (prev.length >= MAX_MONTHS_BACK) return prev;
+          const last = prev[prev.length - 1];
+          if (!last) return prev;
+          const next = shiftMonth(last.year, last.month, -1);
+          loadMonth(next);
+          return [...prev, next];
+        });
+      },
+      { root: scrollRef.current, rootMargin: "500px 0px" }
+    );
+    observer.observe(sentinelRef.current);
+    return () => observer.disconnect();
+  }, [open, months.length, loadMonth]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -105,59 +144,45 @@ export default function ListingsCalendarButton({ DC = C }) {
     };
   }, [open]);
 
-  const moveMonth = delta => {
-    setView(v => {
-      const date = new Date(Date.UTC(v.year, v.month - 1 + delta, 1));
-      const next = { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 };
-      if (next.year > today.year || (next.year === today.year && next.month > today.month)) {
-        return v;
-      }
-      return next;
-    });
-  };
-
-  const openDay = async day => {
-    if (selectedDay === day) {
-      setSelectedDay(null);
+  const openDay = async (year, month, day, count) => {
+    if (selected?.year === year && selected?.month === month && selected?.day === day) {
+      setSelected(null);
       setDayItems([]);
       return;
     }
-    setSelectedDay(day);
+    setSelected({ year, month, day });
     setDayItems([]);
     setDayTotal(0);
-    if (!counts[day]) return;
+    setDayError("");
+    if (!count) return;
     setDayLoading(true);
     try {
-      const { items, total } = await fetchListingsByDay(view.year, view.month, day);
+      const { items, total } = await fetchListingsByDay(year, month, day);
       setDayItems(items);
       setDayTotal(total);
     } catch {
       setDayItems([]);
-      setError("تعذر تحميل إعلانات هذا اليوم؛ حاول مرة أخرى.");
+      setDayError("تعذر تحميل إعلانات هذا اليوم؛ حاول مرة أخرى.");
     } finally {
       setDayLoading(false);
     }
   };
 
   const loadMoreDay = async () => {
-    if (!selectedDay || dayLoading) return;
+    if (!selected || dayLoading) return;
     setDayLoading(true);
     try {
-      const { items, total } = await fetchListingsByDay(view.year, view.month, selectedDay, {
+      const { items, total } = await fetchListingsByDay(selected.year, selected.month, selected.day, {
         offset: dayItems.length,
       });
       setDayItems(prev => [...prev, ...items]);
       setDayTotal(total);
     } catch {
-      setError("تعذر تحميل المزيد؛ حاول مرة أخرى.");
+      setDayError("تعذر تحميل المزيد؛ حاول مرة أخرى.");
     } finally {
       setDayLoading(false);
     }
   };
-
-  const cells = [];
-  for (let i = 0; i < firstWeekday; i += 1) cells.push(null);
-  for (let day = 1; day <= daysInMonth; day += 1) cells.push(day);
 
   return (
     <>
@@ -204,7 +229,6 @@ export default function ListingsCalendarButton({ DC = C }) {
           role="dialog"
           aria-modal="true"
           aria-label="تقويم الإعلانات"
-          onClick={() => setOpen(false)}
           style={{
             position: "fixed",
             inset: 0,
@@ -213,24 +237,25 @@ export default function ListingsCalendarButton({ DC = C }) {
             display: "flex",
             alignItems: "stretch",
             justifyContent: "center",
+            overflowX: "hidden",
           }}
         >
           <div
+            ref={scrollRef}
             dir="rtl"
-            onClick={e => e.stopPropagation()}
             style={{
               width: "100%",
-              maxWidth: 760,
+              maxWidth: "min(760px, 100vw)",
               height: "100dvh",
               overflowY: "auto",
+              overflowX: "hidden",
               background: DC.bg,
               color: DC.text,
-              borderRadius: 0,
-              padding: "calc(14px + env(safe-area-inset-top)) 16px calc(18px + env(safe-area-inset-bottom))",
+              padding: "calc(14px + env(safe-area-inset-top)) 12px calc(18px + env(safe-area-inset-bottom))",
               boxSizing: "border-box",
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, maxWidth: "100%" }}>
               <span
                 aria-hidden="true"
                 style={{
@@ -279,9 +304,10 @@ export default function ListingsCalendarButton({ DC = C }) {
                 flexWrap: "wrap",
                 justifyContent: "center",
                 gap: "6px 14px",
-                marginTop: 16,
+                marginTop: 14,
                 fontSize: 12,
                 color: DC.text2,
+                maxWidth: "100%",
               }}
             >
               {[
@@ -297,267 +323,36 @@ export default function ListingsCalendarButton({ DC = C }) {
               ))}
             </div>
 
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 16 }}>
-              <button
-                type="button"
-                aria-label="الشهر السابق"
-                onClick={() => moveMonth(-1)}
-                style={navButtonStyle(DC)}
-              >
-                ›
-              </button>
-              <div style={{ flex: 1, textAlign: "center" }}>
-                <div style={{ fontSize: 22, fontWeight: 900 }}>
-                  {MONTHS[view.month - 1]} {view.year}
-                </div>
-                <div style={{ fontSize: 13, color: DC.text2, marginTop: 2 }}>
-                  مجموع الشهر{" "}
-                  <strong style={{ color: accent, fontSize: 16 }}>
-                    {loading ? "…" : monthTotal.toLocaleString("en-US")}
-                  </strong>{" "}
-                  إعلاناً
-                </div>
-              </div>
-              <button
-                type="button"
-                aria-label="الشهر التالي"
-                disabled={isCurrentMonth}
-                onClick={() => moveMonth(1)}
-                style={{ ...navButtonStyle(DC), opacity: isCurrentMonth ? 0.35 : 1 }}
-              >
-                ‹
-              </button>
-            </div>
-
-            {error && (
-              <div
-                style={{
-                  marginTop: 14,
-                  padding: "10px 12px",
-                  borderRadius: 12,
-                  background: DC.dangerSoft,
-                  color: DC.danger,
-                  fontSize: 13,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
+            {months.map(({ year, month }) => (
+              <MonthSection
+                key={monthKey({ year, month })}
+                DC={DC}
+                accent={accent}
+                today={today}
+                year={year}
+                month={month}
+                data={monthData[monthKey({ year, month })]}
+                selected={selected}
+                dayItems={dayItems}
+                dayTotal={dayTotal}
+                dayLoading={dayLoading}
+                dayError={dayError}
+                onRetry={() => loadMonth({ year, month })}
+                onOpenDay={openDay}
+                onLoadMoreDay={loadMoreDay}
+                onOpenListing={id => {
+                  setOpen(false);
+                  navigate(`/listing/${id}`, { state: { fromApp: true } });
                 }}
-              >
-                <span style={{ flex: 1 }}>{error}</span>
-                <button
-                  type="button"
-                  onClick={loadCounts}
-                  style={{
-                    border: "none",
-                    background: "transparent",
-                    color: DC.danger,
-                    fontWeight: 800,
-                    cursor: "pointer",
-                    fontSize: 13,
-                  }}
-                >
-                  إعادة المحاولة
-                </button>
-              </div>
-            )}
+              />
+            ))}
 
             <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(7, 1fr)",
-                gap: 8,
-                marginTop: 18,
-                opacity: loading ? 0.45 : 1,
-                transition: "opacity .15s",
-              }}
+              ref={sentinelRef}
+              style={{ textAlign: "center", color: DC.text2, fontSize: 13, padding: "18px 0 6px" }}
             >
-              {WEEKDAYS.map(name => (
-                <div
-                  key={name}
-                  style={{ textAlign: "center", fontSize: 12, color: DC.text2, paddingBottom: 2 }}
-                >
-                  {name}
-                </div>
-              ))}
-              {cells.map((day, index) => {
-                if (!day) return <div key={`blank-${index}`} />;
-                const count = counts[day] || 0;
-                const future = isCurrentMonth && day > today.day;
-                const isToday = isCurrentMonth && day === today.day;
-                const selected = selectedDay === day;
-                const { bg, fg } = future
-                  ? { bg: DC.neutralSoft, fg: DC.text3 }
-                  : dayColor(count, DC);
-                return (
-                  <button
-                    key={day}
-                    type="button"
-                    disabled={future || loading}
-                    aria-label={`${day} ${MONTHS[view.month - 1]}: ${count} إعلاناً`}
-                    onClick={() => openDay(day)}
-                    style={{
-                      border: "none",
-                      background: "transparent",
-                      padding: 0,
-                      cursor: future ? "default" : "pointer",
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "stretch",
-                      gap: 3,
-                    }}
-                  >
-                    <span
-                      style={{
-                        textAlign: "center",
-                        fontSize: 14,
-                        fontWeight: isToday ? 900 : 600,
-                        color: isToday ? accent : DC.text2,
-                      }}
-                    >
-                      {day}
-                    </span>
-                    <span
-                      style={{
-                        minHeight: 58,
-                        aspectRatio: "1 / 0.92",
-                        borderRadius: 12,
-                        background: bg,
-                        color: fg,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        fontSize: count >= 1000 ? 13 : 17,
-                        fontWeight: 800,
-                        boxSizing: "border-box",
-                        border: selected
-                          ? `2.5px solid ${accent}`
-                          : isToday
-                            ? `2px solid ${accent}`
-                            : "2.5px solid transparent",
-                      }}
-                    >
-                      {future ? "" : loading ? "…" : count || ""}
-                    </span>
-                  </button>
-                );
-              })}
+              {months.length >= MAX_MONTHS_BACK ? "انتهت الأشهر" : "مرّر لأسفل للشهر السابق…"}
             </div>
-
-            {selectedDay && (
-              <div style={{ marginTop: 18 }}>
-                <div style={{ fontSize: 15, fontWeight: 900 }}>
-                  إعلانات {selectedDay} {MONTHS[view.month - 1]} {view.year}
-                  <span style={{ color: accent }}> · {(counts[selectedDay] || 0).toLocaleString("en-US")}</span>
-                </div>
-                {dayLoading && dayItems.length === 0 && (
-                  <div style={{ color: DC.text2, fontSize: 13, marginTop: 10 }}>جاري التحميل…</div>
-                )}
-                {!dayLoading && dayItems.length === 0 && (
-                  <div style={{ color: DC.text2, fontSize: 13, marginTop: 10 }}>
-                    لا إعلانات منشورة في هذا اليوم.
-                  </div>
-                )}
-                <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
-                  {dayItems.map(item => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setOpen(false);
-                        navigate(`/listing/${item.id}`, { state: { fromApp: true } });
-                      }}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 10,
-                        textAlign: "right",
-                        border: `1px solid ${DC.border}`,
-                        background: DC.white,
-                        color: DC.text,
-                        borderRadius: 14,
-                        padding: 8,
-                        cursor: "pointer",
-                      }}
-                    >
-                      {item.photo ? (
-                        <img
-                          src={item.photo}
-                          alt=""
-                          loading="lazy"
-                          style={{
-                            width: 54,
-                            height: 54,
-                            borderRadius: 10,
-                            objectFit: "cover",
-                            flexShrink: 0,
-                            background: DC.neutralSoft,
-                          }}
-                        />
-                      ) : (
-                        <span
-                          aria-hidden="true"
-                          style={{
-                            width: 54,
-                            height: 54,
-                            borderRadius: 10,
-                            background: DC.neutralSoft,
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            fontSize: 22,
-                            flexShrink: 0,
-                          }}
-                        >
-                          🏠
-                        </span>
-                      )}
-                      <span style={{ flex: 1, minWidth: 0 }}>
-                        <span
-                          style={{
-                            display: "block",
-                            fontSize: 14,
-                            fontWeight: 800,
-                            whiteSpace: "nowrap",
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                          }}
-                        >
-                          {item.title}
-                        </span>
-                        <span style={{ display: "block", fontSize: 12, color: DC.text2, marginTop: 3 }}>
-                          {[item.city, item.district, item.category].filter(Boolean).join(" · ")}
-                        </span>
-                        <span style={{ display: "block", fontSize: 13, fontWeight: 800, color: DC.primary, marginTop: 3 }}>
-                          {formatPrice(item)}
-                        </span>
-                      </span>
-                      <span aria-hidden="true" style={{ color: DC.text3, fontSize: 18 }}>‹</span>
-                    </button>
-                  ))}
-                </div>
-                {dayItems.length < dayTotal && (
-                  <button
-                    type="button"
-                    disabled={dayLoading}
-                    onClick={loadMoreDay}
-                    style={{
-                      width: "100%",
-                      marginTop: 10,
-                      padding: "11px 0",
-                      borderRadius: 12,
-                      border: `1px solid ${accent}`,
-                      background: "transparent",
-                      color: accent,
-                      fontWeight: 800,
-                      fontSize: 14,
-                      cursor: "pointer",
-                    }}
-                  >
-                    {dayLoading ? "جاري التحميل…" : `عرض المزيد (${dayItems.length} من ${dayTotal})`}
-                  </button>
-                )}
-              </div>
-            )}
           </div>
         </div>
       )}
@@ -565,17 +360,302 @@ export default function ListingsCalendarButton({ DC = C }) {
   );
 }
 
-function navButtonStyle(DC) {
-  return {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    border: `1px solid ${DC.border}`,
-    background: DC.white,
-    color: DC.text,
-    fontSize: 22,
-    lineHeight: 1,
-    cursor: "pointer",
-    flexShrink: 0,
-  };
+function MonthSection({
+  DC, accent, today, year, month, data, selected,
+  dayItems, dayTotal, dayLoading, dayError,
+  onRetry, onOpenDay, onLoadMoreDay, onOpenListing,
+}) {
+  const counts = data?.counts || {};
+  const loading = !data || data.loading;
+  const isCurrentMonth = year === today.year && month === today.month;
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const firstWeekday = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+  const selectedHere = selected?.year === year && selected?.month === month ? selected.day : null;
+
+  const cells = [];
+  for (let i = 0; i < firstWeekday; i += 1) cells.push(null);
+  for (let day = 1; day <= daysInMonth; day += 1) cells.push(day);
+
+  return (
+    <section style={{ marginTop: 26, maxWidth: "100%", boxSizing: "border-box" }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "baseline",
+          justifyContent: "space-between",
+          gap: 8,
+          flexWrap: "wrap",
+          maxWidth: "100%",
+        }}
+      >
+        <div style={{ fontSize: 24, fontWeight: 900, minWidth: 0 }}>
+          {MONTHS[month - 1]} {year}
+        </div>
+        <div style={{ fontSize: 13, color: DC.text2 }}>
+          مجموع الشهر{" "}
+          <strong style={{ color: accent, fontSize: 17 }}>
+            {loading ? "…" : (data?.total || 0).toLocaleString("en-US")}
+          </strong>{" "}
+          إعلاناً
+        </div>
+      </div>
+
+      {data?.error && (
+        <div
+          style={{
+            marginTop: 12,
+            padding: "10px 12px",
+            borderRadius: 12,
+            background: DC.dangerSoft,
+            color: DC.danger,
+            fontSize: 13,
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            maxWidth: "100%",
+            boxSizing: "border-box",
+          }}
+        >
+          <span style={{ flex: 1, minWidth: 0 }}>{data.error}</span>
+          <button
+            type="button"
+            onClick={onRetry}
+            style={{
+              border: "none",
+              background: "transparent",
+              color: DC.danger,
+              fontWeight: 800,
+              cursor: "pointer",
+              fontSize: 13,
+              flexShrink: 0,
+            }}
+          >
+            إعادة المحاولة
+          </button>
+        </div>
+      )}
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(7, minmax(0, 1fr))",
+          gap: 6,
+          marginTop: 14,
+          width: "100%",
+          maxWidth: "100%",
+          boxSizing: "border-box",
+          opacity: loading ? 0.45 : 1,
+          transition: "opacity .15s",
+        }}
+      >
+        {WEEKDAYS.map(name => (
+          <div
+            key={name}
+            style={{
+              textAlign: "center",
+              fontSize: 11,
+              color: DC.text2,
+              paddingBottom: 2,
+              minWidth: 0,
+              overflow: "hidden",
+              whiteSpace: "nowrap",
+              textOverflow: "ellipsis",
+            }}
+          >
+            {name}
+          </div>
+        ))}
+        {cells.map((day, index) => {
+          if (!day) return <div key={`blank-${index}`} style={{ minWidth: 0 }} />;
+          const count = counts[day] || 0;
+          const future = isCurrentMonth && day > today.day;
+          const isToday = isCurrentMonth && day === today.day;
+          const isSelected = selectedHere === day;
+          const { bg, fg } = future
+            ? { bg: DC.neutralSoft, fg: DC.text3 }
+            : dayColor(count, DC);
+          return (
+            <button
+              key={day}
+              type="button"
+              disabled={future || loading}
+              aria-label={`${day} ${MONTHS[month - 1]} ${year}: ${count} إعلاناً`}
+              onClick={() => onOpenDay(year, month, day, count)}
+              style={{
+                border: "none",
+                background: "transparent",
+                padding: 0,
+                cursor: future ? "default" : "pointer",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "stretch",
+                gap: 3,
+                minWidth: 0,
+                width: "100%",
+                boxSizing: "border-box",
+              }}
+            >
+              <span
+                style={{
+                  textAlign: "center",
+                  fontSize: 13,
+                  fontWeight: isToday ? 900 : 600,
+                  color: isToday ? "#FFFFFF" : DC.text2,
+                  background: isToday ? accent : "transparent",
+                  borderRadius: 999,
+                  padding: isToday ? "1px 0" : 0,
+                  lineHeight: 1.35,
+                  overflow: "hidden",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {isToday ? `اليوم ${day}` : day}
+              </span>
+              <span
+                style={{
+                  width: "100%",
+                  aspectRatio: "1 / 0.95",
+                  borderRadius: 10,
+                  background: bg,
+                  color: fg,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: count >= 1000 ? 11 : count >= 100 ? 13 : 15,
+                  fontWeight: 800,
+                  boxSizing: "border-box",
+                  overflow: "hidden",
+                  border: isSelected || isToday
+                    ? `3px solid ${accent}`
+                    : "3px solid transparent",
+                  boxShadow: isToday ? `0 0 0 2px ${DC.bg}, 0 0 0 4.5px ${accent}` : "none",
+                }}
+              >
+                {future ? "" : loading ? "…" : count || ""}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {selectedHere && (
+        <div style={{ marginTop: 16, maxWidth: "100%" }}>
+          <div style={{ fontSize: 15, fontWeight: 900 }}>
+            إعلانات {selectedHere} {MONTHS[month - 1]} {year}
+            <span style={{ color: accent }}> · {(counts[selectedHere] || 0).toLocaleString("en-US")}</span>
+          </div>
+          {dayError && (
+            <div style={{ color: DC.danger, fontSize: 13, marginTop: 10 }}>{dayError}</div>
+          )}
+          {dayLoading && dayItems.length === 0 && (
+            <div style={{ color: DC.text2, fontSize: 13, marginTop: 10 }}>جاري التحميل…</div>
+          )}
+          {!dayLoading && dayItems.length === 0 && !dayError && (
+            <div style={{ color: DC.text2, fontSize: 13, marginTop: 10 }}>
+              لا إعلانات منشورة في هذا اليوم.
+            </div>
+          )}
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+            {dayItems.map(item => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onOpenListing(item.id)}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  textAlign: "right",
+                  border: `1px solid ${DC.border}`,
+                  background: DC.white,
+                  color: DC.text,
+                  borderRadius: 14,
+                  padding: 8,
+                  cursor: "pointer",
+                  maxWidth: "100%",
+                  boxSizing: "border-box",
+                }}
+              >
+                {item.photo ? (
+                  <img
+                    src={item.photo}
+                    alt=""
+                    loading="lazy"
+                    style={{
+                      width: 54,
+                      height: 54,
+                      borderRadius: 10,
+                      objectFit: "cover",
+                      flexShrink: 0,
+                      background: DC.neutralSoft,
+                    }}
+                  />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: 54,
+                      height: 54,
+                      borderRadius: 10,
+                      background: DC.neutralSoft,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontSize: 22,
+                      flexShrink: 0,
+                    }}
+                  >
+                    🏠
+                  </span>
+                )}
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span
+                    style={{
+                      display: "block",
+                      fontSize: 14,
+                      fontWeight: 800,
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {item.title}
+                  </span>
+                  <span style={{ display: "block", fontSize: 12, color: DC.text2, marginTop: 3 }}>
+                    {[item.city, item.district, item.category].filter(Boolean).join(" · ")}
+                  </span>
+                  <span style={{ display: "block", fontSize: 13, fontWeight: 800, color: DC.primary, marginTop: 3 }}>
+                    {formatPrice(item)}
+                  </span>
+                </span>
+                <span aria-hidden="true" style={{ color: DC.text3, fontSize: 18, flexShrink: 0 }}>‹</span>
+              </button>
+            ))}
+          </div>
+          {dayItems.length < dayTotal && (
+            <button
+              type="button"
+              disabled={dayLoading}
+              onClick={onLoadMoreDay}
+              style={{
+                width: "100%",
+                marginTop: 10,
+                padding: "11px 0",
+                borderRadius: 12,
+                border: `1px solid ${accent}`,
+                background: "transparent",
+                color: accent,
+                fontWeight: 800,
+                fontSize: 14,
+                cursor: "pointer",
+                boxSizing: "border-box",
+              }}
+            >
+              {dayLoading ? "جاري التحميل…" : `عرض المزيد (${dayItems.length} من ${dayTotal})`}
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
 }
