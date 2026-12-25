@@ -72,6 +72,23 @@ function normalizeCategoryKey(value) {
 }
 
 const ACTIVE_TYPE_STORAGE_KEY = "aqari_active_type";
+const PINNED_LOCATION_KEY = "aqari_pinned_location";
+
+function readPinnedLocation() {
+  try {
+    const raw = localStorage.getItem(PINNED_LOCATION_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw);
+    if (!v || !v.city || v.city === "الكل") return null;
+    return { city: v.city, district: v.district || "الكل", village: v.village || "الكل" };
+  } catch { return null; }
+}
+function savePinnedLocation(value) {
+  try {
+    if (value) localStorage.setItem(PINNED_LOCATION_KEY, JSON.stringify(value));
+    else localStorage.removeItem(PINNED_LOCATION_KEY);
+  } catch {}
+}
 
 function normalizeNumericInput(value) {
   return String(value ?? "")
@@ -540,6 +557,37 @@ function FilterBar({
   const [districtQuery, setDistrictQuery] = React.useState("");
   const [villageQuery, setVillageQuery] = React.useState("");
   const [locationCounts, setLocationCounts] = React.useState({});
+  const [pinnedLocation, setPinnedLocation] = React.useState(readPinnedLocation);
+  const pinnedAppliedRef = React.useRef(false);
+
+  // الموقع المثبّت بالدبوس يُطبَّق عند فتح الصفحة/الرجوع إليها حتى لا يضيع بالتنقل
+  React.useEffect(() => {
+    if (pinnedAppliedRef.current) return;
+    pinnedAppliedRef.current = true;
+    const pin = readPinnedLocation();
+    if (!pin) return;
+    if (pin.city !== activeCity) setActiveCity(pin.city);
+    if (pin.district !== activeDistrict) setActiveDistrict(pin.district);
+    if (pin.village !== activeVillage) setActiveVillage(pin.village);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const isCurrentPinned = !!pinnedLocation &&
+    pinnedLocation.city === activeCity &&
+    pinnedLocation.district === activeDistrict &&
+    pinnedLocation.village === activeVillage;
+
+  const togglePinLocation = () => {
+    if (isCurrentPinned) {
+      savePinnedLocation(null);
+      setPinnedLocation(null);
+      return;
+    }
+    if (activeCity === "الكل") return;
+    const pin = { city: activeCity, district: activeDistrict, village: activeVillage };
+    savePinnedLocation(pin);
+    setPinnedLocation(pin);
+  };
 
   React.useEffect(() => { setDistrictQuery(""); }, [activeCity]);
   React.useEffect(() => { setVillageQuery(""); }, [activeDistrict]);
@@ -571,6 +619,8 @@ function FilterBar({
 
   // إعادة ضبط سلسلة الموقع — استُخرجت لتجنب تكرار 6 مواضع
   const resetCityChain = () => {
+    savePinnedLocation(null);
+    setPinnedLocation(null);
     setActiveCity("الكل");
     setActiveDistrict("الكل");
     setActiveVillage("الكل");
@@ -659,11 +709,11 @@ function FilterBar({
     [
       "city",
       activeCity !== "الكل"
-        ? activeDistrict !== "الكل"
+        ? (isCurrentPinned ? "📌 " : "") + (activeDistrict !== "الكل"
           ? activeVillage !== "الكل"
             ? activeCity + " · " + activeDistrict + " · " + activeVillage
             : activeCity + " · " + activeDistrict
-          : activeCity
+          : activeCity)
         : "المدينة",
       activeCity !== "الكل",
       resetCityChain
@@ -927,19 +977,8 @@ function FilterBar({
           {loadingVillages && <div style={S.textMuted11(DC)}>⏳ جارٍ التحميل...</div>}
           {!loadingVillages && villagesError && <div style={sx.errorText}>⚠️ {villagesError}</div>}
 
-          {!loadingVillages && filterVillages.length === 0 && (
-            <button
-              type="button"
-              onClick={closeSheet}
-              style={{
-                marginTop: 8, width: "100%", minHeight: 44, borderRadius: 12,
-                border: "none", background: DC.primaryStrong, color: "#fff",
-                fontSize: 15, fontWeight: 800, cursor: "pointer",
-                fontFamily: "inherit"
-              }}
-            >
-              تطبيق ✓
-            </button>
+          {!loadingVillages && !villagesError && filterVillages.length === 0 && (
+            <div style={S.textMuted11(DC)}>لا توجد قرى في هذا الحي</div>
           )}
 
           {!loadingVillages && filterVillages.length > 0 && <>
@@ -985,6 +1024,17 @@ function FilterBar({
 
         {/* تطبيق ومسح الموقع كله */}
         <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+          {activeCity !== "الكل" && (
+            <button type="button" onClick={togglePinLocation} aria-pressed={isCurrentPinned}
+              title={isCurrentPinned ? "إلغاء تثبيت الموقع" : "تثبيت الموقع"}
+              style={{
+                flex: 1, minHeight: 46, borderRadius: 14,
+                border: "1.7px solid " + (isCurrentPinned ? DC.primary : DC.border),
+                background: isCurrentPinned ? DC.primarySoft : DC.bg,
+                color: isCurrentPinned ? DC.primary : DC.text,
+                fontSize: 14, fontWeight: 800, cursor: "pointer", fontFamily: "inherit"
+              }}>{isCurrentPinned ? "📌 مثبت" : "📌 تثبيت"}</button>
+          )}
           <button type="button" onClick={closeSheet} style={{
             flex: 2, minHeight: 46, borderRadius: 14, border: "none",
             background: DC.primaryStrong, color: "#fff", fontSize: 15,
