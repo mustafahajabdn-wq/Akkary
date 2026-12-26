@@ -15,8 +15,11 @@ import {
   canToggleListing,
   chooseListingPhone,
   classifyPhoneListings,
+  authAdminDiagnostic,
   decideAccessRequest,
   decideLinkConfirmation,
+  ensureAdvertiserIdentityUser,
+  isAuthUserNotFound,
   findBannedWord,
   isExpiredAt,
   linkTokenDurationLabel,
@@ -735,21 +738,73 @@ async function authAdmin(path, options = {}) {
   return { ok: !!response?.ok, status: response?.status || 0, data };
 }
 
-async function generateAdvertiserIdentityLink(phone) {
-  const result = await authAdmin("/admin/generate_link", {
+function failAdvertiserIdentity(stage, result, message) {
+  const diagnostic = authAdminDiagnostic(stage, result);
+  // تشخيص خادمي آمن فقط: المرحلة وحالة HTTP ورمز Supabase، بلا مفاتيح
+  // أو token أو بريد اصطناعي أو رقم هاتف.
+  console.error("advertiser_identity_auth_failure", diagnostic);
+  fail(
+    500,
+    `${message} (${diagnostic.stage}: ${diagnostic.status} ${diagnostic.code})`,
+    { diagnostic }
+  );
+}
+
+async function requestAdvertiserIdentityLink(email) {
+  return authAdmin("/admin/generate_link", {
     method: "POST",
     body: JSON.stringify({
       type: "magiclink",
-      email: advertiserIdentityEmail(phone),
+      email,
       data: { name: "معلن واتساب", full_name: "معلن واتساب" },
     }),
   });
+}
+
+async function generateAdvertiserIdentityLink(phone) {
+  const result = await requestAdvertiserIdentityLink(advertiserIdentityEmail(phone));
   const user = result.data?.user || null;
   const hashedToken = result.data?.hashed_token || result.data?.properties?.hashed_token || "";
   if (!result.ok || !user?.id || !hashedToken) {
-    fail(500, "تعذر فتح حساب المعلن الداخلي الآن؛ حاول مرة أخرى.");
+    failAdvertiserIdentity(
+      "generate_link",
+      result,
+      "تعذر فتح حساب المعلن الداخلي الآن؛ حاول مرة أخرى."
+    );
   }
   return { user, hashedToken };
+}
+
+// magiclink لا ينشئ مستخدم Supabase جديداً؛ عند أول ربط يرد Auth
+// بـ404 user_not_found. ننشئ الهوية صراحة عبر Auth Admin ثم نولّد
+// الرابط، فينجح المسار الحالي بجلسة cookie نفسها دون رابط واتساب جديد.
+async function ensureAdvertiserIdentityLink(phone) {
+  try {
+    return await ensureAdvertiserIdentityUser({
+      phone,
+      email: advertiserIdentityEmail(phone),
+      generateLink: requestAdvertiserIdentityLink,
+      createUser: payload =>
+        authAdmin("/admin/users", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }),
+      randomPassword: () => randomBytes(48).toString("base64url"),
+    });
+  } catch (error) {
+    const diagnostic = error?.diagnostic || {
+      stage: "ensure_identity",
+      status: 0,
+      code: "unknown",
+    };
+    console.error("advertiser_identity_auth_failure", diagnostic);
+    fail(
+      500,
+      "تعذر فتح حساب المعلن الداخلي الآن؛ حاول مرة أخرى. " +
+        `(${diagnostic.stage}: ${diagnostic.status} ${diagnostic.code})`,
+      { diagnostic }
+    );
+  }
 }
 
 async function secureAdvertiserIdentity(phone, user) {
@@ -778,7 +833,13 @@ async function secureAdvertiserIdentity(phone, user) {
     method: "PUT",
     body: JSON.stringify(patch),
   });
-  if (!updated.ok) fail(500, "تعذر تأمين حساب المعلن الداخلي الآن؛ حاول مرة أخرى.");
+  if (!updated.ok) {
+    failAdvertiserIdentity(
+      "secure_identity",
+      updated,
+      "تعذر تأمين حساب المعلن الداخلي الآن؛ حاول مرة أخرى."
+    );
+  }
   if (!trusted) {
     await authAdmin(`/admin/users/${encodeURIComponent(user.id)}/logout`, {
       method: "POST",
@@ -904,7 +965,7 @@ async function claimPrimaryPhoneListings(phone, userId) {
 }
 
 async function mintAdvertiserSupabaseSession(phone) {
-  const first = await generateAdvertiserIdentityLink(phone);
+  const first = await ensureAdvertiserIdentityLink(phone);
   const secured = await secureAdvertiserIdentity(phone, first.user);
   await ensureAdvertiserProfile(phone, secured.user.id, secured.trusted);
   await rememberAdvertiserIdentity(phone, secured.user.id);
@@ -923,9 +984,14 @@ async function mintAdvertiserSupabaseSession(phone) {
     },
     body: JSON.stringify({ type: "magiclink", token_hash: link.hashedToken }),
   }).catch(() => null);
-  const session = response?.ok ? await response.json().catch(() => null) : null;
+  const sessionData = response ? await response.json().catch(() => null) : null;
+  const session = response?.ok ? sessionData : null;
   if (!session?.access_token || !session?.refresh_token) {
-    fail(500, "تعذر إصدار جلسة المعلن الآن؛ حاول مرة أخرى.");
+    failAdvertiserIdentity(
+      "verify_magiclink",
+      { ok: !!response?.ok, status: response?.status || 0, data: sessionData },
+      "تعذر إصدار جلسة المعلن الآن؛ حاول مرة أخرى."
+    );
   }
   return {
     user_id: secured.user.id,
@@ -956,10 +1022,10 @@ async function optionalBearerUser(req) {
   return user?.id ? user : null;
 }
 
-async function advertiserIdentityForPhone(phone, { create = false } = {}) {
-  // للبحث فقط عند الحذف/الإلغاء: جدول الربط إن وُجد، وإلا توليد رابط
-  // يعيد المستخدم الاصطناعي نفسه (وقد ينشئه فارغاً إن لم يوجد، ثم
-  // يحذفه مسار حذف الرقم مباشرة).
+async function advertiserIdentityForPhone(phone) {
+  // بحث فقط عند الحذف/الإلغاء، دون إنشاء هوية فارغة: جدول الربط إن
+  // وُجد، وإلا generate_link يعيد المستخدم الاصطناعي القائم أو
+  // 404 user_not_found إن لم تُفتح الهوية بعد.
   try {
     const row = await fetchOne(
       `/rest/v1/advertiser_identities?select=user_id&phone=eq.${encodeURIComponent(phone)}&limit=1`,
@@ -967,13 +1033,21 @@ async function advertiserIdentityForPhone(phone, { create = false } = {}) {
     );
     if (row?.user_id) return row.user_id;
   } catch {}
-  if (!create) return null;
-  const { user } = await generateAdvertiserIdentityLink(phone);
+  const result = await requestAdvertiserIdentityLink(advertiserIdentityEmail(phone));
+  if (isAuthUserNotFound(result)) return null;
+  const user = result.data?.user || null;
+  if (!result.ok || !user?.id) {
+    failAdvertiserIdentity(
+      "lookup_identity",
+      result,
+      "تعذر تحميل هوية المعلن الداخلية الآن؛ حاول مرة أخرى."
+    );
+  }
   return user.id;
 }
 
 async function revokeAdvertiserIdentitySessions(phone) {
-  const userId = await advertiserIdentityForPhone(phone, { create: false });
+  const userId = await advertiserIdentityForPhone(phone);
   if (!userId) return false;
   const result = await authAdmin(`/admin/users/${encodeURIComponent(userId)}/logout`, {
     method: "POST",
@@ -1810,7 +1884,7 @@ async function advertiserDeletePhone(req, res, body) {
   );
   // حذف الهوية الداخلية وملفها وربطها؛ الإعلانات الأساسية حُذفت أعلاه
   // والثانوية أُزيل الرقم منها، فلا يبقى حساب قابل للدخول بهذا الرقم.
-  const identityUserId = await advertiserIdentityForPhone(session.phone, { create: true })
+  const identityUserId = await advertiserIdentityForPhone(session.phone)
     .catch(() => null);
   if (identityUserId) {
     await optionalDeleteRows(`/rest/v1/profiles?id=eq.${encodeURIComponent(identityUserId)}`);
