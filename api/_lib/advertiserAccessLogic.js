@@ -157,6 +157,54 @@ export function isVerifiedWhatsAppListingSeller(input) {
   return !!verifiedWhatsAppSellerPhone(input);
 }
 
+// تصنيف مالك الإعلان لبطاقة «كل الإعلانات» الإدارية فقط:
+// - whatsapp: علامة app_metadata الخادمية تثبت حساب واتساب؛ الرقم
+//   المعروض هو رقم الهوية الأساسي نفسه، لا phone2 ولا اسم البائع.
+// - admin: ملف المالك دوره admin ولا علامة واتساب؛ الرقم المعروض
+//   والمرسل إليه هو رقم الإعلان الأساسي الصالح فقط.
+// - google_email: حساب Google/إيميل مثبت من Auth؛ الواجهة لا تعرض
+//   له رقماً أخضر ولا جلسة نشطة ولا زر إرسال أبداً.
+// - null: تعذر إثبات النوع (Auth أو الملف مفقود/غير مطابق)، فلا
+//   تعرض البطاقة شيئاً.
+export function classifyAdminListingOwner({ listing, profile, authUser } = {}) {
+  const ownerId = listing?.user_id ? String(listing.user_id) : "";
+  if (!ownerId || !authUser?.id || String(authUser.id) !== ownerId) return null;
+
+  const whatsappPhone = normalizeAdvertiserPhone(
+    authUser?.app_metadata?.advertiser_whatsapp_phone
+  );
+  if (whatsappPhone) return { kind: "whatsapp", phone: whatsappPhone };
+
+  if (
+    profile?.id &&
+    String(profile.id) === ownerId &&
+    profile.role === "admin"
+  ) {
+    const phone = primaryListingAdvertiserPhone(listing);
+    return phone ? { kind: "admin", phone } : null;
+  }
+
+  const providers = new Set([
+    ...(Array.isArray(authUser.identities)
+      ? authUser.identities.map(identity => identity?.provider)
+      : []),
+    ...(Array.isArray(authUser.app_metadata?.providers)
+      ? authUser.app_metadata.providers
+      : []),
+    authUser.app_metadata?.provider,
+  ].filter(Boolean).map(provider => String(provider).toLowerCase()));
+  const email = String(authUser.email || "").trim().toLowerCase();
+  if (
+    providers.has("google") ||
+    providers.has("email") ||
+    (email && !email.endsWith("@advertisers.blabladar.com"))
+  ) {
+    return { kind: "google_email", phone: "" };
+  }
+
+  return null;
+}
+
 export function buildAdvertiserAccessWhatsAppMessage({ accessUrl, linkDays } = {}) {
   const duration = linkTokenDurationLabel(linkDays);
   return (
