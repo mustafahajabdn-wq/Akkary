@@ -157,10 +157,29 @@ export function isVerifiedWhatsAppListingSeller(input) {
   return !!verifiedWhatsAppSellerPhone(input);
 }
 
+// حساب النشر الرسمي الثاني «BlaBlaDar» دوره في profiles هو user
+// لا admin، وهو موثّق verified ومثبّت مع «طابو أخضر» في قائمة
+// «نشر باسم» بالمستورد. لذلك لا يكفي الاسم وحده (قد ينتحله حساب
+// Google/إيميل): نشترط معرّف الحساب الفعلي نفسه مع الاسم والتوثيق.
+export const BLABLADAR_OFFICIAL_ACCOUNT_ID =
+  "841674c3-ebc5-453d-971b-1e7e56c35342";
+
+function isOfficialBlaBlaDarProfile(profile, ownerId) {
+  return (
+    !!profile?.id &&
+    String(profile.id) === ownerId &&
+    String(profile.id) === BLABLADAR_OFFICIAL_ACCOUNT_ID &&
+    String(profile.name ?? "").trim().replace(/\s+/g, "").toLowerCase() ===
+      "blabladar" &&
+    profile.verified === true
+  );
+}
+
 // تصنيف مالك الإعلان لبطاقة «كل الإعلانات» الإدارية فقط:
 // - whatsapp: علامة app_metadata الخادمية تثبت حساب واتساب؛ الرقم
 //   المعروض هو رقم الهوية الأساسي نفسه، لا phone2 ولا اسم البائع.
-// - admin: ملف المالك دوره admin ولا علامة واتساب؛ الرقم المعروض
+// - admin: ملف المالك دوره admin، أو هو حساب BlaBlaDar الرسمي
+//   المثبت بالمعرّف أعلاه، ولا علامة واتساب؛ الرقم المعروض
 //   والمرسل إليه هو رقم الإعلان الأساسي الصالح فقط.
 // - google_email: حساب Google/إيميل مثبت من Auth؛ الواجهة لا تعرض
 //   له رقماً أخضر ولا جلسة نشطة ولا زر إرسال أبداً.
@@ -178,7 +197,7 @@ export function classifyAdminListingOwner({ listing, profile, authUser } = {}) {
   if (
     profile?.id &&
     String(profile.id) === ownerId &&
-    profile.role === "admin"
+    (profile.role === "admin" || isOfficialBlaBlaDarProfile(profile, ownerId))
   ) {
     const phone = primaryListingAdvertiserPhone(listing);
     return phone ? { kind: "admin", phone } : null;
@@ -205,14 +224,17 @@ export function classifyAdminListingOwner({ listing, profile, authUser } = {}) {
   return null;
 }
 
-export function buildAdvertiserAccessWhatsAppMessage({ accessUrl, linkDays } = {}) {
-  const duration = linkTokenDurationLabel(linkDays);
+// نص رسالة واتساب الجاهزة كما حدده مصطفى حرفياً، بلا مدة صلاحية
+// ولا تحذير مشاركة ولا أي سطر إضافي. تستعمله كل مواضع إرسال
+// الجلسة من الإدارة (بطاقة «كل الإعلانات» وصفحة طلبات المعلنين)
+// لأنه يُبنى في الخادم مرة واحدة.
+export function buildAdvertiserAccessWhatsAppMessage({ accessUrl } = {}) {
   return (
-    "السلام عليكم، إعلانك العقاري منشور على تطبيق طابو أخضر. " +
-    "هذا رابط خاص برقم واتسابك لإدارة حسابك وتعديل إعلانك أو حذفه، " +
+    "السلام عليكم، إعلانك العقاري منشور على تطبيق طابو أخضر.\n" +
+    "هذا رابط لتعديل إعلانك أو سعره أو حذفه،\n" +
     "أو حذف رقمك نهائياً من التطبيق:\n" +
-    `${accessUrl}\n` +
-    `الرابط صالح ${duration} ويمكن إعادة فتحه طوال مدته، فلا تشاركه مع أحد.`
+    "\n" +
+    `${accessUrl}`
   );
 }
 
