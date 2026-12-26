@@ -5,8 +5,11 @@
 --
 -- التدفق: زر «أنا صاحب الإعلان» ينشئ طلباً عند الإدارة فقط ولا
 -- يرسل شيئاً. المدير الكامل يرسل يدوياً من واتسابه العادي رابطاً
--- سرياً أحادي الاستعمال إلى رقم الإعلان. فتح الرابط وتأكيده ينشئ
--- جلسة متصفح خاصة بهذا الرقم. لا تُحفظ الرموز مكشوفة أبداً،
+-- سرياً قابلاً لإعادة الاستعمال طوال مدته المختارة إلى رقم الإعلان.
+-- كل تأكيد للرابط ينشئ جلسة متصفح جديدة خاصة بهذا الرقم، فيعمل
+-- الرابط نفسه بعد تسجيل الخروج. used_at آخر استعمال فقط ولا يبطله؛
+-- يبطله انتهاؤه أو revoked_at بالحظر/التجاهل/حذف الطلب/رابط جديد.
+-- لا تُحفظ الرموز مكشوفة أبداً،
 -- بل بصمة SHA-256 فقط. كل الوصول عبر API خادمي بمفتاح service_role.
 
 create extension if not exists pgcrypto;
@@ -98,7 +101,7 @@ comment on column public.advertiser_access_requests.phone is
 comment on column public.advertiser_access_requests.cooldown_until is
   'نهاية قفل طلب رابط جديد بعد تأكيد المدير إرسال الرسالة، 30 يوماً';
 comment on table public.advertiser_access_tokens is
-  'بصمات روابط سرية أحادية الاستعمال صالحة 7 أيام، لا الرابط نفسه';
+  'بصمات روابط سرية قابلة لإعادة الاستعمال طوال مدتها المختارة، لا الرابط نفسه';
 comment on table public.advertiser_access_sessions is
   'بصمات جلسات متصفح خاصة برقم المعلن، 90 يوماً وتتجدد عند الاستعمال';
 comment on table public.advertiser_access_attempts is
@@ -119,10 +122,12 @@ create index if not exists advertiser_access_requests_source_idx
   on public.advertiser_access_requests (source_listing_id)
   where source_listing_id is not null;
 
--- رابط فعّال واحد فقط لكل طلب.
+-- رابط غير ملغى واحد فقط لكل طلب، مستعملاً كان أو لا. قاعدة قائمة
+-- بفهرسها القديم where used_at is null لا تحتاج SQL جديداً لهذا
+-- الإصلاح: الخادم يلغي السابق كله قبل توليد الجديد.
 create unique index if not exists advertiser_access_one_active_token_idx
   on public.advertiser_access_tokens (request_id)
-  where used_at is null and revoked_at is null;
+  where revoked_at is null;
 create index if not exists advertiser_access_tokens_phone_idx
   on public.advertiser_access_tokens (phone, expires_at desc);
 
