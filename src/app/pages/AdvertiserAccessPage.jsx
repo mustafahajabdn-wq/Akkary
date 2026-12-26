@@ -3,8 +3,11 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { C } from "../../shared/constants/colors.js";
 import {
   advertiserAccessRequest,
-  exchangeAdvertiserAccessToken,
+  cacheAdvertiserSession,
+  clearAdvertiserSessionCache,
+  exchangeAndOpenAdvertiserSession,
   forgetAdvertiserAccessPhone,
+  logoutAdvertiserSession,
   rememberAdvertiserAccessPhone,
 } from "../services/advertiserAccessService.js";
 import { processImageFile } from "../services/listingImageUpload.js";
@@ -14,9 +17,9 @@ import {
   validateImageSelection,
 } from "../services/imageUploadUtils.js";
 
-// صفحة هبوط رابط واتساب ولوحة المعلن دون حساب.
-// فتح الرابط وحده لا يستهلكه؛ التأكيد الصريح يرسل POST ويستبدله
-// بجلسة cookie HttpOnly خاصة برقم الإعلان.
+// صفحة هبوط رابط واتساب ومحرر إعلانات الرقم الكامل خلف «إعلاناتي».
+// فتح الرابط وحده لا يستهلكه؛ الزر الواحد يرسل POST فيصدر الخادم
+// جلسة مستخدم حقيقية لهوية واتساب ويفتح الحساب نفسه كمستخدم مسجل.
 
 function formatPrice(listing) {
   const price = Number(listing?.price || 0);
@@ -115,6 +118,7 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
     setSetupRequired(false);
     try {
       const data = await advertiserAccessRequest("dashboard");
+      cacheAdvertiserSession(data);
       setPhoneLocal(data.phone_local || "");
       setListings(Array.isArray(data.listings) ? data.listings : []);
       rememberAdvertiserAccessPhone(data.phone);
@@ -140,12 +144,28 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
     if (mode === "dashboard") loadDashboard();
   }, [mode, loadDashboard]);
 
+  useEffect(() => {
+    if (mode === "dashboard" && window.location.hash === "#delete-phone") {
+      setDeletingPhone(true);
+    }
+  }, [mode]);
+
+  useEffect(() => {
+    if (mode !== "dashboard" || editing || !listings.length) return;
+    const editId = searchParams.get("edit");
+    if (!editId) return;
+    const target = listings.find(item => String(item.id) === String(editId));
+    if (target) startEdit(target);
+    // startEdit ثابتة عملياً لهذا الغرض؛ لا نعيد فتح المحرر بعد إغلاقه.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, listings.length]);
+
   // فحص الجلسة فقط لتفعيل الزر الواحد عند غياب الرابط؛ فتح الصفحة
   // أو معاينة واتساب لا يستهلك الرابط.
   useEffect(() => {
     if (mode !== "landing") return undefined;
     let cancelled = false;
-    advertiserAccessRequest("session_status")
+    advertiserAccessRequest("session_status", { probe_only: true })
       .then(data => {
         if (cancelled) return;
         setHasSession(!!data?.authenticated);
@@ -170,9 +190,8 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
     setError("");
     setSetupRequired(false);
     try {
-      const data = await exchangeAdvertiserAccessToken(token);
-      rememberAdvertiserAccessPhone(data.phone);
-      navigate(data.redirect_to || "/my-advertiser-listings", { replace: true });
+      const data = await exchangeAndOpenAdvertiserSession(token);
+      navigate(data.redirect_to || "/profile", { replace: true });
     } catch (e) {
       setSetupRequired(!!e?.setupRequired);
       setError(e?.message || "تعذر تفعيل رابط التعديل.");
@@ -324,10 +343,14 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
   }
 
   async function logout() {
-    const data = await runAction("logout", "logout", {}, "");
-    if (data) {
-      forgetAdvertiserAccessPhone();
+    setBusy("logout");
+    try {
+      await logoutAdvertiserSession();
       navigate("/", { replace: true });
+    } catch (e) {
+      setError(e?.message || "تعذر تسجيل الخروج.");
+    } finally {
+      setBusy("");
     }
   }
 
@@ -340,7 +363,9 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
       ""
     );
     if (data) {
-      forgetAdvertiserAccessPhone(data.phone);
+      clearAdvertiserSessionCache();
+      const { getSupabase } = await import("../../shared/services/supabaseClient.js");
+      await getSupabase().auth.signOut({ scope: "local" }).catch(() => {});
       setListings([]);
       setEditing(null);
       setDeletingPhone(false);
@@ -360,9 +385,9 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
           textAlign: "center",
         }}
       >
-        <div style={{ fontSize: 22, fontWeight: 950 }}>🔑 إعلاناتي برقم واتساب</div>
+        <div style={{ fontSize: 22, fontWeight: 950 }}>🔑 تعديل إعلاناتي الكامل</div>
         <div style={{ fontSize: 13, opacity: 0.86, marginTop: 6 }}>
-          تعديل إعلانات الرقم نفسه دون حساب أو كلمة مرور
+          إعلانات رقم واتساب نفسه، خلف صفحة «إعلاناتي»
         </div>
         {phoneLocal && (
           <div dir="ltr" style={{ fontSize: 13, fontWeight: 800, marginTop: 8 }}>
@@ -398,8 +423,8 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
         <h1 style={{ fontSize: 19, margin: "0 0 10px" }}>تأكيد ربط إعلاناتك</h1>
         <p style={{ color: DC.text2, lineHeight: 1.9, fontSize: 14 }}>
           {!token && hasSession
-            ? "جلستك محفوظة على هذا الهاتف. اضغط الزر لفتح إعلاناتك وتعديلها دون حساب."
-            : "هذا الرابط وصلك إلى واتساب الرقم الموجود في إعلانك. اضغط التأكيد لفتح كل إعلانات الرقم نفسه على هذا الهاتف وتعديلها دون حساب. الرابط يُستعمل مرة واحدة، وستبقى الجلسة محفوظة على هذا المتصفح."}
+            ? "جلستك محفوظة على هذا الهاتف. اضغط الزر لفتح حسابك وإعلاناتك كمسجل دخول برقم واتساب."
+            : "هذا الرابط وصلك إلى واتساب الرقم الموجود في إعلانك. اضغط التأكيد ليفتح الموقع كمسجل دخول برقم واتساب، بحسابك وإعلاناتك ورسائلك، دون إيميل أو كلمة مرور. الرابط يُستعمل مرة واحدة."}
         </p>
         {alert}
         {!token && !hasSession && !checkingSession && (
@@ -514,7 +539,7 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
               <option value="review">مراجعة / مرفوض</option>
             </select>
             <button type="button" onClick={logout} disabled={busy === "logout"} style={buttonStyle(false)}>
-              إغلاق الجلسة
+              تسجيل خروج المعلن
             </button>
           </div>
 
