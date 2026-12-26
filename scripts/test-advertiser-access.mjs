@@ -12,8 +12,12 @@ import {
   decideLinkConfirmation,
   findOwnershipRisk,
   isExpiredAt,
+  LINK_TOKEN_DURATION_OPTIONS,
+  linkTokenDurationLabel,
   linkTokenExpiresAt,
   listingBelongsToPhone,
+  normalizeLinkTokenDays,
+  planAdminRequestDeletion,
   displayAdvertiserPhone,
   normalizeAdvertiserPhone,
   phoneVariants,
@@ -239,8 +243,60 @@ assert.equal(
   "rate_limited"
 );
 
-// انتهاء الرابط والجلسة.
+// انتهاء الرابط والجلسة، ومدد الرابط الأربع حصراً.
+assert.deepEqual(
+  LINK_TOKEN_DURATION_OPTIONS.map(option => [option.days, option.label]),
+  [[7, "7 أيام"], [30, "شهر"], [180, "6 أشهر"], [365, "سنة"]]
+);
+assert.equal(normalizeLinkTokenDays(undefined), 7);
+assert.equal(normalizeLinkTokenDays("30"), 30);
+assert.equal(normalizeLinkTokenDays(180), 180);
+assert.equal(normalizeLinkTokenDays(14), null);
+assert.equal(normalizeLinkTokenDays(0), null);
+assert.equal(normalizeLinkTokenDays(366), null);
+assert.equal(normalizeLinkTokenDays("abc"), null);
+assert.equal(normalizeLinkTokenDays(7.5), null);
+assert.equal(normalizeLinkTokenDays(null), null);
+assert.equal(linkTokenDurationLabel(7), "7 أيام");
+assert.equal(linkTokenDurationLabel(30), "شهر");
+assert.equal(linkTokenDurationLabel(180), "6 أشهر");
+assert.equal(linkTokenDurationLabel(365), "سنة");
 assert.equal(linkTokenExpiresAt(now).toISOString(), "2027-01-02T10:00:00.000Z");
+assert.equal(linkTokenExpiresAt(now, 30).toISOString(), "2027-01-25T10:00:00.000Z");
+assert.equal(linkTokenExpiresAt(now, 180).toISOString(), "2027-06-24T10:00:00.000Z");
+assert.equal(linkTokenExpiresAt(now, 365).toISOString(), "2027-12-26T10:00:00.000Z");
+assert.throws(() => linkTokenExpiresAt(now, 14), /غير مسموحة/);
+
+// حذف الطلب يبطل رابطه فقط، ولا يمس الجلسات أو الإعلانات أو الحساب؛
+// حذف سجل الحظر يزيل الحظر.
+assert.deepEqual(planAdminRequestDeletion({ status: "pending" }), {
+  deleteTokens: true,
+  deleteRequest: true,
+  preserveSessions: true,
+  preserveListings: true,
+  preserveAccount: true,
+  removesBlock: false,
+});
+assert.equal(planAdminRequestDeletion({ status: "blocked" }).removesBlock, true);
+const adminAccessPageSource = readFileSync(
+  new URL("../src/admin/pages/AdminAdvertiserAccessPage.jsx", import.meta.url),
+  "utf8"
+);
+assert.equal(adminAccessPageSource.includes("مدة الرابط"), true);
+assert.equal(adminAccessPageSource.includes("🗑 حذف الطلب"), true);
+assert.equal(adminAccessPageSource.includes("حذفه يزيل الحظر أيضاً"), true);
+assert.equal(adminAccessPageSource.includes("admin_delete_request"), true);
+const deleteRequestSource = advertiserApiSource.slice(
+  advertiserApiSource.indexOf("async function adminDeleteRequest"),
+  advertiserApiSource.indexOf("async function optionalAdvertiserSession")
+);
+assert.equal(deleteRequestSource.includes("requireFullAdmin"), true);
+assert.equal(deleteRequestSource.includes("advertiser_access_tokens?request_id=eq."), true);
+assert.equal(deleteRequestSource.includes("advertiser_access_requests?id=eq."), true);
+assert.equal(deleteRequestSource.includes("advertiser_access_sessions"), false);
+assert.equal(deleteRequestSource.includes("/rest/v1/listings"), false);
+assert.equal(advertiserApiSource.includes("الرابط صالح 7 أيام"), false);
+assert.equal(advertiserApiSource.includes("linkDurationLabel"), true);
 assert.equal(sessionExpiresAt(now).toISOString(), "2027-03-26T10:00:00.000Z");
 assert.equal(isExpiredAt("2026-12-26T09:59:59.000Z", now), true);
 assert.equal(isExpiredAt("2026-12-26T10:00:01.000Z", now), false);
