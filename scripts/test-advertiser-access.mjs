@@ -7,6 +7,7 @@ import {
   canRenewListing,
   canToggleListing,
   chooseListingPhone,
+  classifyAdminListingOwner,
   classifyPhoneListings,
   advertiserIdentityUserFromResult,
   authAdminDiagnostic,
@@ -1160,10 +1161,10 @@ assert.equal(
   false
 );
 
-// بطاقة «كل الإعلانات»: الرقم الأخضر وزر إرسال الجلسة فقط لمعلن
-// واتساب مرتبط فعلاً، بعلامة app_metadata مطابقة لرقم الإعلان
-// الأساسي. لا اسم «معلن» ولا Google/إيميل ولا مستورد «طابو أخضر»
-// ولا phone2 يكفي.
+// بطاقة «كل الإعلانات» الإدارية، ثلاث حالات حرفياً:
+// Google/إيميل = لا شيء أبداً، واتساب مرتبط = رقم أخضر و«جلسة
+// نشطة»، إعلان حساب الإدارة = رقم أخضر و«إرسال جلسة». الاسم وحده
+// لا يصنف، والمجهول لا يعرض شيئاً، وphone2 لا يستعمل.
 const whatsappSellerListing = {
   id: 7001,
   user_id: "whatsapp-owner",
@@ -1172,11 +1173,99 @@ const whatsappSellerListing = {
 };
 const whatsappSellerAuth = {
   id: "whatsapp-owner",
+  email: "wa-test@advertisers.blabladar.com",
+  identities: [{ provider: "email" }],
   app_metadata: {
-    provider: "whatsapp",
+    provider: "email",
     advertiser_whatsapp_phone: "963944301503",
   },
 };
+assert.deepEqual(
+  classifyAdminListingOwner({
+    listing: whatsappSellerListing,
+    profile: { id: "whatsapp-owner", name: "معلن", role: "user" },
+    authUser: whatsappSellerAuth,
+  }),
+  { kind: "whatsapp", phone: "963944301503" },
+  "حساب واتساب: الرقم الأخضر وشارة جلسة نشطة فقط"
+);
+assert.deepEqual(
+  classifyAdminListingOwner({
+    listing: { ...whatsappSellerListing, user_id: "google-owner" },
+    profile: { id: "google-owner", name: "معلن", role: "user", whatsapp: "0944301503" },
+    authUser: {
+      id: "google-owner",
+      email: "seller@example.com",
+      identities: [{ provider: "google" }],
+      app_metadata: { provider: "google", providers: ["google"] },
+    },
+  }),
+  { kind: "google_email", phone: "" },
+  "حساب Google ولو اسمه معلن ورقمه في الملف: لا رقم ولا شارة ولا زر"
+);
+assert.deepEqual(
+  classifyAdminListingOwner({
+    listing: { ...whatsappSellerListing, user_id: "email-owner" },
+    profile: { id: "email-owner", name: "معلن", role: "user" },
+    authUser: {
+      id: "email-owner",
+      email: "seller@example.com",
+      identities: [{ provider: "email" }],
+      app_metadata: { provider: "email" },
+    },
+  }),
+  { kind: "google_email", phone: "" },
+  "حساب إيميل: لا شيء أبداً في البطاقة"
+);
+assert.deepEqual(
+  classifyAdminListingOwner({
+    listing: { ...whatsappSellerListing, user_id: "admin-owner" },
+    profile: { id: "admin-owner", name: "طابو أخضر", role: "admin" },
+    authUser: {
+      id: "admin-owner",
+      email: "admin@example.com",
+      identities: [{ provider: "email" }],
+      app_metadata: { provider: "email" },
+    },
+  }),
+  { kind: "admin", phone: "963944301503" },
+  "إعلان حساب الإدارة: الرقم الأخضر وزر إرسال جلسة"
+);
+assert.equal(
+  classifyAdminListingOwner({
+    listing: { ...whatsappSellerListing, user_id: "admin-owner", phone: "0999999999" },
+    profile: { id: "admin-owner", role: "admin" },
+    authUser: { id: "admin-owner", email: "admin@example.com" },
+  }),
+  null,
+  "رقم أساسي وهمي: لا زر إرسال، وphone2 لا يعوضه"
+);
+assert.equal(
+  classifyAdminListingOwner({
+    listing: { ...whatsappSellerListing, user_id: "admin-owner", phone: "01701234567" },
+    profile: { id: "admin-owner", role: "admin" },
+    authUser: { id: "admin-owner", email: "admin@example.com" },
+  }),
+  null,
+  "رقم محلي أجنبي بلا مفتاح دولة: لا إرسال جلسة"
+);
+assert.equal(
+  classifyAdminListingOwner({
+    listing: whatsappSellerListing,
+    profile: { id: "whatsapp-owner", name: "معلن", role: "user" },
+    authUser: null,
+  }),
+  null,
+  "تعذر إثبات نوع المالك: لا يعرض شيئاً"
+);
+assert.equal(
+  classifyAdminListingOwner({
+    listing: whatsappSellerListing,
+    profile: null,
+    authUser: { id: "another-owner", app_metadata: { advertiser_whatsapp_phone: "963944301503" } },
+  }),
+  null
+);
 assert.equal(primaryListingAdvertiserPhone(whatsappSellerListing), "963944301503");
 assert.equal(
   verifiedWhatsAppSellerPhone({
@@ -1184,56 +1273,6 @@ assert.equal(
     authUser: whatsappSellerAuth,
   }),
   "963944301503"
-);
-assert.equal(
-  isVerifiedWhatsAppListingSeller({
-    listing: whatsappSellerListing,
-    authUser: whatsappSellerAuth,
-  }),
-  true
-);
-assert.equal(
-  verifiedWhatsAppSellerPhone({
-    listing: whatsappSellerListing,
-    authUser: { id: "whatsapp-owner", app_metadata: { provider: "google" } },
-  }),
-  ""
-);
-assert.equal(
-  verifiedWhatsAppSellerPhone({
-    listing: { ...whatsappSellerListing, user_id: "importer" },
-    authUser: { id: "importer", app_metadata: {} },
-  }),
-  ""
-);
-assert.equal(
-  verifiedWhatsAppSellerPhone({
-    listing: { ...whatsappSellerListing, phone: "0999999999" },
-    authUser: {
-      id: "whatsapp-owner",
-      app_metadata: { advertiser_whatsapp_phone: "491701234567" },
-    },
-  }),
-  "",
-  "phone2 لا يرسل جلسة من بطاقة رقمها الأساسي وهمي"
-);
-assert.equal(
-  verifiedWhatsAppSellerPhone({
-    listing: { ...whatsappSellerListing, phone: "01701234567" },
-    authUser: whatsappSellerAuth,
-  }),
-  "",
-  "الرقم المحلي الأجنبي بلا مفتاح دولة لا يظهر ولا يرسل"
-);
-assert.equal(
-  verifiedWhatsAppSellerPhone({
-    listing: whatsappSellerListing,
-    authUser: {
-      id: "another-owner",
-      app_metadata: { advertiser_whatsapp_phone: "963944301503" },
-    },
-  }),
-  ""
 );
 
 const activeListingState = adminListingLinkState({
@@ -1302,19 +1341,31 @@ const adminListingsSource = readFileSync(
   "utf8"
 );
 assert.equal(
-  adminListingsSource.includes('action: "admin_listing_whatsapp_sellers"'),
+  adminListingsSource.includes('action: "admin_listing_owner_states"'),
   true
 );
 assert.equal(
-  adminListingsSource.includes('user?.role === "admin" && whatsappSellers'),
+  adminListingsSource.includes('user?.role === "admin" && ownerStates'),
   true,
-  "المدير المحدود لا يرى الرقم الأخضر أو زر الإرسال"
+  "المدير المحدود لا يرى الرقم الأخضر أو الشارة أو زر الإرسال"
+);
+assert.equal(
+  adminListingsSource.includes("kind={ownerStates[String(listing.id)].kind}"),
+  true
 );
 const adminLinkButtonSource = readFileSync(
   new URL("../src/admin/components/AdminAdvertiserLinkButton.jsx", import.meta.url),
   "utf8"
 );
-assert.equal(adminLinkButtonSource.includes("💬 إرسال رابط"), true);
+assert.equal(adminLinkButtonSource.includes("🟢 جلسة نشطة"), true);
+assert.equal(adminLinkButtonSource.includes("💬 إرسال جلسة"), true);
+assert.equal(adminLinkButtonSource.includes("💬 إرسال رابط"), false);
+assert.equal(
+  adminLinkButtonSource.indexOf('if (kind === "whatsapp")') <
+    adminLinkButtonSource.indexOf('if (kind !== "admin") return null;'),
+  true,
+  "واتساب شارة فقط، وغير الإدارة لا زر له"
+);
 assert.equal(adminLinkButtonSource.includes("useState(7)"), true);
 assert.equal(
   adminLinkButtonSource.includes('action: "admin_listing_link_preview"'),
@@ -1336,8 +1387,13 @@ assert.equal(
   true
 );
 assert.equal(
-  advertiserApiSource.includes('action === "admin_listing_whatsapp_sellers"'),
+  advertiserApiSource.includes('action === "admin_listing_owner_states"'),
   true
+);
+assert.equal(
+  advertiserApiSource.includes('state?.kind === "whatsapp" || state?.kind === "admin"'),
+  true,
+  "Google/إيميل والمجهول لا يدخلان خريطة حالات البطاقة"
 );
 assert.equal(
   advertiserApiSource.includes('action === "admin_listing_generate_link"'),
@@ -1349,9 +1405,13 @@ const adminListingGenerateSource = advertiserApiSource.slice(
 );
 assert.equal(adminListingGenerateSource.includes("requireFullAdmin(req)"), true);
 assert.equal(
-  adminListingGenerateSource.includes("verifiedWhatsAppListing(listing)"),
+  adminListingGenerateSource.includes("adminOwnedListingPhone(listing)"),
   true,
-  "إعادة إثبات هوية واتساب عند التوليد نفسه"
+  "إعادة تصنيف المالك عند التوليد: إعلان حساب الإدارة فقط"
+);
+assert.equal(
+  adminListingGenerateSource.includes("هذا الإعلان ليس بحساب الإدارة"),
+  true
 );
 assert.equal(
   advertiserApiSource.includes("advertiser_whatsapp_phone"),
