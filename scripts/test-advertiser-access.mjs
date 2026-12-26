@@ -6,7 +6,9 @@ import {
   canToggleListing,
   chooseListingPhone,
   classifyPhoneListings,
+  canOpenAdvertiserArea,
   decideAccessRequest,
+  decideIdentityState,
   decideLinkConfirmation,
   findOwnershipRisk,
   isExpiredAt,
@@ -265,5 +267,39 @@ assert.equal(new TextDecoder().decode(strippedJpeg).includes("Exif"), false);
 assert.equal(strippedJpeg[2], 0xff);
 assert.equal(strippedJpeg[3], 0xdb);
 assert.equal(stripJpegMetadata(new Uint8Array([1, 2, 3])), null);
+
+// حالات الهوية: زائر، معلن فقط، إيميل فقط، الاثنان.
+assert.equal(decideIdentityState({}), "guest");
+assert.equal(decideIdentityState({ hasAdvertiserSession: true }), "advertiser");
+assert.equal(decideIdentityState({ hasEmailUser: true }), "email");
+assert.equal(
+  decideIdentityState({ hasEmailUser: true, hasAdvertiserSession: true }),
+  "both"
+);
+assert.equal(canOpenAdvertiserArea({ hasAdvertiserSession: true, allowAdvertiser: true }), true);
+assert.equal(canOpenAdvertiserArea({ hasAdvertiserSession: true, allowAdvertiser: false }), false);
+assert.equal(canOpenAdvertiserArea({ hasEmailUser: true, allowAdvertiser: false }), true);
+assert.equal(canOpenAdvertiserArea({ allowAdvertiser: true }), false);
+
+// الهوية الداخلية والمطالبة الأساسية فقط موجودة في الخادم، والواجهة
+// تطبق جلسة Supabase وتفتح الحساب العادي لا لوحة منفصلة.
+const apiSource = readFileSync(new URL("../api/advertiser-access.js", import.meta.url), "utf8");
+assert.equal(apiSource.includes("mintAdvertiserSupabaseSession"), true);
+assert.equal(apiSource.includes("claimPrimaryPhoneListings"), true);
+assert.equal(apiSource.includes("advertiser_whatsapp_phone"), true);
+assert.equal(apiSource.includes('redirect_to: "/profile"'), true);
+const serviceSource = readFileSync(
+  new URL("../src/app/services/advertiserAccessService.js", import.meta.url),
+  "utf8"
+);
+assert.equal(serviceSource.includes("auth.setSession"), true);
+assert.equal(serviceSource.includes("switch_identity"), true);
+const profileSource = readFileSync(
+  new URL("../src/app/pages/ProfilePage.jsx", import.meta.url),
+  "utf8"
+);
+assert.equal(profileSource.includes("معلن برقم واتساب"), true);
+assert.equal(profileSource.includes("الدخول كمعلن واتساب"), true);
+assert.equal(profileSource.includes("حذف رقمي نهائياً"), true);
 
 console.log("advertiser access tests passed");
