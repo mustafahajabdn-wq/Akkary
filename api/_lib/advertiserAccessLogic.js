@@ -19,6 +19,43 @@ export const ADVERTISER_ACCESS_LIMITS = Object.freeze({
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const DUMMY_PHONE = "963999999999";
 
+// مدد رابط التعديل التي يختارها المدير حصراً. الافتراضي 7 أيام كما كان،
+// وأي قيمة خارج القائمة ترفض خادمياً قبل إلغاء أي رابط سابق.
+export const LINK_TOKEN_DURATION_OPTIONS = Object.freeze([
+  Object.freeze({ days: 7, label: "7 أيام" }),
+  Object.freeze({ days: 30, label: "شهر" }),
+  Object.freeze({ days: 180, label: "6 أشهر" }),
+  Object.freeze({ days: 365, label: "سنة" }),
+]);
+
+export function normalizeLinkTokenDays(value) {
+  if (value === undefined) return ADVERTISER_ACCESS_LIMITS.linkTokenDays;
+  if (typeof value === "boolean" || value === null || value === "") return null;
+  const days = Number(value);
+  return LINK_TOKEN_DURATION_OPTIONS.some(option => option.days === days)
+    ? days
+    : null;
+}
+
+export function linkTokenDurationLabel(days) {
+  const normalized = normalizeLinkTokenDays(days);
+  return LINK_TOKEN_DURATION_OPTIONS.find(option => option.days === normalized)?.label || "";
+}
+
+// حذف طلب إداري واحد: يزيل سجل الطلب وروابطه السرية فقط. لا يمس
+// إعلانات المعلن أو حسابه أو جلساته القائمة؛ إلغاء الجلسات إجراء منفصل.
+// إن كان الطلب نفسه سجل الحظر، فحذفه يزيل ذلك الحظر.
+export function planAdminRequestDeletion(request) {
+  return {
+    deleteTokens: true,
+    deleteRequest: true,
+    preserveSessions: true,
+    preserveListings: true,
+    preserveAccount: true,
+    removesBlock: request?.status === "blocked",
+  };
+}
+
 function toLatinDigits(value) {
   return String(value ?? "")
     .replace(/[٠-٩]/g, digit => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
@@ -130,8 +167,10 @@ export function sessionExpiresAt(now = new Date()) {
   return addDays(now, ADVERTISER_ACCESS_LIMITS.sessionDays);
 }
 
-export function linkTokenExpiresAt(now = new Date()) {
-  return addDays(now, ADVERTISER_ACCESS_LIMITS.linkTokenDays);
+export function linkTokenExpiresAt(now = new Date(), days = ADVERTISER_ACCESS_LIMITS.linkTokenDays) {
+  const normalized = normalizeLinkTokenDays(days);
+  if (!normalized) throw new RangeError("مدة رابط التعديل غير مسموحة.");
+  return addDays(now, normalized);
 }
 
 // قرار طلب عام جديد. existing هو أحدث طلب للرقم نفسه إن وجد.
