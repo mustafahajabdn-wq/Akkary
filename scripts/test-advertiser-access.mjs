@@ -7,6 +7,7 @@ import {
   chooseListingPhone,
   classifyPhoneListings,
   decideAccessRequest,
+  decideLinkConfirmation,
   findOwnershipRisk,
   isExpiredAt,
   linkTokenExpiresAt,
@@ -93,6 +94,21 @@ const advertiserApiSource = readFileSync(
   "utf8"
 );
 assert.equal(advertiserApiSource.includes("bumped_at"), false);
+
+// زر واحد في صفحة الرابط: الصالح يبدل الجلسة، والمستعمل أو المفقود
+// مع جلسة يفتح اللوحة، وبلا جلسة يبقى خطأ.
+assert.equal(decideLinkConfirmation({ tokenStatus: "valid", hasSession: false }), "exchange");
+assert.equal(decideLinkConfirmation({ tokenStatus: "valid", hasSession: true }), "exchange");
+assert.equal(decideLinkConfirmation({ tokenStatus: "invalid", hasSession: true }), "open_session");
+assert.equal(decideLinkConfirmation({ tokenStatus: "missing", hasSession: true }), "open_session");
+assert.equal(decideLinkConfirmation({ tokenStatus: "invalid", hasSession: false }), "error");
+assert.equal(decideLinkConfirmation({ tokenStatus: "missing", hasSession: false }), "error");
+const advertiserPageSource = readFileSync(
+  new URL("../src/app/pages/AdvertiserAccessPage.jsx", import.meta.url),
+  "utf8"
+);
+assert.equal(advertiserPageSource.includes("إعلاناتي مفتوحة أصلاً على هذا الهاتف"), false);
+assert.equal(advertiserPageSource.includes("تأكيد الربط وفتح إعلاناتي"), true);
 
 // طلب واحد لكل رقم، وقفل 30 يوماً، وتجاهل وحظر وتجميد.
 assert.equal(decideAccessRequest({ now }).decision, "create");
