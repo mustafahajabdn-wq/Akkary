@@ -3,10 +3,12 @@ import { createPortal } from "react-dom";
 import { C } from "../../shared/constants/colors.js";
 import { adminFetchJson } from "../services/adminApi.js";
 
-// يظهر فقط عندما يثبت الخادم أن مالك الإعلان الحالي معلن واتساب
-// مرتبط وأن phone هو رقم هويته الأساسي. فتح النافذة يعاين الحالة
-// فقط ولا يولّد رابطاً؛ التوليد بعد اختيار المدة والضغط الصريح،
-// وفتح واتساب لا يعني الإرسال حتى يؤكد المدير «أرسلت الرسالة».
+// بطاقة «كل الإعلانات» فقط، وبتصنيف خادمي لنوع المالك:
+// - whatsapp: الرقم الأخضر وشارة «جلسة نشطة» فقط، بلا زر إرسال.
+// - admin: الرقم الأخضر وزر «إرسال جلسة» لإعلان حساب الإدارة.
+// حساب Google/إيميل لا يصل إلى هذا المكوّن أصلاً. فتح النافذة يعاين
+// الحالة فقط ولا يولّد رابطاً؛ التوليد بعد اختيار المدة والضغط
+// الصريح، وفتح واتساب لا يعني الإرسال حتى يؤكد المدير الإرسال.
 
 const LINK_DURATION_OPTIONS = [
   { days: 7, label: "7 أيام" },
@@ -29,6 +31,7 @@ function formatDateTime(value) {
 export default function AdminAdvertiserLinkButton({
   listingId,
   phone,
+  kind = "whatsapp",
   DC = C,
   onOpenRequests,
 }) {
@@ -80,7 +83,7 @@ export default function AdminAdvertiserLinkButton({
       });
       if (!data.eligible) {
         setError(
-          "بائع هذا الإعلان لم يعد مثبتاً كمعلن واتساب مرتبط برقم الإعلان الأساسي، فلا يُرسل رابط جلسة من البطاقة."
+          "هذا الإعلان لم يعد بحساب الإدارة، فلا تُرسل جلسة من البطاقة."
         );
         return;
       }
@@ -152,11 +155,58 @@ export default function AdminAdvertiserLinkButton({
     }
   }
 
+  const phoneBadge = (
+    <span
+      dir="ltr"
+      title={
+        kind === "whatsapp"
+          ? "رقم واتساب معلن مرتبط"
+          : "رقم واتساب الإعلان الأساسي"
+      }
+      style={{
+        color: "#128C4B",
+        fontSize: 10.5,
+        fontWeight: 950,
+        whiteSpace: "nowrap",
+        fontVariantNumeric: "tabular-nums",
+      }}
+    >
+      {phoneInternational}
+    </span>
+  );
+
+  if (kind === "whatsapp") {
+    return (
+      <>
+        {phoneBadge}
+        <span
+          title="حساب واتساب مرتبط وجلسته نشطة"
+          style={{
+            border: "1px solid #128C4B",
+            background: "#E7F6EC",
+            color: "#128C4B",
+            borderRadius: 999,
+            padding: "1px 7px",
+            fontSize: 9.5,
+            fontWeight: 950,
+            lineHeight: 1.5,
+            whiteSpace: "nowrap",
+            flexShrink: 0,
+          }}
+        >
+          🟢 جلسة نشطة
+        </span>
+      </>
+    );
+  }
+
+  if (kind !== "admin") return null;
+
   return (
     <>
       <span
         dir="ltr"
-        title="رقم واتساب معلن مرتبط"
+        title="رقم واتساب الإعلان الأساسي"
         style={{
           color: "#128C4B",
           fontSize: 10.5,
@@ -185,7 +235,7 @@ export default function AdminAdvertiserLinkButton({
           flexShrink: 0,
         }}
       >
-        💬 إرسال رابط
+        💬 إرسال جلسة
       </button>
 
       {open &&
@@ -193,7 +243,7 @@ export default function AdminAdvertiserLinkButton({
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="إرسال رابط دخول المعلن بواتساب"
+            aria-label="إرسال جلسة دخول المعلن بواتساب"
             onClick={event => {
               event.stopPropagation();
               if (!busy) setOpen(false);
@@ -228,10 +278,10 @@ export default function AdminAdvertiserLinkButton({
               }}
             >
               <div style={{ fontSize: 17, fontWeight: 950, marginBottom: 8 }}>
-                💬 إرسال رابط دخول المعلن
+                💬 إرسال جلسة المعلن
               </div>
               <div style={{ fontSize: 13, lineHeight: 1.8, color: DC.text2 }}>
-                معلن واتساب مرتبط برقم{" "}
+                إعلان بحساب الإدارة، ورقم واتسابه الأساسي{" "}
                 <b dir="ltr" style={{ color: "#128C4B" }}>
                   {preview?.phone_international || phoneInternational}
                 </b>
