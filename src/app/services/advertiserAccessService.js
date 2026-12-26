@@ -7,14 +7,25 @@ import { getAnonymousDeviceId } from "../../shared/utils/deviceId.js";
 const MARKER_KEY = "tabu_advertiser_access_phones";
 
 export function normalizeAdvertiserPhone(value) {
-  let digits = String(value || "")
+  const text = String(value || "")
     .replace(/[٠-٩]/g, digit => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
-    .replace(/\D/g, "");
+    .replace(/[۰-۹]/g, digit => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
+    .trim();
+  let digits = text.replace(/\D/g, "");
+  if (!digits) return "";
+  const explicitInternational = /^\s*\+/.test(text) || digits.startsWith("00");
   if (digits.startsWith("00")) digits = digits.slice(2);
+  if (!digits || (digits.startsWith("0") && !/^09\d{8}$/.test(digits))) return "";
+  if (digits.startsWith("30") && /^9\d{8}$/.test(digits.slice(2))) {
+    digits = "963" + digits.slice(2);
+  }
   if (digits.startsWith("9630")) digits = "963" + digits.slice(4);
-  if (digits.startsWith("09")) digits = "963" + digits.slice(1);
+  if (/^09\d{8}$/.test(digits)) digits = "963" + digits.slice(1);
   else if (/^9\d{8}$/.test(digits)) digits = "963" + digits;
-  return /^9639\d{8}$/.test(digits) && digits !== "963999999999" ? digits : "";
+  if (digits === "963999999999" || /^(\d)\1+$/.test(digits)) return "";
+  if (/^9639\d{8}$/.test(digits)) return digits;
+  if (explicitInternational) return /^[1-9]\d{6,14}$/.test(digits) ? digits : "";
+  return /^[1-9]\d{10,14}$/.test(digits) ? digits : "";
 }
 
 export function listingAdvertiserPhone(listing) {

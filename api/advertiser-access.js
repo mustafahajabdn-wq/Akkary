@@ -20,10 +20,9 @@ import {
   isExpiredAt,
   linkTokenExpiresAt,
   listingBelongsToPhone,
-  localSyrianPhone,
+  displayAdvertiserPhone,
   normalizeArabicForRisk,
-  normalizeSyrianPhone,
-  phoneVariants,
+  normalizeAdvertiserPhone,
   renewedExpiry,
   sessionExpiresAt,
   stripJpegMetadata,
@@ -382,7 +381,7 @@ async function publicRequest(req, body) {
   if (!listing) fail(404, "الإعلان غير موجود.");
   const phone = chooseListingPhone(listing);
   if (!phone) {
-    fail(422, "لا يوجد رقم واتساب سوري صالح في هذا الإعلان، لذلك لا يمكن إنشاء رابط تعديل له.");
+    fail(422, "لا يوجد رقم واتساب دولي صالح في هذا الإعلان، لذلك لا يمكن إنشاء رابط تعديل له.");
   }
 
   const now = new Date();
@@ -476,7 +475,7 @@ async function fetchAllListingPhoneCounts() {
     );
     for (const listing of rows) {
       const phones = new Set(
-        [normalizeSyrianPhone(listing.phone), normalizeSyrianPhone(listing.phone2)].filter(Boolean)
+        [normalizeAdvertiserPhone(listing.phone), normalizeAdvertiserPhone(listing.phone2)].filter(Boolean)
       );
       for (const phone of phones) {
         const current = counts.get(phone) || { total: 0, visible: 0, expired: 0, hidden: 0 };
@@ -499,7 +498,7 @@ function publicAdminRequest(row, counts, sessionsByPhone, tokenByRequest) {
   const token = tokenByRequest.get(row.id);
   return {
     ...row,
-    phone_local: localSyrianPhone(row.phone),
+    phone_local: displayAdvertiserPhone(row.phone),
     listings_count: counts.get(row.phone)?.total || 0,
     visible_listings_count: counts.get(row.phone)?.visible || 0,
     expired_listings_count: counts.get(row.phone)?.expired || 0,
@@ -654,7 +653,7 @@ async function adminGenerateLink(req, body) {
   return {
     ok: true,
     ready: true,
-    request: { ...(rows[0] || request), phone_local: localSyrianPhone(request.phone) },
+    request: { ...(rows[0] || request), phone_local: displayAdvertiserPhone(request.phone) },
     access_url: accessUrl,
     whatsapp_url: whatsappUrl,
     message,
@@ -830,7 +829,7 @@ async function exchangeToken(req, res, body) {
     ok: true,
     ready: true,
     phone: request.phone,
-    phone_local: localSyrianPhone(request.phone),
+    phone_local: displayAdvertiserPhone(request.phone),
     expires_at: expiresAt.toISOString(),
     redirect_to: "/my-advertiser-listings",
   };
@@ -877,8 +876,8 @@ function publicAdvertiserListing(listing) {
     ...listing,
     listing_images: images,
     photo: images.find(image => image.is_main)?.url || images[0]?.url || null,
-    phone_local: localSyrianPhone(listing.phone),
-    phone2_local: localSyrianPhone(listing.phone2),
+    phone_local: displayAdvertiserPhone(listing.phone),
+    phone2_local: displayAdvertiserPhone(listing.phone2),
     expired:
       !!listing.expires_at &&
       String(listing.expires_at).slice(0, 10) < new Date().toISOString().slice(0, 10),
@@ -886,31 +885,32 @@ function publicAdvertiserListing(listing) {
 }
 
 async function fetchAdvertiserListings(phone) {
-  const variants = phoneVariants(phone);
-  const lastNine = phone.slice(3);
-  const or = [
-    `phone.in.(${variants.join(",")})`,
-    `phone2.in.(${variants.join(",")})`,
-    `phone.ilike.*${lastNine}*`,
-    `phone2.ilike.*${lastNine}*`,
-  ].join(",");
-  const rows = [];
-  const pageSize = 500;
-  for (let offset = 0; offset < 5000; offset += pageSize) {
-    const params = new URLSearchParams({
-      select: LISTING_COLUMNS,
-      or: `(${or})`,
-      order: "created_at.desc,id.desc",
-      limit: String(pageSize),
-      offset: String(offset),
-    });
+  // نمسح الرقمين فقط أولاً حتى تطابق الصيغ المختلفة (+49 و0049 و49
+  // وبمسافات) بعد التطبيع، ثم نجلب الإعلانات المطابقة كاملة.
+  const ids = [];
+  const pageSize = 1000;
+  for (let offset = 0; offset < 20000; offset += pageSize) {
     const page = await fetchRows(
-      `/rest/v1/listings?${params.toString()}`,
+      "/rest/v1/listings?select=id,phone,phone2" +
+        `&order=id.asc&limit=${pageSize}&offset=${offset}`,
       "تعذر تحميل إعلانات الرقم."
     );
-    rows.push(...page.filter(listing => listingBelongsToPhone(listing, phone)));
+    for (const listing of page) {
+      if (listingBelongsToPhone(listing, phone)) ids.push(listing.id);
+    }
     if (page.length < pageSize) break;
   }
+  const rows = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100);
+    const params = new URLSearchParams({
+      select: LISTING_COLUMNS,
+      id: `in.(${chunk.join(",")})`,
+      order: "created_at.desc,id.desc",
+    });
+    rows.push(...(await fetchRows(`/rest/v1/listings?${params.toString()}`, "تعذر تحميل إعلانات الرقم.")));
+  }
+  rows.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")) || b.id - a.id);
   return rows.map(publicAdvertiserListing);
 }
 
@@ -921,7 +921,7 @@ async function advertiserDashboard(req, res) {
     ok: true,
     ready: true,
     phone: session.phone,
-    phone_local: localSyrianPhone(session.phone),
+    phone_local: displayAdvertiserPhone(session.phone),
     expires_at: session.expires_at,
     listings,
   };
@@ -1403,7 +1403,7 @@ async function advertiserDeletePhone(req, res, body) {
     ok: true,
     ready: true,
     phone: session.phone,
-    phone_local: localSyrianPhone(session.phone),
+    phone_local: displayAdvertiserPhone(session.phone),
     deleted_listings: deletedListings,
     removed_secondary: removedSecondary,
   };

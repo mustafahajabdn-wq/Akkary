@@ -11,8 +11,8 @@ import {
   isExpiredAt,
   linkTokenExpiresAt,
   listingBelongsToPhone,
-  localSyrianPhone,
-  normalizeSyrianPhone,
+  displayAdvertiserPhone,
+  normalizeAdvertiserPhone,
   phoneVariants,
   renewedExpiry,
   sessionExpiresAt,
@@ -22,23 +22,46 @@ import {
 
 const now = new Date("2026-12-26T10:00:00.000Z");
 
-// تطبيع الرقم السوري ورفض الوهمي وغير السوري.
-assert.equal(normalizeSyrianPhone("0944 301 503"), "963944301503");
-assert.equal(normalizeSyrianPhone("+963 944 301 503"), "963944301503");
-assert.equal(normalizeSyrianPhone("00963944301503"), "963944301503");
-assert.equal(normalizeSyrianPhone("944301503"), "963944301503");
-assert.equal(normalizeSyrianPhone("٠٩٤٤٣٠١٥٠٣"), "963944301503");
-assert.equal(normalizeSyrianPhone("0999999999"), "");
-assert.equal(normalizeSyrianPhone("+491701234567"), "");
-assert.equal(localSyrianPhone("963944301503"), "0944301503");
+// تطبيع سوري ودولي إلى E.164 بلا +.
+assert.equal(normalizeAdvertiserPhone("0944 301 503"), "963944301503");
+assert.equal(normalizeAdvertiserPhone("+963 944 301 503"), "963944301503");
+assert.equal(normalizeAdvertiserPhone("00963944301503"), "963944301503");
+assert.equal(normalizeAdvertiserPhone("963944301503"), "963944301503");
+assert.equal(normalizeAdvertiserPhone("944301503"), "963944301503");
+assert.equal(normalizeAdvertiserPhone("+30 944301503"), "963944301503");
+assert.equal(normalizeAdvertiserPhone("٠٩٤٤٣٠١٥٠٣"), "963944301503");
+assert.equal(normalizeAdvertiserPhone("۰۹۴۴۳۰۱۵۰۳"), "963944301503");
+assert.equal(normalizeAdvertiserPhone("+49 170 1234567"), "491701234567");
+assert.equal(normalizeAdvertiserPhone("0049-170-1234567"), "491701234567");
+assert.equal(normalizeAdvertiserPhone("491701234567"), "491701234567");
+assert.equal(normalizeAdvertiserPhone("+966 50 123 4567"), "966501234567");
+assert.equal(normalizeAdvertiserPhone("905301234567"), "905301234567");
+assert.equal(normalizeAdvertiserPhone("(0049) 170 1234567"), "491701234567");
+assert.equal(normalizeAdvertiserPhone("0170 1234567"), "");
+assert.equal(normalizeAdvertiserPhone("0501234567"), "");
+assert.equal(normalizeAdvertiserPhone("0999999999"), "");
+assert.equal(normalizeAdvertiserPhone("+963999999999"), "");
+assert.equal(normalizeAdvertiserPhone("+49 123"), "");
+assert.equal(normalizeAdvertiserPhone("+0000000000"), "");
+assert.equal(normalizeAdvertiserPhone("4917012345678901"), "");
+assert.equal(displayAdvertiserPhone("963944301503"), "0944301503");
+assert.equal(displayAdvertiserPhone("+491701234567"), "+491701234567");
 assert.deepEqual(phoneVariants("0944301503"), [
   "0944301503",
   "963944301503",
   "00963944301503",
   "+963944301503",
 ]);
-assert.equal(chooseListingPhone({ phone: "0999999999", phone2: "0944301503" }), "963944301503");
+assert.deepEqual(phoneVariants("+49 170 1234567"), [
+  "491701234567",
+  "00491701234567",
+  "+491701234567",
+]);
+assert.equal(chooseListingPhone({ phone: "0999999999", phone2: "+491701234567" }), "491701234567");
+assert.equal(chooseListingPhone({ phone: "01701234567", phone2: "0944301503" }), "963944301503");
 assert.equal(listingBelongsToPhone({ phone2: "+963944301503" }, "0944301503"), true);
+assert.equal(listingBelongsToPhone({ phone: "0049 170 1234567" }, "+491701234567"), true);
+assert.equal(listingBelongsToPhone({ phone: "491701234567" }, "00491701234567"), true);
 assert.equal(listingBelongsToPhone({ phone: "0933000111" }, "0944301503"), false);
 
 // حذف الرقم: الأساسي يُحذف إعلانه كله، والثاني فقط يُزال من إعلان غيره.
@@ -53,6 +76,16 @@ const classified = classifyPhoneListings(
 );
 assert.deepEqual(classified.primary.map(row => row.id), [1, 4]);
 assert.deepEqual(classified.secondaryOnly.map(row => row.id), [2]);
+const classifiedIntl = classifyPhoneListings(
+  [
+    { id: 11, phone: "+49 170 1234567", phone2: "0933000111" },
+    { id: 12, phone: "0933000111", phone2: "00491701234567" },
+    { id: 13, phone: "491701234567", phone2: "" },
+  ],
+  "+491701234567"
+);
+assert.deepEqual(classifiedIntl.primary.map(row => row.id), [11, 13]);
+assert.deepEqual(classifiedIntl.secondaryOnly.map(row => row.id), [12]);
 
 // عمود bumped_at غير موجود في listings الحية؛ لا يعاد إلى الميزة.
 const advertiserApiSource = readFileSync(

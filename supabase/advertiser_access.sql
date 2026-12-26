@@ -14,7 +14,7 @@ create extension if not exists pgcrypto;
 create table if not exists public.advertiser_access_requests (
   id uuid primary key default gen_random_uuid(),
   phone text not null
-    check (phone ~ '^9639[0-9]{8}$' and phone <> '963999999999'),
+    check (phone ~ '^[1-9][0-9]{6,14}$' and phone <> '963999999999'),
   source_listing_id bigint references public.listings(id) on delete set null,
   source_listing_title text
     check (source_listing_title is null or char_length(source_listing_title) <= 240),
@@ -41,7 +41,7 @@ create table if not exists public.advertiser_access_tokens (
   request_id uuid not null
     references public.advertiser_access_requests(id) on delete cascade,
   phone text not null
-    check (phone ~ '^9639[0-9]{8}$' and phone <> '963999999999'),
+    check (phone ~ '^[1-9][0-9]{6,14}$' and phone <> '963999999999'),
   token_hash text not null unique check (char_length(token_hash) = 64),
   expires_at timestamptz not null,
   used_at timestamptz,
@@ -55,7 +55,7 @@ create table if not exists public.advertiser_access_sessions (
   request_id uuid
     references public.advertiser_access_requests(id) on delete set null,
   phone text not null
-    check (phone ~ '^9639[0-9]{8}$' and phone <> '963999999999'),
+    check (phone ~ '^[1-9][0-9]{6,14}$' and phone <> '963999999999'),
   token_hash text not null unique check (char_length(token_hash) = 64),
   device_hash text check (device_hash is null or char_length(device_hash) = 64),
   network_hash text check (network_hash is null or char_length(network_hash) = 64),
@@ -68,7 +68,7 @@ create table if not exists public.advertiser_access_sessions (
 create table if not exists public.advertiser_access_attempts (
   id uuid primary key default gen_random_uuid(),
   phone text not null
-    check (phone ~ '^9639[0-9]{8}$' and phone <> '963999999999'),
+    check (phone ~ '^[1-9][0-9]{6,14}$' and phone <> '963999999999'),
   listing_id bigint references public.listings(id) on delete set null,
   device_hash text check (device_hash is null or char_length(device_hash) = 64),
   network_hash text check (network_hash is null or char_length(network_hash) = 64),
@@ -80,7 +80,7 @@ create table if not exists public.advertiser_access_attempts (
 create table if not exists public.advertiser_access_events (
   id uuid primary key default gen_random_uuid(),
   phone text
-    check (phone is null or (phone ~ '^9639[0-9]{8}$' and phone <> '963999999999')),
+    check (phone is null or (phone ~ '^[1-9][0-9]{6,14}$' and phone <> '963999999999')),
   request_id uuid
     references public.advertiser_access_requests(id) on delete set null,
   listing_id bigint references public.listings(id) on delete set null,
@@ -94,7 +94,7 @@ create table if not exists public.advertiser_access_events (
 comment on table public.advertiser_access_requests is
   'طلبات ربط رقم واتساب الإعلان بلوحة تعديل دون حساب؛ لا رسالة ترسل تلقائياً';
 comment on column public.advertiser_access_requests.phone is
-  'الرقم السوري الموحد بصيغة 9639xxxxxxxx كما قرأه الخادم من الإعلان';
+  'رقم واتساب الموحد بصيغة E.164 بلا + كما قرأه الخادم من الإعلان';
 comment on column public.advertiser_access_requests.cooldown_until is
   'نهاية قفل طلب رابط جديد بعد تأكيد المدير إرسال الرسالة، 30 يوماً';
 comment on table public.advertiser_access_tokens is

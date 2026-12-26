@@ -25,58 +25,87 @@ function toLatinDigits(value) {
     .replace(/[۰-۹]/g, digit => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)));
 }
 
-// يوحد الرقم السوري إلى 9639xxxxxxxx. يقبل 09 و963 و00963 و+963
-// وصيغة 9xxxxxxxx، ويرفض الرقم الوهمي وأي رقم غير سوري.
-export function normalizeSyrianPhone(value) {
-  let digits = toLatinDigits(value).replace(/\D/g, "");
+// يوحد رقم واتساب إلى E.164 بلا +:
+// - السوري 09xxxxxxxx و9xxxxxxxx و9639xxxxxxxx و00963/+963 يتوحد
+//   إلى 9639xxxxxxxx، مع إبقاء معالجة خطأ +30 قبل الرقم السوري الوطني.
+// - الدولي الصريح +... أو 00... يقبل بطول 7-15 رقماً وأول رقم غير صفر.
+// - الرقم المكتوب برمز دولة دون + أو 00 يقبل من 11 إلى 15 رقماً؛
+//   الأقصر من ذلك قد يكون رقماً محلياً أجنبياً مجهول البلد فلا نخمنه،
+//   وكذلك أي رقم محلي يبدأ بصفر غير السوري 09.
+export function normalizeAdvertiserPhone(value) {
+  const text = toLatinDigits(value).trim();
+  let digits = text.replace(/\D/g, "");
   if (!digits) return "";
+  const explicitInternational = /^\s*\+/.test(text) || digits.startsWith("00");
   if (digits.startsWith("00")) digits = digits.slice(2);
+  if (!digits || digits.startsWith("0") && !/^09\d{8}$/.test(digits)) return "";
   // خطأ معروف في بعض الإعلانات: +30 قبل الرقم السوري الوطني.
   if (digits.startsWith("30") && /^9\d{8}$/.test(digits.slice(2))) {
     digits = "963" + digits.slice(2);
   }
   if (digits.startsWith("9630")) digits = "963" + digits.slice(4);
-  if (digits.startsWith("09")) digits = "963" + digits.slice(1);
+  if (/^09\d{8}$/.test(digits)) digits = "963" + digits.slice(1);
   else if (/^9\d{8}$/.test(digits)) digits = "963" + digits;
-  if (!/^9639\d{8}$/.test(digits) || digits === DUMMY_PHONE) return "";
-  return digits;
+
+  if (digits === DUMMY_PHONE || /^(\d)\1+$/.test(digits)) return "";
+  if (/^9639\d{8}$/.test(digits)) return digits;
+  if (explicitInternational) {
+    return /^[1-9]\d{6,14}$/.test(digits) ? digits : "";
+  }
+  return /^[1-9]\d{10,14}$/.test(digits) ? digits : "";
 }
 
-export function localSyrianPhone(value) {
-  const phone = normalizeSyrianPhone(value);
-  return phone ? "0" + phone.slice(3) : "";
+// اسم قديم محفوظ للتوافق؛ لم يعد مقصوراً على السوري.
+export const normalizeSyrianPhone = normalizeAdvertiserPhone;
+
+export function isSyrianAdvertiserPhone(value) {
+  return /^9639\d{8}$/.test(normalizeAdvertiserPhone(value));
 }
+
+// عرض الرقم: السوري محلياً 09...، وغيره دولياً +...
+export function displayAdvertiserPhone(value) {
+  const phone = normalizeAdvertiserPhone(value);
+  if (!phone) return "";
+  return phone.startsWith("9639") && phone.length === 12
+    ? "0" + phone.slice(3)
+    : "+" + phone;
+}
+
+export const localSyrianPhone = displayAdvertiserPhone;
 
 export function phoneVariants(value) {
-  const phone = normalizeSyrianPhone(value);
+  const phone = normalizeAdvertiserPhone(value);
   if (!phone) return [];
-  const local = "0" + phone.slice(3);
-  return [local, phone, "00" + phone, "+" + phone];
+  const variants = [phone, "00" + phone, "+" + phone];
+  if (phone.startsWith("9639") && phone.length === 12) {
+    variants.unshift("0" + phone.slice(3));
+  }
+  return variants;
 }
 
 export function listingBelongsToPhone(listing, phone) {
-  const normalized = normalizeSyrianPhone(phone);
+  const normalized = normalizeAdvertiserPhone(phone);
   if (!normalized || !listing) return false;
   return (
-    normalizeSyrianPhone(listing.phone) === normalized ||
-    normalizeSyrianPhone(listing.phone2) === normalized
+    normalizeAdvertiserPhone(listing.phone) === normalized ||
+    normalizeAdvertiserPhone(listing.phone2) === normalized
   );
 }
 
 export function chooseListingPhone(listing) {
-  return normalizeSyrianPhone(listing?.phone) || normalizeSyrianPhone(listing?.phone2);
+  return normalizeAdvertiserPhone(listing?.phone) || normalizeAdvertiserPhone(listing?.phone2);
 }
 
 // تصنيف حذف الرقم نهائياً: الإعلان الذي رقمه الأساسي هو رقم الجلسة
 // يُحذف كله، أما ظهور الرقم phone2 فقط في إعلان غيره فيُزال منه فقط.
 export function classifyPhoneListings(listings = [], phone) {
-  const normalized = normalizeSyrianPhone(phone);
+  const normalized = normalizeAdvertiserPhone(phone);
   const primary = [];
   const secondaryOnly = [];
   if (!normalized) return { primary, secondaryOnly };
   for (const listing of listings || []) {
-    if (normalizeSyrianPhone(listing?.phone) === normalized) primary.push(listing);
-    else if (normalizeSyrianPhone(listing?.phone2) === normalized) {
+    if (normalizeAdvertiserPhone(listing?.phone) === normalized) primary.push(listing);
+    else if (normalizeAdvertiserPhone(listing?.phone2) === normalized) {
       secondaryOnly.push(listing);
     }
   }
