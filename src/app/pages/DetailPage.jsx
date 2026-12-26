@@ -23,6 +23,7 @@ import DetailInfoTab from "./DetailInfoTab.jsx";
 import WantMatchSection from "../components/WantMatchSection.jsx";
 import PriceAnalysisSection from "../components/PriceAnalysisSection.jsx";
 import { formatPricePerMeterBadge } from "../../shared/utils/priceAnalysis.js";
+import { resolveSellerDisplay } from "../../shared/utils/sellerDisplay.js";
 
 
 function isExpiredListing(item) {
@@ -178,9 +179,26 @@ function DetailPage({
       setItem(itemProp);
       setFetchError(false);
       setFromCache(false);
-      setDetailCache(itemProp);
       warmListingImages(itemProp);
-      return;
+      // العرض فوري من القائمة، لكن البائع قد تغيّر بعد مطالبة المعلن
+      // بإعلانه أو تعديل اسمه/صورته. حدّث التفاصيل في الخلفية حتى لا
+      // تبقى كبسولة البائع باسم المستورد أو بصورة قديمة.
+      let cancelled = false;
+      if (navigator.onLine && itemProp.id) {
+        fetchListingDetail(itemProp.id, { publicOnly: !isOwnerOrAdminPreviewEarly })
+          .then(mapped => {
+            if (cancelled || !mapped || String(mapped.id) !== String(itemProp.id)) return;
+            if (!isOwnerOrAdminPreviewEarly && isExpiredListing(mapped)) return;
+            setItem(mapped);
+            setDetailCache(mapped);
+            warmListingImages(mapped);
+            if (cacheDetail) cacheDetail(mapped);
+          })
+          .catch(() => {});
+      } else {
+        setDetailCache(itemProp);
+      }
+      return () => { cancelled = true; };
     }
 
     const id = urlId || (itemProp ? sessionStorage.getItem("lastDetailId") : null);
@@ -923,6 +941,7 @@ function DetailPage({
   }
 
   const mapMeta = resolveListingMapMeta(item, geoCoords);
+  const sellerDisplay = resolveSellerDisplay(item);
 
   return (
     <div style={DS.pageShell(DC)}>
@@ -977,10 +996,18 @@ function DetailPage({
               }}
               style={DS.sellerButton}
             >
-              <div style={DS.sellerAvatar}>{item?.sellerInit}</div>
+              <div style={{ ...DS.sellerAvatar, overflow: "hidden" }}>
+                {sellerDisplay.avatarUrl ? (
+                  <img
+                    src={sellerDisplay.avatarUrl}
+                    alt=""
+                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                  />
+                ) : sellerDisplay.initial}
+              </div>
 
               <div style={S.textRight}>
-                <div style={DS.sellerName}>{item?.seller}</div>
+                <div style={DS.sellerName}>{sellerDisplay.name}</div>
                 <div style={DS.sellerLink}>عرض الملف</div>
               </div>
             </button>
@@ -1336,7 +1363,7 @@ function DetailPage({
                 if (conv) {
                   setChat({
                     ...conv,
-                    name: item.seller || "مستخدم",
+                    name: sellerDisplay.name,
                     property: item.title || ""
                   });
 
@@ -1504,7 +1531,7 @@ function DetailPage({
 
       {showRating && (
         <RatingModal
-          sellerName={item.sellerName || item.seller}
+          sellerName={sellerDisplay.name}
           sellerId={item.sellerId}
           onClose={() => setShowRating(false)}
           DC={DC}
