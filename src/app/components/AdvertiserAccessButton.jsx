@@ -4,7 +4,9 @@ import { C } from "../../shared/constants/colors.js";
 import {
   hasAdvertiserAccessMarker,
   listingAdvertiserPhone,
+  normalizeAdvertiserPhone,
   requestAdvertiserAccess,
+  switchToAdvertiserIdentity,
 } from "../services/advertiserAccessService.js";
 
 // زر هادئ أسفل تفاصيل الإعلان. الضغط لا يرسل واتساب ولا يفتح التعديل؛
@@ -20,6 +22,9 @@ export default function AdvertiserAccessButton({ item, user, DC = C }) {
   if (!phone || !item?.id || user?.role === "admin") return null;
 
   const linkedOnThisDevice = hasAdvertiserAccessMarker(phone);
+  const isCurrentAdvertiser =
+    user?.isAdvertiserWhatsApp &&
+    normalizeAdvertiserPhone(user.advertiserPhone) === phone;
 
   async function submit() {
     if (sending) return;
@@ -44,9 +49,16 @@ export default function AdvertiserAccessButton({ item, user, DC = C }) {
     <>
       <button
         type="button"
-        onClick={() => {
-          if (linkedOnThisDevice) navigate("/my-advertiser-listings");
-          else {
+        onClick={async () => {
+          if (isCurrentAdvertiser) navigate("/my-listings");
+          else if (linkedOnThisDevice) {
+            try {
+              await switchToAdvertiserIdentity();
+              navigate("/my-listings");
+            } catch {
+              navigate("/my-advertiser-listings");
+            }
+          } else {
             setMessage("");
             setError("");
             setOpen(true);
@@ -108,7 +120,7 @@ export default function AdvertiserAccessButton({ item, user, DC = C }) {
               وتريد إدارة إعلاناتك أو تعديلها أو حذف رقمك نهائياً من
               التطبيق، أكّد الطلب. سيصل رابط سري إلى{" "}
               <b>واتساب الرقم الموجود في هذا الإعلان</b> بعد مراجعة الإدارة،
-              وفتحه يفتح كل إعلانات الرقم على هذا الهاتف دون حساب.
+              وفتحه يفتح حسابك وإعلاناتك على هذا الهاتف كمسجل دخول برقم واتساب دون إيميل أو كلمة مرور.
             </div>
 
             {message && (
