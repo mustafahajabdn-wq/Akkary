@@ -10,6 +10,13 @@ import { S } from "../../shared/styles/primitives.js";
 // واتسابه العادي برسالة جاهزة، ثم يؤكد الإرسال بخطوة منفصلة حتى
 // يبدأ قفل 30 يوماً من الإرسال الفعلي لا من مجرد فتح واتساب.
 
+const LINK_DURATION_OPTIONS = [
+  { days: 7, label: "7 أيام" },
+  { days: 30, label: "شهر" },
+  { days: 180, label: "6 أشهر" },
+  { days: 365, label: "سنة" },
+];
+
 const STATUS = {
   pending: { label: "بانتظار الإرسال", tone: "warn" },
   link_ready: { label: "رابط جاهز — لم يؤكد الإرسال", tone: "info" },
@@ -43,6 +50,7 @@ export default function AdminAdvertiserAccessPage({ setPage, DC = C, user }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("normal");
   const [generated, setGenerated] = useState({});
+  const [linkDaysByRequest, setLinkDaysByRequest] = useState({});
 
   const load = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -150,6 +158,7 @@ export default function AdminAdvertiserAccessPage({ setPage, DC = C, user }) {
       const data = await adminFetchJson("/api/advertiser-access", {
         action: "admin_generate_link",
         request_id: request.id,
+        link_days: linkDaysByRequest[request.id] || 7,
       });
       setGenerated(current => ({
         ...current,
@@ -157,6 +166,7 @@ export default function AdminAdvertiserAccessPage({ setPage, DC = C, user }) {
           whatsappUrl: data.whatsapp_url,
           accessUrl: data.access_url,
           expiresAt: data.expires_at,
+          durationLabel: data.link_duration_label,
         },
       }));
       if (popup) {
@@ -184,6 +194,33 @@ export default function AdminAdvertiserAccessPage({ setPage, DC = C, user }) {
       setNotice("نُسخ رابط التعديل السري. لا ترسله إلا إلى واتساب رقم الإعلان نفسه.");
     } catch {
       setError("تعذر نسخ الرابط تلقائياً؛ افتح واتساب من الزر الجاهز.");
+    }
+  }
+
+  async function deleteRequest(request) {
+    const blockWarning = request.status === "blocked"
+      ? "\n\nتنبيه: هذا الطلب هو سجل حظر الرقم، وحذفه يزيل الحظر أيضاً فيستطيع طلب رابط جديد."
+      : "";
+    const confirmed = window.confirm(
+      `حذف طلب تعديل المعلن ${request.phone_local}؟\n\n` +
+      "سيُحذف سجل الطلب ورابطه السري فيبطل الرابط. " +
+      "لن تُحذف إعلانات المعلن ولا حسابه ولا جلساته القائمة؛ إلغاء الجلسات خيار منفصل." +
+      blockWarning
+    );
+    if (!confirmed) return;
+    const data = await runAction(
+      request,
+      "admin_delete_request",
+      request.status === "blocked"
+        ? "حُذف الطلب وأُزيل حظر الرقم، وبطل رابطه السري. لم تُمس إعلاناته أو حسابه أو جلساته."
+        : "حُذف الطلب وبطل رابطه السري. لم تُمس إعلانات المعلن أو حسابه أو جلساته."
+    );
+    if (data) {
+      setGenerated(current => {
+        const next = { ...current };
+        delete next[request.id];
+        return next;
+      });
     }
   }
 
@@ -347,18 +384,37 @@ export default function AdminAdvertiserAccessPage({ setPage, DC = C, user }) {
                       <td style={{ ...cell, minWidth: 300 }}>
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                           {request.status !== "blocked" && (
-                            <button
-                              type="button"
-                              disabled={!!busy}
-                              onClick={() => generateAndOpenWhatsApp(request)}
-                              style={buttonStyle("whatsapp")}
-                            >
-                              {busy === `generate-${request.id}`
-                                ? "جارٍ التوليد…"
-                                : request.status === "pending"
-                                  ? "💬 توليد وفتح واتساب"
-                                  : "💬 إعادة إرسال رابط"}
-                            </button>
+                            <>
+                              <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11, fontWeight: 900, color: DC.text2 }}>
+                                مدة الرابط
+                                <select
+                                  aria-label={`مدة رابط طلب ${request.phone_local}`}
+                                  value={linkDaysByRequest[request.id] || 7}
+                                  disabled={!!busy}
+                                  onChange={event => setLinkDaysByRequest(current => ({
+                                    ...current,
+                                    [request.id]: Number(event.target.value),
+                                  }))}
+                                  style={{ ...inputStyle, padding: "7px 8px", fontSize: 11.5, fontWeight: 900, cursor: "pointer" }}
+                                >
+                                  {LINK_DURATION_OPTIONS.map(option => (
+                                    <option key={option.days} value={option.days}>{option.label}</option>
+                                  ))}
+                                </select>
+                              </label>
+                              <button
+                                type="button"
+                                disabled={!!busy}
+                                onClick={() => generateAndOpenWhatsApp(request)}
+                                style={buttonStyle("whatsapp")}
+                              >
+                                {busy === `generate-${request.id}`
+                                  ? "جارٍ التوليد…"
+                                  : request.status === "pending"
+                                    ? "💬 توليد وفتح واتساب"
+                                    : "💬 إعادة إرسال رابط"}
+                              </button>
+                            </>
                           )}
                           {generatedLink && (
                             <>
@@ -442,10 +498,19 @@ export default function AdminAdvertiserAccessPage({ setPage, DC = C, user }) {
                               إلغاء الجلسات
                             </button>
                           )}
+                          <button
+                            type="button"
+                            disabled={!!busy}
+                            onClick={() => deleteRequest(request)}
+                            style={buttonStyle("danger")}
+                          >
+                            {busy === `admin_delete_request-${request.id}` ? "جارٍ الحذف…" : "🗑 حذف الطلب"}
+                          </button>
                         </div>
                         {generatedLink && (
                           <div style={{ color: DC.text2, fontSize: 10.5, lineHeight: 1.6, marginTop: 7 }}>
-                            الرابط الجديد صالح حتى {formatDateTime(generatedLink.expiresAt)}.
+                            الرابط الجديد صالح {generatedLink.durationLabel || "7 أيام"} حتى {formatDateTime(generatedLink.expiresAt)}، ويُستعمل مرة واحدة.
+                            تغيير مدة الرابط وحده لا يغيّر هذا الرابط؛ تسري المدة عند توليد رابط جديد.
                             لا يبدأ قفل 30 يوماً إلا بعد ضغط «أرسلت الرسالة».
                           </div>
                         )}
