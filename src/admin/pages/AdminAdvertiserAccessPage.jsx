@@ -9,6 +9,9 @@ import { S } from "../../shared/styles/primitives.js";
 // الضغط على الزر لا يرسل شيئاً؛ هنا يولّد المدير رابطاً سرياً ويفتح
 // واتسابه العادي برسالة جاهزة، ثم يؤكد الإرسال بخطوة منفصلة حتى
 // يبدأ قفل 30 يوماً من الإرسال الفعلي لا من مجرد فتح واتساب.
+// الرابط قابل لإعادة الاستعمال طوال مدته حتى بعد تسجيل الخروج؛
+// إلغاء الجلسات وحده لا يلغيه، أما الحظر أو حذف الطلب أو توليد
+// رابط جديد فيبطله.
 
 const LINK_DURATION_OPTIONS = [
   { days: 7, label: "7 أيام" },
@@ -248,6 +251,8 @@ export default function AdminAdvertiserAccessPage({ setPage, DC = C, user }) {
           </div>
           <div style={{ fontSize: 11.5, color: "rgba(255,255,255,.82)", marginTop: 7, lineHeight: 1.7 }}>
             ضغط الزر لا يرسل شيئاً. ولّد الرابط، أرسله بنفسك، ثم أكّد الإرسال.
+            الرابط يعمل طوال مدته حتى بعد تسجيل الخروج؛ إلغاء الجلسات وحده لا يلغيه،
+            والحظر أو حذف الطلب أو توليد رابط جديد يبطله.
           </div>
         </div>
       </div>
@@ -373,7 +378,8 @@ export default function AdminAdvertiserAccessPage({ setPage, DC = C, user }) {
                           آخر ضغط {formatDateTime(request.last_requested_at)}
                           {request.sent_at && <><br />أُرسل {formatDateTime(request.sent_at)}</>}
                           {request.cooldown_until && <><br />القفل حتى {formatDateTime(request.cooldown_until)}</>}
-                          {request.active_link_expires_at && <><br />الرابط حتى {formatDateTime(request.active_link_expires_at)}</>}
+                          {request.active_link_expires_at && <><br />الرابط الفعّال حتى {formatDateTime(request.active_link_expires_at)}</>}
+                          {request.active_link_last_used_at && <><br />آخر استعمال للرابط {formatDateTime(request.active_link_last_used_at)}</>}
                           {request.linked_at && <><br />ارتبط {formatDateTime(request.linked_at)}</>}
                           {request.frozen_reason && <><br />سبب التجميد: {request.frozen_reason}</>}
                         </div>
@@ -431,11 +437,12 @@ export default function AdminAdvertiserAccessPage({ setPage, DC = C, user }) {
                               </button>
                             </>
                           )}
-                          {request.status === "link_ready" && (
+                          {(request.status === "link_ready" ||
+                            (request.status === "linked" && !request.sent_at && request.active_link_expires_at)) && (
                             <button
                               type="button"
                               disabled={!!busy}
-                              onClick={() => runAction(request, "admin_confirm_sent", "تم تأكيد الإرسال؛ بدأ قفل طلبات جديدة لهذا الرقم 30 يوماً.")}
+                              onClick={() => runAction(request, "admin_confirm_sent", "تم تأكيد الإرسال؛ بدأ قفل طلبات جديدة لهذا الرقم 30 يوماً، والرابط نفسه يبقى صالحاً طوال مدته.")}
                               style={buttonStyle("primary")}
                             >
                               ✓ أرسلت الرسالة
@@ -475,7 +482,7 @@ export default function AdminAdvertiserAccessPage({ setPage, DC = C, user }) {
                               type="button"
                               disabled={!!busy}
                               onClick={() => {
-                                if (window.confirm(`حظر ${request.phone_local} من طلبات التعديل وإلغاء جلساته؟`)) {
+                                if (window.confirm(`حظر ${request.phone_local} من طلبات التعديل وإلغاء رابطه وجلساته؟`)) {
                                   runAction(request, "admin_block", "تم حظر الرقم وإلغاء روابطه وجلساته.");
                                 }
                               }}
@@ -489,8 +496,8 @@ export default function AdminAdvertiserAccessPage({ setPage, DC = C, user }) {
                               type="button"
                               disabled={!!busy}
                               onClick={() => {
-                                if (window.confirm(`إلغاء كل جلسات تعديل ${request.phone_local}؟`)) {
-                                  runAction(request, "admin_revoke_sessions", "تم إلغاء كل جلسات الرقم.");
+                                if (window.confirm(`إلغاء كل جلسات تعديل ${request.phone_local}؟\n\nلن يُلغى رابط واتساب؛ يستطيع المعلن إعادة الدخول به طوال مدته. لإبطال الرابط احظر الرقم أو احذف الطلب أو ولّد رابطاً جديداً.`)) {
+                                  runAction(request, "admin_revoke_sessions", "تم إلغاء كل جلسات الرقم. الرابط نفسه ما يزال صالحاً طوال مدته.");
                                 }
                               }}
                               style={buttonStyle()}
@@ -509,8 +516,9 @@ export default function AdminAdvertiserAccessPage({ setPage, DC = C, user }) {
                         </div>
                         {generatedLink && (
                           <div style={{ color: DC.text2, fontSize: 10.5, lineHeight: 1.6, marginTop: 7 }}>
-                            الرابط الجديد صالح {generatedLink.durationLabel || "7 أيام"} حتى {formatDateTime(generatedLink.expiresAt)}، ويُستعمل مرة واحدة.
-                            تغيير مدة الرابط وحده لا يغيّر هذا الرابط؛ تسري المدة عند توليد رابط جديد.
+                            الرابط الجديد صالح {generatedLink.durationLabel || "7 أيام"} حتى {formatDateTime(generatedLink.expiresAt)}،
+                            ويمكن إعادة فتحه طوال هذه المدة حتى بعد تسجيل الخروج؛ لا يشاركه المعلن مع أحد.
+                            توليد هذا الرابط أبطل أي رابط سابق. تغيير مدة الرابط وحده لا يغيّر هذا الرابط؛ تسري المدة عند توليد رابط جديد.
                             لا يبدأ قفل 30 يوماً إلا بعد ضغط «أرسلت الرسالة».
                           </div>
                         )}
