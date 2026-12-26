@@ -21,6 +21,7 @@ import {
   decideLinkConfirmation,
   ensureAdvertiserIdentityUser,
   isAuthUserNotFound,
+  mintAdvertiserIdentitySessionFlow,
   findBannedWord,
   isExpiredAt,
   linkTokenDurationLabel,
@@ -965,14 +966,7 @@ async function claimPrimaryPhoneListings(phone, userId) {
   };
 }
 
-async function mintAdvertiserSupabaseSession(phone) {
-  const first = await ensureAdvertiserIdentityLink(phone);
-  const secured = await secureAdvertiserIdentity(phone, first.user);
-  await ensureAdvertiserProfile(phone, secured.user.id, secured.trusted);
-  await rememberAdvertiserIdentity(phone, secured.user.id);
-  const claim = await claimPrimaryPhoneListings(phone, secured.user.id);
-  // رابط جديد بعد التأمين حتى لا يبقى أي رمز سابق صالحاً.
-  const link = secured.trusted ? first : await generateAdvertiserIdentityLink(phone);
+async function requestAdvertiserIdentityVerify(link) {
   const { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY } =
     ensureAdminEnv();
   const verifyKey = SUPABASE_ANON_KEY || SUPABASE_SERVICE_ROLE_KEY;
@@ -983,29 +977,56 @@ async function mintAdvertiserSupabaseSession(phone) {
       Authorization: `Bearer ${verifyKey}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ type: "magiclink", token_hash: link.hashedToken }),
+    body: JSON.stringify({
+      type: link.verificationType || "magiclink",
+      token_hash: link.hashedToken,
+    }),
   }).catch(() => null);
-  const sessionData = response ? await response.json().catch(() => null) : null;
-  const session = response?.ok ? sessionData : null;
-  if (!session?.access_token || !session?.refresh_token) {
-    failAdvertiserIdentity(
-      "verify_magiclink",
-      { ok: !!response?.ok, status: response?.status || 0, data: sessionData },
-      "تعذر إصدار جلسة المعلن الآن؛ حاول مرة أخرى."
+  const data = response ? await response.json().catch(() => null) : null;
+  return { ok: !!response?.ok, status: response?.status || 0, data };
+}
+
+async function mintAdvertiserSupabaseSession(phone) {
+  try {
+    const { secured, claim, session } =
+      await mintAdvertiserIdentitySessionFlow({
+        ensureIdentity: () => ensureAdvertiserIdentityLink(phone),
+        secureIdentity: user => secureAdvertiserIdentity(phone, user),
+        ensureProfile: secured =>
+          ensureAdvertiserProfile(phone, secured.user.id, secured.trusted),
+        rememberIdentity: secured =>
+          rememberAdvertiserIdentity(phone, secured.user.id),
+        claimListings: secured =>
+          claimPrimaryPhoneListings(phone, secured.user.id),
+        // رابط جديد دائماً بعد التأمين والملف والمطالبة، مباشرة قبل
+        // verify. لا نستعمل رابط الجلب الأول حتى لو كان المستخدم موثوقاً؛
+        // تحديثه في secureAdvertiserIdentity قد يبطل ذلك الرمز.
+        generateFreshLink: () => generateAdvertiserIdentityLink(phone),
+        verifyLink: requestAdvertiserIdentityVerify,
+      });
+    return {
+      user_id: secured.user.id,
+      claim,
+      supabase_session: {
+        access_token: session.access_token,
+        refresh_token: session.refresh_token,
+        expires_at: session.expires_at || null,
+        expires_in: session.expires_in || null,
+        token_type: session.token_type || "bearer",
+        user_id: secured.user.id,
+      },
+    };
+  } catch (error) {
+    if (!error?.diagnostic) throw error;
+    const diagnostic = error.diagnostic;
+    console.error("advertiser_identity_auth_failure", diagnostic);
+    fail(
+      500,
+      "تعذر إصدار جلسة المعلن الآن؛ حاول مرة أخرى. " +
+        `(${diagnostic.stage}: ${diagnostic.status} ${diagnostic.code})`,
+      { diagnostic }
     );
   }
-  return {
-    user_id: secured.user.id,
-    claim,
-    supabase_session: {
-      access_token: session.access_token,
-      refresh_token: session.refresh_token,
-      expires_at: session.expires_at || null,
-      expires_in: session.expires_in || null,
-      token_type: session.token_type || "bearer",
-      user_id: secured.user.id,
-    },
-  };
 }
 
 async function optionalBearerUser(req) {
