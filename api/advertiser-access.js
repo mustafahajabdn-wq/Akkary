@@ -19,8 +19,11 @@ import {
   decideLinkConfirmation,
   findBannedWord,
   isExpiredAt,
+  linkTokenDurationLabel,
   linkTokenExpiresAt,
   listingBelongsToPhone,
+  normalizeLinkTokenDays,
+  planAdminRequestDeletion,
   displayAdvertiserPhone,
   normalizeArabicForRisk,
   normalizeAdvertiserPhone,
@@ -606,10 +609,15 @@ async function adminGenerateLink(req, body) {
   if (request.status === "blocked") {
     fail(409, "هذا الرقم محظور من طلبات التعديل؛ ألغِ الحظر أولاً إن أردت إرسال رابط.");
   }
+  const linkDays = normalizeLinkTokenDays(body?.link_days);
+  if (!linkDays) {
+    fail(400, "مدة الرابط غير مسموحة؛ اختر 7 أيام أو شهراً أو 6 أشهر أو سنة.");
+  }
+  const linkDurationLabel = linkTokenDurationLabel(linkDays);
 
   await revokeTokensForRequest(request.id);
   const token = randomToken();
-  const expiresAt = linkTokenExpiresAt(new Date());
+  const expiresAt = linkTokenExpiresAt(new Date(), linkDays);
   await insertRow(
     "advertiser_access_tokens",
     {
@@ -639,7 +647,7 @@ async function adminGenerateLink(req, body) {
   const message =
     "السلام عليكم، هذا رابط خاص من طابو أخضر لفتح حسابك وإعلانات رقمك دون تسجيل:\n" +
     `${accessUrl}\n` +
-    "الرابط صالح 7 أيام ويُستعمل مرة واحدة، فلا تشاركه مع أحد. " +
+    `الرابط صالح ${linkDurationLabel} ويُستعمل مرة واحدة، فلا تشاركه مع أحد. ` +
     "بعد فتحه اضغط الزر الواحد «تأكيد الربط وفتح إعلاناتي»، وسيفتح الموقع كمسجل دخول برقم واتساب على هذا الهاتف.";
   const whatsappUrl = `https://wa.me/${request.phone}?text=${encodeURIComponent(message)}`;
 
@@ -650,7 +658,7 @@ async function adminGenerateLink(req, body) {
     actorType: "admin",
     actorUserId: user.id,
     action: "link_generated",
-    metadata: { expires_at: expiresAt.toISOString() },
+    metadata: { expires_at: expiresAt.toISOString(), link_days: linkDays },
   });
 
   return {
@@ -661,6 +669,8 @@ async function adminGenerateLink(req, body) {
     whatsapp_url: whatsappUrl,
     message,
     expires_at: expiresAt.toISOString(),
+    link_days: linkDays,
+    link_duration_label: linkDurationLabel,
   };
 }
 
@@ -1018,6 +1028,54 @@ async function adminChangeRequest(req, body, action) {
     metadata: { revoked_sessions: revokedSessions },
   });
   return { ok: true, ready: true, request: updated, revoked_sessions: revokedSessions };
+}
+
+// حذف طلب واحد للمدير الكامل فقط. تُحذف روابطه السرية أولاً فيبطل
+// أي رابط مرسل، ثم سجل الطلب. لا تُمس الإعلانات أو الحساب أو
+// الجلسات القائمة؛ علاقات الجلسات والأحداث في SQL هي on delete set
+// null، فيبقى سجل التدقيق والجلسة دون ارتباط بالطلب المحذوف.
+async function adminDeleteRequest(req, body) {
+  const { user } = await requireFullAdmin(req);
+  await ensureReady();
+  const request = await getRequestById(body?.request_id);
+  const plan = planAdminRequestDeletion(request);
+
+  const deletedTokens = plan.deleteTokens
+    ? await deleteRows(
+        `/rest/v1/advertiser_access_tokens?request_id=eq.${encodeURIComponent(request.id)}`,
+        "تعذر حذف روابط الطلب."
+      )
+    : [];
+  const deleted = plan.deleteRequest
+    ? await deleteRows(
+        `/rest/v1/advertiser_access_requests?id=eq.${encodeURIComponent(request.id)}`,
+        "تعذر حذف الطلب."
+      )
+    : [];
+  if (!deleted.length) fail(404, "طلب تعديل المعلن غير موجود.");
+
+  await logEvent({
+    phone: request.phone,
+    requestId: null,
+    listingId: request.source_listing_id,
+    actorType: "admin",
+    actorUserId: user.id,
+    action: "request_deleted",
+    metadata: {
+      deleted_request_id: request.id,
+      deleted_status: request.status,
+      deleted_tokens: deletedTokens.length,
+      removed_block: plan.removesBlock,
+      preserved_sessions: plan.preserveSessions,
+    },
+  });
+  return {
+    ok: true,
+    ready: true,
+    deleted_request_id: request.id,
+    deleted_tokens: deletedTokens.length,
+    removed_block: plan.removesBlock,
+  };
 }
 
 async function optionalAdvertiserSession(req, res) {
@@ -1960,6 +2018,8 @@ export default async function handler(req, res) {
     else if (action === "admin_unfreeze") result = await adminChangeRequest(req, body, "unfreeze");
     else if (action === "admin_revoke_sessions") {
       result = await adminChangeRequest(req, body, "revoke_sessions");
+    } else if (action === "admin_delete_request") {
+      result = await adminDeleteRequest(req, body);
     } else {
       fail(400, "طلب تعديل معلن غير معروف.");
     }
