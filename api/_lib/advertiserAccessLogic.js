@@ -218,6 +218,26 @@ export function decideLinkConfirmation({ tokenStatus = "missing", hasSession = f
   return "error";
 }
 
+// هوية الواجهة: جلسة واتساب دخول معلن مستقل، ولا تدمج تلقائياً
+// مع حساب الإيميل/غوغل إن وجدا معاً.
+export function decideIdentityState({
+  hasEmailUser = false,
+  hasAdvertiserSession = false,
+} = {}) {
+  if (hasEmailUser && hasAdvertiserSession) return "both";
+  if (hasAdvertiserSession) return "advertiser";
+  if (hasEmailUser) return "email";
+  return "guest";
+}
+
+export function canOpenAdvertiserArea({
+  hasEmailUser = false,
+  hasAdvertiserSession = false,
+  allowAdvertiser = false,
+} = {}) {
+  return !!hasEmailUser || (!!allowAdvertiser && !!hasAdvertiserSession);
+}
+
 export function normalizeArabicForRisk(value) {
   return toLatinDigits(value)
     .normalize("NFKD")
