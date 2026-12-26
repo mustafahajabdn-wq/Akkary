@@ -17,7 +17,9 @@ import {
   decideIdentityState,
   decideLinkConfirmation,
   findOwnershipRisk,
+  isActiveLinkToken,
   isExpiredAt,
+  isExpiredLinkToken,
   LINK_TOKEN_DURATION_OPTIONS,
   linkTokenDurationLabel,
   linkTokenExpiresAt,
@@ -178,6 +180,40 @@ const advertiserPageSource = readFileSync(
 assert.equal(advertiserPageSource.includes("إعلاناتي مفتوحة أصلاً على هذا الهاتف"), false);
 assert.equal(advertiserPageSource.includes("تأكيد الربط وفتح إعلاناتي"), true);
 
+// الرابط قابل لإعادة الاستعمال طوال مدته: المستعمل غير المنتهي
+// يعمل بعد تسجيل الخروج، والمنتهي أو الملغى يرفض.
+const usedActiveToken = {
+  used_at: "2026-12-26T09:00:00.000Z",
+  revoked_at: null,
+  expires_at: "2027-01-02T10:00:00.000Z",
+};
+assert.equal(isActiveLinkToken(usedActiveToken, now), true);
+assert.equal(isExpiredLinkToken(usedActiveToken, now), false);
+assert.equal(
+  isActiveLinkToken({ ...usedActiveToken, expires_at: "2026-12-26T09:59:59.000Z" }, now),
+  false
+);
+assert.equal(
+  isExpiredLinkToken({ ...usedActiveToken, expires_at: "2026-12-26T09:59:59.000Z" }, now),
+  true
+);
+assert.equal(
+  isActiveLinkToken({ ...usedActiveToken, revoked_at: "2026-12-26T09:30:00.000Z" }, now),
+  false
+);
+assert.equal(
+  isExpiredLinkToken(
+    {
+      ...usedActiveToken,
+      revoked_at: "2026-12-26T09:30:00.000Z",
+      expires_at: "2026-12-26T09:00:00.000Z",
+    },
+    now
+  ),
+  false
+);
+assert.equal(isActiveLinkToken(null, now), false);
+
 // طلب واحد لكل رقم، وقفل 30 يوماً، وتجاهل وحظر وتجميد.
 assert.equal(decideAccessRequest({ now }).decision, "create");
 assert.equal(
@@ -226,6 +262,72 @@ assert.equal(
     now,
   }).decision,
   "existing"
+);
+// رابط فعّال مستعمل: لا طلب مكرر ولا تنبيه إدارة رغم قفل 30 يوماً.
+assert.equal(
+  decideAccessRequest({
+    existing: {
+      status: "linked",
+      linked_at: "2026-12-26T09:00:00.000Z",
+      cooldown_until: "2027-01-25T10:00:00.000Z",
+    },
+    hasActiveLink: true,
+    now,
+  }).decision,
+  "active_link"
+);
+// رابط منتهٍ فعلاً: يعاد فتح الطلب القائم رغم القفل والربط الحديث.
+assert.equal(
+  decideAccessRequest({
+    existing: {
+      status: "linked",
+      linked_at: "2026-12-26T09:00:00.000Z",
+      cooldown_until: "2027-01-25T10:00:00.000Z",
+    },
+    hasExpiredLink: true,
+    now,
+  }).decision,
+  "reopen"
+);
+assert.equal(
+  decideAccessRequest({
+    existing: { status: "sent", cooldown_until: "2027-01-25T10:00:00.000Z" },
+    hasExpiredLink: true,
+    now,
+  }).decision,
+  "reopen"
+);
+assert.equal(
+  decideAccessRequest({
+    existing: { status: "link_ready" },
+    hasExpiredLink: true,
+    now,
+  }).decision,
+  "reopen"
+);
+// رابط ملغى ليس منتهياً: لا إعادة فتح تتجاوز إلغاء الإدارة/القفل.
+assert.equal(
+  decideAccessRequest({
+    existing: {
+      status: "linked",
+      linked_at: "2026-12-26T09:00:00.000Z",
+      cooldown_until: "2027-01-25T10:00:00.000Z",
+    },
+    hasActiveLink: false,
+    hasExpiredLink: false,
+    now,
+  }).decision,
+  "cooldown"
+);
+// حدود مكافحة الإزعاج تبقى عند إعادة الفتح بعد الانتهاء.
+assert.deepEqual(
+  decideAccessRequest({
+    existing: { status: "linked", cooldown_until: "2027-01-25T10:00:00.000Z" },
+    hasExpiredLink: true,
+    deviceDistinctPhones: ADVERTISER_ACCESS_LIMITS.deviceDistinctPhonesPerDay,
+    now,
+  }),
+  { decision: "freeze", reason: "device_phone_limit", reopenCandidate: true }
 );
 assert.equal(
   decideAccessRequest({
@@ -951,5 +1053,37 @@ assert.equal(apiSource.includes("token_hash: link.hashedToken"), true);
 assert.equal(apiSource.includes('authAdmin("/admin/users"'), true);
 assert.equal(apiSource.includes("advertiser_identity_auth_failure"), true);
 assert.equal(apiSource.includes("switch_identity"), true);
+
+// لا يعود قيد «مرة واحدة» في أي استعلام أو نص: used_at آخر استعمال
+// فقط، وتوليد جديد يلغي المستعمل أيضاً، والتبادل يحفظ الرابط الحالي،
+// وتأكيد الإرسال يقبل الرابط المستعمل الفعّال.
+assert.equal(advertiserApiSource.includes("used_at=is.null"), false);
+assert.equal(advertiserApiSource.includes("رابط التعديل مستعمل أو منتهٍ"), false);
+assert.equal(advertiserApiSource.includes("يُستعمل مرة واحدة"), false);
+assert.equal(advertiserApiSource.includes("isActiveLinkToken(tokenRow)"), true);
+assert.equal(
+  advertiserApiSource.includes("revokeTokensForRequest(request.id, tokenRow.id)"),
+  true
+);
+assert.equal(
+  advertiserApiSource.includes('request.status === "linked" ? "linked" : "sent"'),
+  true
+);
+assert.equal(advertiserApiSource.includes("request_reopened_link_expired"), true);
+assert.equal(advertiserApiSource.includes("active_link_last_used_at"), true);
+const adminAdvertiserPageSource = readFileSync(
+  new URL("../src/admin/pages/AdminAdvertiserAccessPage.jsx", import.meta.url),
+  "utf8"
+);
+assert.equal(adminAdvertiserPageSource.includes("يُستعمل مرة واحدة"), false);
+assert.equal(
+  adminAdvertiserPageSource.includes("إلغاء الجلسات وحده لا يلغيه"),
+  true
+);
+assert.equal(advertiserPageSource.includes("يُستعمل مرة واحدة"), false);
+assert.equal(
+  advertiserPageSource.includes("يمكن إعادة فتحه بعد تسجيل الخروج"),
+  true
+);
 
 console.log("advertiser access tests passed");
