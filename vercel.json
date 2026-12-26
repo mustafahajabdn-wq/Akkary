@@ -36,6 +36,10 @@
   ],
   "rewrites": [
     {
+      "source": "/api/add-whatsapp-config",
+      "destination": "/api/add-whatsapp?config=1"
+    },
+    {
       "source": "/sitemap.xml",
       "destination": "/api/sitemap.xml"
     },

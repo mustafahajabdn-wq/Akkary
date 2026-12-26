@@ -56,6 +56,18 @@ document.getElementById("send").onclick=function(){if(!waNumber||waNumber==="963
 }
 
 export default async function handler(req, res) {
+  // نقطة الإعداد القديمة /api/add-whatsapp-config تُعاد كتابتها إلى
+  // ?config=1 هنا، حتى لا تستهلك دالة Vercel مستقلة من حدّ الدوال.
+  const url = new URL(req.url || "/", "https://www.blabladar.com");
+  if (url.searchParams.get("config") === "1") {
+    const whatsapp_offer = await fetchWhatsappOffer("", "add-whatsapp-config");
+    res.statusCode = 200;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store, max-age=0");
+    res.end(JSON.stringify({ whatsapp_offer: whatsapp_offer || FALLBACK_WA }));
+    return;
+  }
+
   const waNumber = await fetchWhatsappOffer();
   res.statusCode = 200;
   res.setHeader("Content-Type", "text/html; charset=utf-8");
