@@ -277,6 +277,106 @@ export function canOpenAdvertiserArea({
   return !!hasEmailUser || (!!allowAdvertiser && !!hasAdvertiserSession);
 }
 
+// ── هوية Supabase الداخلية ───────────────────────────────────────────
+// generate_link من نوع magiclink لا ينشئ مستخدماً جديداً في Supabase
+// Auth؛ المستخدم يجب أن يوجد أولاً، وإلا يرد 404 user_not_found.
+// لذلك: جرّب الرابط، وإن غاب المستخدم أنشئه عبر Auth Admin بعلامة
+// الرقم في app_metadata وكلمة مرور عشوائية، ثم ولّد الرابط. إن سبقنا
+// طلب متزامن أو وُجد الحساب الاصطناعي مسبقاً، أعد توليد الرابط واترك
+// فحص الثقة/تدوير كلمة المرور لمسار التأمين في API.
+export function authAdminErrorCode(result) {
+  const data = result?.data && typeof result.data === "object" ? result.data : {};
+  const raw = data.code || data.error_code || data.error || "";
+  const code = String(raw || "").trim();
+  return /^[A-Za-z0-9_.-]{1,80}$/.test(code) ? code : "";
+}
+
+export function authAdminDiagnostic(stage, result) {
+  return {
+    stage: String(stage || "auth_admin"),
+    status: Number(result?.status || 0),
+    code: authAdminErrorCode(result) || (result?.status ? "unknown" : "network_error"),
+  };
+}
+
+export function isAuthUserNotFound(result) {
+  const code = authAdminErrorCode(result);
+  const message = String(result?.data?.msg || result?.data?.message || "");
+  return (
+    Number(result?.status || 0) === 404 &&
+    (code === "user_not_found" || /user not found/i.test(message))
+  );
+}
+
+export function isAuthUserAlreadyExists(result) {
+  const code = authAdminErrorCode(result);
+  const message = String(result?.data?.msg || result?.data?.message || "");
+  return (
+    ["email_exists", "user_already_exists", "identity_already_exists"].includes(code) ||
+    /already (been )?registered|already exists/i.test(message)
+  );
+}
+
+function identityLinkFromResult(result) {
+  const user = result?.data?.user || null;
+  const hashedToken =
+    result?.data?.hashed_token || result?.data?.properties?.hashed_token || "";
+  return result?.ok && user?.id && hashedToken ? { user, hashedToken } : null;
+}
+
+function identityFailure(stage, result) {
+  const diagnostic = authAdminDiagnostic(stage, result);
+  const error = new Error(
+    `Advertiser identity Auth failure at ${diagnostic.stage}: ` +
+      `${diagnostic.status} ${diagnostic.code}`
+  );
+  error.diagnostic = diagnostic;
+  return error;
+}
+
+export async function ensureAdvertiserIdentityUser({
+  phone,
+  email,
+  generateLink,
+  createUser,
+  randomPassword,
+} = {}) {
+  const firstResult = await generateLink(email);
+  const first = identityLinkFromResult(firstResult);
+  if (first) return { ...first, created: false };
+  if (!isAuthUserNotFound(firstResult)) {
+    throw identityFailure("generate_link", firstResult);
+  }
+
+  const createResult = await createUser({
+    email,
+    password: randomPassword(),
+    email_confirm: true,
+    role: "authenticated",
+    app_metadata: {
+      provider: "whatsapp",
+      providers: ["whatsapp"],
+      advertiser_whatsapp_phone: phone,
+      advertiser_identity_version: 1,
+    },
+    user_metadata: {
+      name: "معلن واتساب",
+      full_name: "معلن واتساب",
+    },
+  });
+
+  const createdUser = createResult?.data?.user || createResult?.data || null;
+  const created = !!(createResult?.ok && createdUser?.id);
+  if (!created && !isAuthUserAlreadyExists(createResult)) {
+    throw identityFailure("create_user", createResult);
+  }
+
+  const secondResult = await generateLink(email);
+  const second = identityLinkFromResult(secondResult);
+  if (!second) throw identityFailure("generate_link_after_create", secondResult);
+  return { ...second, created };
+}
+
 export function normalizeArabicForRisk(value) {
   return toLatinDigits(value)
     .normalize("NFKD")
