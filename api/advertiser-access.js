@@ -23,7 +23,9 @@ import {
   isAuthUserNotFound,
   mintAdvertiserIdentitySessionFlow,
   findBannedWord,
+  isActiveLinkToken,
   isExpiredAt,
+  isExpiredLinkToken,
   linkTokenDurationLabel,
   linkTokenExpiresAt,
   listingBelongsToPhone,
@@ -44,8 +46,11 @@ import {
 // بالرقم الموثق ويصدر جلسة حقيقية، فتعمل صفحات المستخدم العادي نفسها.
 // - زر الإعلان ينشئ طلباً عند الإدارة فقط؛ لا رسالة ترسل تلقائياً.
 // - المدير الكامل وحده يولّد الرابط ويؤكد أنه أرسله يدوياً من واتسابه.
-// - الرابط أحادي الاستعمال، ولا يستهلكه فتح الصفحة أو معاينة واتساب؛
-//   التأكيد POST صريح يستبدله بجلسة cookie HttpOnly خاصة بالرقم.
+// - الرابط قابل لإعادة الاستعمال طوال مدته المختارة، ولا يستهلكه فتح
+//   الصفحة أو معاينة واتساب؛ كل تأكيد POST صريح ينشئ جلسة cookie
+//   HttpOnly جديدة خاصة بالرقم، فيعمل الرابط نفسه بعد تسجيل الخروج.
+//   used_at آخر استعمال فقط؛ يبطل الرابطَ انتهاؤه أو إلغاؤه بالحظر أو
+//   التجاهل أو حذف الطلب أو توليد رابط جديد.
 // - كل عملية على إعلان تتحقق خادمياً أن phone أو phone2 يطابق جلسة الرقم.
 // إن لم يُشغَّل supabase/advertiser_access.sql بعد ترد الواجهة 503
 // بحالة setup_required واضحة ولا ينكسر الموقع.
@@ -55,7 +60,7 @@ const SESSION_COOKIE = "tabu_advertiser_session";
 const SETUP_MESSAGE =
   "خدمة تعديل المعلن إعلاناته غير مفعّلة بعد. يلزم تشغيل ملف supabase/advertiser_access.sql في Supabase.";
 const GENERIC_REQUEST_MESSAGE =
-  "تم استلام الطلب. إذا كان هذا إعلانك، سيصل رابط التعديل إلى واتساب الرقم الموجود في الإعلان بعد مراجعة الإدارة. لا حاجة لإدخال رقمك أو إنشاء حساب.";
+  "تم تسجيل الضغطة. إن كان لديك رابط سابق ما يزال ضمن مدته فافتحه نفسه، فهو يعمل بعد تسجيل الخروج. وإلا، إذا كان هذا إعلانك، سيصل رابط التعديل إلى واتساب الرقم الموجود في الإعلان بعد مراجعة الإدارة. لا حاجة لإدخال رقمك أو إنشاء حساب.";
 const REQUEST_COLUMNS =
   "id,phone,source_listing_id,source_listing_title,status,attempt_count,first_requested_at,last_requested_at,link_generated_at,sent_at,cooldown_until,linked_at,ignored_at,blocked_until,frozen_at,frozen_reason,handled_by,created_at,updated_at";
 const LISTING_COLUMNS =
@@ -402,50 +407,105 @@ async function publicRequest(req, body) {
     latestRequestForPhone(phone),
     attemptStats({ phone, deviceHash, networkHash, now }),
   ]);
-  const decision = decideAccessRequest({ existing, ...stats, now });
+  // أحدث رابط للطلب القائم يقرر: فعّال ولو مستعملاً فلا طلب مكرر،
+  // ومنتهٍ فعلاً فيعاد فتح الطلب نفسه رغم قفل 30 يوماً.
+  const latestToken = existing?.id
+    ? await fetchOne(
+        "/rest/v1/advertiser_access_tokens?select=id,expires_at,used_at,revoked_at" +
+          `&request_id=eq.${encodeURIComponent(existing.id)}` +
+          "&order=created_at.desc&limit=1",
+        "تعذر التحقق من رابط التعديل السابق."
+      )
+    : null;
+  const decision = decideAccessRequest({
+    existing,
+    hasActiveLink: isActiveLinkToken(latestToken, now),
+    hasExpiredLink: isExpiredLinkToken(latestToken, now),
+    ...stats,
+    now,
+  });
 
-  let outcome = decision.decision;
+  // outcome مقيد بقيم جدول المحاولات؛ active_link/reopen داخليان فقط.
+  let outcome =
+    decision.decision === "active_link"
+      ? "existing"
+      : decision.decision === "reopen"
+        ? "created"
+        : decision.decision;
   let request = existing;
 
-  if (decision.decision === "create" || decision.decision === "freeze") {
-    if (existing?.status === "frozen") {
-      await patchRows(
-        `/rest/v1/advertiser_access_requests?id=eq.${encodeURIComponent(existing.id)}`,
-        { status: "expired" },
-        "تعذر تحديث الطلب السابق."
-      );
-    }
+  if (["create", "reopen", "freeze"].includes(decision.decision)) {
     const frozen = decision.decision === "freeze";
-    const result = await supabase("/rest/v1/advertiser_access_requests", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Prefer: "return=representation" },
-      body: JSON.stringify({
-        phone,
-        source_listing_id: listing.id,
-        source_listing_title: cleanText(listing.title, 240),
-        status: frozen ? "frozen" : "pending",
-        attempt_count: 1,
-        first_requested_at: now.toISOString(),
-        last_requested_at: now.toISOString(),
-        frozen_at: frozen ? now.toISOString() : null,
-        frozen_reason: frozen ? decision.reason : null,
-      }),
-    });
-    if (!result.ok && String(result.data?.code || "") === "23505") {
-      request = await latestRequestForPhone(phone);
-      outcome = "existing";
+    const reopened = decision.decision === "reopen";
+    if (existing?.id) {
+      // طلب واحد للرقم: إعادة فتح القائم نفسه بدل صف مكرر، سواء بعد
+      // انتهاء الرابط أو بعد انقضاء التجاهل/القفل. التجميد لمكافحة
+      // الإزعاج يحوّل القائم نفسه إلى مجمّد مخفي عن الطلبات العادية.
+      const rows = await patchRows(
+        `/rest/v1/advertiser_access_requests?id=eq.${encodeURIComponent(existing.id)}` +
+          `&status=eq.${encodeURIComponent(existing.status)}`,
+        {
+          source_listing_id: listing.id,
+          source_listing_title: cleanText(listing.title, 240),
+          status: frozen ? "frozen" : "pending",
+          attempt_count: Number(existing.attempt_count || 0) + 1,
+          last_requested_at: now.toISOString(),
+          cooldown_until: null,
+          ignored_at: null,
+          frozen_at: frozen ? now.toISOString() : null,
+          frozen_reason: frozen ? decision.reason : null,
+          handled_by: null,
+        },
+        "تعذر إعادة فتح طلب الربط."
+      );
+      request = rows[0] || existing;
+      outcome = rows.length ? (frozen ? "frozen" : "created") : "existing";
+      if (rows.length) {
+        await logEvent({
+          phone,
+          requestId: request?.id,
+          listingId: listing.id,
+          actorType: "public",
+          action: frozen
+            ? "request_frozen"
+            : reopened
+              ? "request_reopened_link_expired"
+              : "request_created",
+          metadata: { reason: decision.reason },
+        });
+      }
     } else {
-      const rows = ensureOk(result, "تعذر إنشاء طلب الربط.");
-      request = Array.isArray(rows) ? rows[0] || null : null;
-      outcome = frozen ? "frozen" : "created";
-      await logEvent({
-        phone,
-        requestId: request?.id,
-        listingId: listing.id,
-        actorType: "public",
-        action: frozen ? "request_frozen" : "request_created",
-        metadata: { reason: decision.reason },
+      const result = await supabase("/rest/v1/advertiser_access_requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Prefer: "return=representation" },
+        body: JSON.stringify({
+          phone,
+          source_listing_id: listing.id,
+          source_listing_title: cleanText(listing.title, 240),
+          status: frozen ? "frozen" : "pending",
+          attempt_count: 1,
+          first_requested_at: now.toISOString(),
+          last_requested_at: now.toISOString(),
+          frozen_at: frozen ? now.toISOString() : null,
+          frozen_reason: frozen ? decision.reason : null,
+        }),
       });
+      if (!result.ok && String(result.data?.code || "") === "23505") {
+        request = await latestRequestForPhone(phone);
+        outcome = "existing";
+      } else {
+        const rows = ensureOk(result, "تعذر إنشاء طلب الربط.");
+        request = Array.isArray(rows) ? rows[0] || null : null;
+        outcome = frozen ? "frozen" : "created";
+        await logEvent({
+          phone,
+          requestId: request?.id,
+          listingId: listing.id,
+          actorType: "public",
+          action: frozen ? "request_frozen" : "request_created",
+          metadata: { reason: decision.reason },
+        });
+      }
     }
   } else if (decision.decision === "existing" && existing && !stats.recentSameDevice) {
     const rows = await patchRows(
@@ -458,6 +518,8 @@ async function publicRequest(req, body) {
     );
     request = rows[0] || existing;
   }
+  // active_link: لا طلب مكرر ولا تنبيه جديد للإدارة؛ الرابط القائم
+  // نفسه يعمل طوال مدته ولو بعد تسجيل الخروج.
 
   if (!stats.recentSameDevice) {
     await recordAttempt({
@@ -517,6 +579,7 @@ function publicAdminRequest(row, counts, sessionsByPhone, tokenByRequest) {
     hidden_listings_count: counts.get(row.phone)?.hidden || 0,
     active_sessions: sessionsByPhone.get(row.phone) || 0,
     active_link_expires_at: token?.expires_at || null,
+    active_link_last_used_at: token?.used_at || null,
   };
 }
 
@@ -535,8 +598,9 @@ async function adminList(req) {
       "تعذر تحميل جلسات المعلنين."
     ),
     fetchRows(
-      "/rest/v1/advertiser_access_tokens?select=request_id,expires_at" +
-        `&used_at=is.null&revoked_at=is.null&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&limit=1000`,
+      "/rest/v1/advertiser_access_tokens?select=request_id,expires_at,used_at,created_at" +
+        `&revoked_at=is.null&expires_at=gt.${encodeURIComponent(new Date().toISOString())}` +
+        "&order=created_at.desc&limit=1000",
       "تعذر تحميل روابط المعلنين."
     ),
   ]);
@@ -544,7 +608,11 @@ async function adminList(req) {
   for (const session of sessions) {
     sessionsByPhone.set(session.phone, (sessionsByPhone.get(session.phone) || 0) + 1);
   }
-  const tokenByRequest = new Map(tokens.map(token => [token.request_id, token]));
+  // الرابط المستعمل غير المنتهي فعّال أيضاً؛ الأحدث أولاً فلا يطغى أقدم.
+  const tokenByRequest = new Map();
+  for (const token of tokens) {
+    if (!tokenByRequest.has(token.request_id)) tokenByRequest.set(token.request_id, token);
+  }
   const enriched = requests.map(row => publicAdminRequest(row, counts, sessionsByPhone, tokenByRequest));
   const countStatus = status => enriched.filter(row => row.status === status).length;
   return {
@@ -590,10 +658,13 @@ async function getRequestById(requestId) {
   return request;
 }
 
-async function revokeTokensForRequest(requestId) {
+// يلغي كل روابط الطلب غير الملغاة، المستعملة منها أيضاً، حتى لا
+// يبقى رابطان صالحان. exceptTokenId يحفظ الرابط الحالي عند تبادله.
+async function revokeTokensForRequest(requestId, exceptTokenId = null) {
   await patchRows(
     `/rest/v1/advertiser_access_tokens?request_id=eq.${encodeURIComponent(requestId)}` +
-      "&used_at=is.null&revoked_at=is.null",
+      "&revoked_at=is.null" +
+      (exceptTokenId ? `&id=neq.${encodeURIComponent(exceptTokenId)}` : ""),
     { revoked_at: new Date().toISOString() },
     "تعذر إلغاء الرابط السابق."
   );
@@ -653,7 +724,7 @@ async function adminGenerateLink(req, body) {
   const message =
     "السلام عليكم، هذا رابط خاص من طابو أخضر لفتح حسابك وإعلانات رقمك دون تسجيل:\n" +
     `${accessUrl}\n` +
-    `الرابط صالح ${linkDurationLabel} ويُستعمل مرة واحدة، فلا تشاركه مع أحد. ` +
+    `الرابط صالح ${linkDurationLabel} ويمكن إعادة فتحه طوال هذه المدة، حتى بعد تسجيل الخروج، فلا تشاركه مع أحد. ` +
     "بعد فتحه اضغط الزر الواحد «تأكيد الربط وفتح إعلاناتي»، وسيفتح الموقع كمسجل دخول برقم واتساب على هذا الهاتف.";
   const whatsappUrl = `https://wa.me/${request.phone}?text=${encodeURIComponent(message)}`;
 
@@ -685,9 +756,10 @@ async function adminConfirmSent(req, body) {
   await ensureReady();
   const request = await getRequestById(body?.request_id);
   const token = await fetchOne(
-    "/rest/v1/advertiser_access_tokens?select=id,expires_at" +
-      `&request_id=eq.${encodeURIComponent(request.id)}&used_at=is.null&revoked_at=is.null` +
-      `&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&limit=1`,
+    "/rest/v1/advertiser_access_tokens?select=id,expires_at,used_at" +
+      `&request_id=eq.${encodeURIComponent(request.id)}&revoked_at=is.null` +
+      `&expires_at=gt.${encodeURIComponent(new Date().toISOString())}` +
+      "&order=created_at.desc&limit=1",
     "تعذر التحقق من رابط التعديل."
   );
   if (!token) fail(409, "لا يوجد رابط فعّال لهذا الطلب؛ ولّد رابطاً جديداً أولاً.");
@@ -695,7 +767,8 @@ async function adminConfirmSent(req, body) {
   const rows = await patchRows(
     `/rest/v1/advertiser_access_requests?id=eq.${encodeURIComponent(request.id)}`,
     {
-      status: "sent",
+      // إن استعمل المعلن الرابط قبل تأكيد الإرسال بقي «مرتبطاً».
+      status: request.status === "linked" ? "linked" : "sent",
       sent_at: now.toISOString(),
       cooldown_until: addDays(now, ADVERTISER_ACCESS_LIMITS.cooldownDays).toISOString(),
       handled_by: user.id,
@@ -1099,6 +1172,8 @@ async function adminChangeRequest(req, body, action) {
   } else if (action === "unfreeze") {
     patch = { ...patch, status: "pending", frozen_at: null, frozen_reason: null };
   } else if (action === "revoke_sessions") {
+    // إلغاء الجلسات وحده لا يلغي الرابط؛ يبقى صالحاً حتى انتهائه ما
+    // لم يحظر الأدمن الرقم أو يحذف الطلب أو يولّد رابطاً جديداً.
     revokedSessions = await revokeSessionsForPhone(request.phone);
     await revokeAdvertiserIdentitySessions(request.phone).catch(() => false);
   } else {
@@ -1261,13 +1336,18 @@ async function exchangeToken(req, res, body) {
       `&token_hash=eq.${encodeURIComponent(sha256(token))}&limit=1`,
     "تعذر التحقق من رابط التعديل."
   );
-  if (!tokenRow || tokenRow.used_at || tokenRow.revoked_at || isExpiredAt(tokenRow.expires_at)) {
+  // used_at آخر استعمال فقط؛ الرابط المستعمل سابقاً وغير المنتهي
+  // وغير الملغى يعمل مجدداً، ومنه رابط مصطفى الحالي بعد تسجيل الخروج.
+  if (!isActiveLinkToken(tokenRow)) {
     const existing = await openExistingSessionIfAny(req, res);
     if (existing) return existing;
-    fail(410, "رابط التعديل مستعمل أو منتهٍ. اطلب رابطاً جديداً من صفحة إعلانك.");
+    fail(410, "رابط التعديل منتهٍ أو ملغى. اطلب رابطاً جديداً من صفحة إعلانك.");
   }
   const request = await getRequestById(tokenRow.request_id);
-  if (request.status === "blocked" || request.phone !== tokenRow.phone) {
+  if (
+    ["blocked", "ignored", "frozen", "expired"].includes(request.status) ||
+    request.phone !== tokenRow.phone
+  ) {
     const existing = await openExistingSessionIfAny(req, res);
     if (existing) return existing;
     fail(403, "هذا الرابط لم يعد صالحاً. تواصل مع إدارة طابو أخضر.");
@@ -1276,14 +1356,14 @@ async function exchangeToken(req, res, body) {
   const now = new Date();
   const usedRows = await patchRows(
     `/rest/v1/advertiser_access_tokens?id=eq.${encodeURIComponent(tokenRow.id)}` +
-      `&used_at=is.null&revoked_at=is.null&expires_at=gt.${encodeURIComponent(now.toISOString())}`,
+      `&revoked_at=is.null&expires_at=gt.${encodeURIComponent(now.toISOString())}`,
     { used_at: now.toISOString() },
     "تعذر تفعيل رابط التعديل."
   );
   if (!usedRows.length) {
     const existing = await openExistingSessionIfAny(req, res);
     if (existing) return existing;
-    fail(410, "رابط التعديل مستعمل أو منتهٍ. اطلب رابطاً جديداً من صفحة إعلانك.");
+    fail(410, "رابط التعديل منتهٍ أو ملغى. اطلب رابطاً جديداً من صفحة إعلانك.");
   }
 
   const sessionToken = randomToken();
@@ -1307,13 +1387,14 @@ async function exchangeToken(req, res, body) {
   } catch (error) {
     await patchRows(
       `/rest/v1/advertiser_access_tokens?id=eq.${encodeURIComponent(tokenRow.id)}`,
-      { used_at: null },
-      "تعذر إعادة تفعيل الرابط."
+      { used_at: tokenRow.used_at || null },
+      "تعذر إعادة آخر استعمال للرابط."
     ).catch(() => []);
     throw error;
   }
 
-  await revokeTokensForRequest(request.id);
+  // لا نلغي الرابط الحالي بعد تبادله؛ نلغي أي رابط آخر قديم فقط.
+  await revokeTokensForRequest(request.id, tokenRow.id);
   const existingCooldown = request.cooldown_until
     ? new Date(request.cooldown_until).getTime()
     : 0;
@@ -1335,7 +1416,11 @@ async function exchangeToken(req, res, body) {
     listingId: request.source_listing_id,
     actorType: "advertiser",
     action: "session_created",
-    metadata: { session_id: session?.id || null },
+    metadata: {
+      session_id: session?.id || null,
+      link_expires_at: tokenRow.expires_at,
+      link_reused: !!tokenRow.used_at,
+    },
   });
 
   setSessionCookie(res, sessionToken, expiresAt);
@@ -2057,9 +2142,10 @@ async function advertiserDeleteImage(req, res, body) {
 
 async function advertiserLogout(req, res) {
   assertSameOrigin(req);
-  // خروج هذا المتصفح فقط: يلغي جلسة cookie الحالية إن وجدت ويمسحها،
-  // دون حذف الرقم أو إلغاء جلسات أجهزة أخرى. الواجهة تسجل خروج جلسة
-  // Supabase المحلية أيضاً. يعمل حتى إن انتهت الجلسة أصلاً.
+  // خروج حقيقي لهذا المتصفح فقط: يلغي جلسة cookie الحالية إن وجدت
+  // ويمسحها، دون حذف الرقم أو إلغاء جلسات أجهزة أخرى أو إلغاء رابط
+  // واتساب؛ الرابط نفسه يعيد الدخول طوال مدته. الواجهة تسجل خروج
+  // جلسة Supabase المحلية أيضاً. يعمل حتى إن انتهت الجلسة أصلاً.
   const session = await optionalAdvertiserSession(req, res).catch(() => null);
   if (session?.id) {
     await patchRows(
