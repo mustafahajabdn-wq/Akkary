@@ -13,6 +13,7 @@ import { fetchSellerRatingStats } from "../services/ratingService.js";
 import { findOrCreateConversation } from "../services/messaging.js";
 import { blockUserAndCleanFollows } from "../services/blockService.js";
 import { S } from "../../shared/styles/primitives.js";
+import { publicSellerName, sellerInitial } from "../../shared/utils/sellerDisplay.js";
 
 function toWhatsAppNumber(value) {
   let n = String(value || "").trim().replace(/[^\d+]/g, "");
@@ -550,16 +551,7 @@ function SellerProfilePage({
     };
   }, [sellerId, seller]);
 
-  const cleanName = value => {
-    const name = String(value || "").trim();
-
-    if (!name) return "";
-    if (name === "مستخدم") return "";
-    if (name.toLowerCase() === "user") return "";
-    if (name.toLowerCase() === "unknown") return "";
-
-    return name;
-  };
+  const cleanName = value => publicSellerName(value);
 
   const trustedSellerName =
     cleanName(sellerProfile?.name) ||
@@ -743,10 +735,14 @@ function SellerProfilePage({
 
         <div style={S.relZ1}>
           <div style={sx.avatar(isOffice, DC)}>
-            {sellerProfile?.avatar_url ? (
-              <img src={sellerProfile.avatar_url} alt="" style={sx.avatarImg} />
+            {sellerProfile?.avatar_url || seller?.avatar_url || seller?.sellerAvatar ? (
+              <img
+                src={sellerProfile?.avatar_url || seller?.avatar_url || seller?.sellerAvatar}
+                alt=""
+                style={sx.avatarImg}
+              />
             ) : (
-              trustedSellerName[0]?.toUpperCase()
+              sellerInitial(trustedSellerName)
             )}
           </div>
 
