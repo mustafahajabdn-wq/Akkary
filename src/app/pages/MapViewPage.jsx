@@ -6,6 +6,7 @@ import { getDistricts as getDistrictsCache, getDistrictByName, getVillages } fro
 import { ensureLeafletLoaded } from "../../shared/utils/leafletLoader.js";
 import { applyListingFilters } from "../../shared/utils/listingFilters.js";
 import { expandCategoryFilterValues } from "../../shared/utils/categoryGroups.js";
+import { resolveSellerDisplay } from "../../shared/utils/sellerDisplay.js";
 import { fetchUserSavedSearches, createSavedSearch } from "../services/savedSearchService.js";
 import { fetchPropertyFieldOptions } from "../services/propertyService.js";
 import { getCurrentUserId } from "../services/authService.js";
@@ -245,19 +246,21 @@ function mapListingSummary(row) {
     .map((img) => img?.url)
     .filter(Boolean);
 
+  const sellerDisplay = resolveSellerDisplay(row);
   return {
     ...row,
     lat: point.lat,
     lng: point.lng,
     photo: row.photo || images[0] || null,
     images,
-    seller: row.profiles?.name || row.seller || "مستخدم",
+    seller: sellerDisplay.name,
     verified: row.profiles?.verified || row.verified || false,
     sellerId: row.user_id,
-    sellerName: row.profiles?.name || row.sellerName || "",
+    sellerName: sellerDisplay.name,
+    sellerAvatar: sellerDisplay.avatarUrl,
     sellerAccountType: row.profiles?.account_type || row.sellerAccountType || "individual",
     sellerPhone: row.profiles?.phone || row.sellerPhone || "",
-    sellerInit: (row.profiles?.name || row.seller || "م")[0],
+    sellerInit: sellerDisplay.initial,
     accountType: row.profiles?.account_type || row.accountType || "individual",
     desc: row.description || row.desc || "",
     priceNum: toNumber(row.price ?? row.priceNum, 0),
@@ -376,7 +379,8 @@ async function fetchMapListingsInBounds({ bounds, ...ctx }) {
       rooms, beds, floor, net_area, total_area, land_area, build_area, facade,
       map_lat, map_lng, lat, lng, location_accuracy, geo_source, extra_fields,
       condition, finishing, heating, elevator, parking, furnished, ownership,
-      facing_dir, total_floors, created_at, expires_at
+      facing_dir, total_floors, created_at, expires_at,
+      profiles(id,name,avatar_url,verified,account_type)
     `)
     .order("created_at", { ascending: false })
     .limit(MAP_QUERY_LIMIT + 1);
