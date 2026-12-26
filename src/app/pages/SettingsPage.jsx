@@ -8,6 +8,11 @@ import { IslamicPattern, Wave, SyriaFlag } from "../../shared/components/icons.j
 import { fetchProfile, publishProfileName, syncAuthProfileName, updateProfile } from "../services/profileService.js";
 import { S } from "../../shared/styles/primitives.js";
 import { fetchMyLatestUpgradeRequest, createAccountUpgradeRequest } from "../services/accountUpgradeService.js";
+import {
+  advertiserAccessRequest,
+  clearAdvertiserSessionCache,
+} from "../services/advertiserAccessService.js";
+import { signOut } from "../services/authService.js";
 
 function normalizeFacebookIdentifier(value) {
   const raw = String(value || "").trim();
@@ -100,6 +105,9 @@ function SettingsPage({
   const [dlProgress, setDlProgress] = useState({});
   const [citySize, setCitySize] = useState({});
   const [cityZoom, setCityZoom] = useState({});
+  const [deletePhoneText, setDeletePhoneText] = useState("");
+  const [deletePhoneBusy, setDeletePhoneBusy] = useState(false);
+  const [deletePhoneError, setDeletePhoneError] = useState("");
 
   const currentAccountType = profileLoaded ? profileAccountType || "individual" : null;
   const canRequestUpgrade = profileLoaded && currentAccountType === "individual";
@@ -576,6 +584,32 @@ function SettingsPage({
     setTimeout(() => setSaved(false), 1500);
   };
 
+  const deleteAdvertiserPhone = async () => {
+    if (!user?.isAdvertiserWhatsApp || deletePhoneBusy) return;
+    if (deletePhoneText.trim() !== "حذف رقمي") return;
+    setDeletePhoneBusy(true);
+    setDeletePhoneError("");
+    try {
+      const data = await advertiserAccessRequest("delete_phone", {
+        confirm: true,
+        confirm_text: deletePhoneText.trim(),
+      });
+      clearAdvertiserSessionCache();
+      await signOut().catch(() => {});
+      setUser && setUser(null);
+      alert(
+        `تم حذف رقمك نهائياً. حُذف ${data?.deleted_listings || 0} إعلان كان رقمك رقمه الأساسي، وأُزيل رقمك من ${data?.removed_secondary || 0} إعلان كان فيه رقماً ثانياً.`
+      );
+      setPage("home");
+    } catch (error) {
+      setDeletePhoneError(
+        error?.message || "تعذر حذف الرقم الآن؛ لم يُحذف شيء، حاول مرة أخرى."
+      );
+    } finally {
+      setDeletePhoneBusy(false);
+    }
+  };
+
   const Toggle = ({ val, onChange }) => {
     const toggleSx = {
       s1: (val, C, DC) => ({
@@ -985,6 +1019,99 @@ function SettingsPage({
         <button onClick={save} style={sx.s9(sx, saved, C)}>
           {saved ? "✓ تم الحفظ!" : "حفظ الإعدادات"}
         </button>
+
+        {user?.isAdvertiserWhatsApp && (
+          <section
+            aria-label="منطقة الخطر"
+            style={{
+              marginTop: 26,
+              background: DC.dangerSoft,
+              border: "1px solid " + DC.danger,
+              borderRadius: 14,
+              padding: 16,
+            }}
+          >
+            <div style={{ color: DC.danger, fontSize: 15, fontWeight: 950 }}>
+              ⚠️ منطقة الخطر
+            </div>
+            <div style={{ color: DC.text, fontSize: 13, fontWeight: 900, marginTop: 10 }}>
+              حذف رقمي نهائياً
+            </div>
+            <p style={{ color: DC.text2, fontSize: 12.5, lineHeight: 1.85, margin: "6px 0 12px" }}>
+              يحذف إعلانات رقم واتساب{" "}
+              <b dir="ltr">{lockedAdvertiserPhoneDisplay || lockedAdvertiserPhone}</b>{" "}
+              الأساسية وصورها، ويزيل الرقم فقط من الإعلانات التي يظهر فيها
+              رقماً ثانياً، ويغلق حساب واتساب وروابطه وجلساته. لا يمكن التراجع.
+            </p>
+            <label style={{ display: "block", fontSize: 13, fontWeight: 800, color: DC.text }}>
+              اكتب «حذف رقمي» للتأكيد
+              <input
+                value={deletePhoneText}
+                onChange={event => {
+                  setDeletePhoneText(event.target.value);
+                  setDeletePhoneError("");
+                }}
+                disabled={deletePhoneBusy}
+                autoComplete="off"
+                style={{
+                  width: "100%",
+                  boxSizing: "border-box",
+                  marginTop: 7,
+                  padding: "11px 12px",
+                  borderRadius: 10,
+                  border: "1.5px solid " + DC.danger,
+                  background: DC.white,
+                  color: DC.text,
+                  fontFamily: "inherit",
+                  fontSize: 14,
+                  outline: "none",
+                }}
+              />
+            </label>
+            {deletePhoneError && (
+              <div
+                role="alert"
+                style={{
+                  marginTop: 10,
+                  padding: "10px 12px",
+                  borderRadius: 10,
+                  background: DC.white,
+                  color: DC.danger,
+                  fontSize: 13,
+                  fontWeight: 800,
+                  lineHeight: 1.7,
+                }}
+              >
+                {deletePhoneError}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={deleteAdvertiserPhone}
+              disabled={deletePhoneBusy || deletePhoneText.trim() !== "حذف رقمي"}
+              style={{
+                width: "100%",
+                marginTop: 12,
+                padding: 13,
+                borderRadius: 11,
+                border: "none",
+                background: DC.dangerStrong || DC.danger,
+                color: "white",
+                fontFamily: "inherit",
+                fontSize: 14,
+                fontWeight: 950,
+                cursor:
+                  deletePhoneBusy || deletePhoneText.trim() !== "حذف رقمي"
+                    ? "not-allowed"
+                    : "pointer",
+                opacity:
+                  deletePhoneText.trim() === "حذف رقمي" && !deletePhoneBusy ? 1 : 0.45,
+              }}
+            >
+              {deletePhoneBusy ? "جارٍ الحذف…" : "حذف رقمي نهائياً"}
+            </button>
+          </section>
+        )}
       </div>
     </div>
   );

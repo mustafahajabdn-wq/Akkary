@@ -995,15 +995,6 @@ function ProfilePage({
               <span dir="ltr">{displayAdvertiserPhone(user.advertiserPhone)}</span>،
               وإعلانات الرقم الأساسي في «إعلاناتي» نفسها.
             </div>
-            <button
-              type="button"
-              style={{ ...PS.primaryCta, background: DC.dangerSoft, color: DC.danger, marginTop: 12 }}
-              onClick={() => {
-                window.location.href = "/my-advertiser-listings#delete-phone";
-              }}
-            >
-              حذف رقمي نهائياً
-            </button>
           </div>
         )}
         {(shamcash?.code || true) && (

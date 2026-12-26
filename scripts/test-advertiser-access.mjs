@@ -594,7 +594,20 @@ const profileSource = readFileSync(
 );
 assert.equal(profileSource.includes("معلن برقم واتساب"), true);
 assert.equal(profileSource.includes("الدخول كمعلن واتساب"), true);
-assert.equal(profileSource.includes("حذف رقمي نهائياً"), true);
+// بطاقة حساب واتساب في الحساب معلومات فقط؛ الحذف في إعدادات منطقة
+// الخطر مع تأكيد كتابي، ولا يفتحه النقر على البطاقة أو الرقم.
+assert.equal(profileSource.includes("حذف رقمي نهائياً"), false);
+assert.equal(profileSource.includes("/my-advertiser-listings#delete-phone"), false);
+const settingsSource = readFileSync(
+  new URL("../src/app/pages/SettingsPage.jsx", import.meta.url),
+  "utf8"
+);
+assert.equal(settingsSource.includes("user?.isAdvertiserWhatsApp"), true);
+assert.equal(settingsSource.includes("منطقة الخطر"), true);
+assert.equal(settingsSource.includes("اكتب «حذف رقمي» للتأكيد"), true);
+assert.equal(settingsSource.includes('advertiserAccessRequest("delete_phone"'), true);
+assert.equal(settingsSource.includes("confirm_text: deletePhoneText.trim()"), true);
+assert.equal(settingsSource.includes('deletePhoneText.trim() !== "حذف رقمي"'), true);
 
 // هوية Supabase الداخلية: magiclink لا ينشئ مستخدماً جديداً، فيجب
 // إنشاء الهوية عبر Auth Admin عند 404 user_not_found ثم توليد الرابط.
