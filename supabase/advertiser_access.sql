@@ -3,7 +3,7 @@
 -- آمن لإعادة التشغيل: لا يحذف أي بيانات. بلا أي dollar-quoting
 -- حتى لا ينكسر اللصق.
 --
--- التدفق: زر «أنا صاحب الإعلان» ينشئ طلباً عند الإدارة فقط ولا
+-- التدفق: «تسجيل الدخول بواتساب» ينشئ طلباً عند الإدارة فقط ولا
 -- يرسل شيئاً. المدير الكامل يرسل يدوياً من واتسابه العادي رابطاً
 -- سرياً قابلاً لإعادة الاستعمال طوال مدته المختارة إلى رقم الإعلان.
 -- كل تأكيد للرابط ينشئ جلسة متصفح جديدة خاصة بهذا الرقم، فيعمل
@@ -97,7 +97,7 @@ create table if not exists public.advertiser_access_events (
 comment on table public.advertiser_access_requests is
   'طلبات ربط رقم واتساب الإعلان بلوحة تعديل دون حساب؛ لا رسالة ترسل تلقائياً';
 comment on column public.advertiser_access_requests.phone is
-  'رقم واتساب الموحد بصيغة E.164 بلا + كما قرأه الخادم من الإعلان';
+  'رقم واتساب الموحد بصيغة E.164 بلا + كما أدخله المعلن في تسجيل الدخول بواتساب';
 comment on column public.advertiser_access_requests.cooldown_until is
   'نهاية قفل طلب رابط جديد بعد تأكيد المدير إرسال الرسالة، 30 يوماً';
 comment on table public.advertiser_access_tokens is
@@ -105,11 +105,11 @@ comment on table public.advertiser_access_tokens is
 comment on table public.advertiser_access_sessions is
   'بصمات جلسات متصفح خاصة برقم المعلن، 90 يوماً وتتجدد عند الاستعمال';
 comment on table public.advertiser_access_attempts is
-  'محاولات الضغط على زر صاحب الإعلان لمكافحة الإزعاج، ببصمات جهاز وشبكة فقط';
+  'محاولات طلب الدخول بواتساب لمكافحة الإزعاج، ببصمات جهاز وشبكة فقط';
 comment on table public.advertiser_access_events is
   'سجل تدقيق لطلبات الربط وإجراءات المدير والمعلن';
 
--- طلب مفتوح أو مجمّد واحد فقط لكل رقم مهما تكرر الضغط على إعلاناته.
+-- طلب مفتوح أو مجمّد واحد فقط لكل رقم مهما تكرر طلب الدخول.
 create unique index if not exists advertiser_access_one_open_request_idx
   on public.advertiser_access_requests (phone)
   where status in ('pending', 'link_ready', 'frozen');
@@ -166,7 +166,7 @@ create trigger advertiser_access_requests_touch_updated_at
   for each row execute function public.advertiser_access_touch_updated_at();
 
 -- الخصوصية: لا وصول مباشر للزوار أو المستخدمين المسجلين إطلاقاً.
--- الزر العام وصفحة الإدارة ولوحة المعلن تعمل عبر API خادمي يتحقق
+-- طلب الدخول العام وصفحة الإدارة ولوحة المعلن تعمل عبر API خادمي يتحقق
 -- من المدير الكامل أو من جلسة الرقم، ثم يستعمل service_role.
 alter table public.advertiser_access_requests enable row level security;
 alter table public.advertiser_access_tokens enable row level security;

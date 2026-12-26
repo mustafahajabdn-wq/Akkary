@@ -450,7 +450,7 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
         {alert}
         {!token && !hasSession && !checkingSession && (
           <div style={{ color: DC.danger, fontWeight: 800, lineHeight: 1.8 }}>
-            الرابط ناقص. افتح الرابط كما وصلك في واتساب، أو اطلب رابطاً جديداً من صفحة إعلانك.
+            الرابط ناقص. افتح الرابط كما وصلك في واتساب، أو اطلب رابطاً جديداً من تسجيل الدخول ← تسجيل الدخول بواتساب.
           </div>
         )}
         <button
@@ -528,12 +528,12 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
           <div style={{ fontSize: 36 }}>📱</div>
           <div style={{ fontWeight: 900, fontSize: 16 }}>لا توجد جلسة تعديل على هذا الهاتف</div>
           <p style={{ color: DC.text2, fontSize: 13.5 }}>
-            افتح أحد إعلاناتك واضغط «أنا صاحب الإعلان». سيصل رابط سري إلى
-            واتساب الرقم الموجود في الإعلان بعد مراجعة الإدارة، دون إدخال
-            الرقم ودون حساب.
+            اذهب إلى تسجيل الدخول واختر «تسجيل الدخول بواتساب»، ثم أدخل
+            رقم واتساب الموجود في إعلانك. سيصل رابط سري إلى واتسابك بعد
+            مراجعة الإدارة، دون إيميل أو كلمة مرور.
           </p>
-          <button type="button" onClick={() => navigate("/")} style={{ ...buttonStyle(true), padding: "12px 22px" }}>
-            تصفح الإعلانات
+          <button type="button" onClick={() => navigate("/login")} style={{ ...buttonStyle(true), padding: "12px 22px" }}>
+            تسجيل الدخول بواتساب
           </button>
         </div>
       )}

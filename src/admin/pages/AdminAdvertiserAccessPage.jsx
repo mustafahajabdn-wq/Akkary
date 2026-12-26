@@ -5,8 +5,8 @@ import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import { C } from "../../shared/constants/colors.js";
 import { S } from "../../shared/styles/primitives.js";
 
-// طلبات «أنا صاحب الإعلان» للمدير الكامل فقط.
-// الضغط على الزر لا يرسل شيئاً؛ هنا يولّد المدير رابطاً سرياً ويفتح
+// طلبات «تسجيل الدخول بواتساب» للمدير الكامل فقط.
+// إرسال الطلب لا يرسل شيئاً تلقائياً؛ هنا يولّد المدير رابطاً سرياً ويفتح
 // واتسابه العادي برسالة جاهزة، ثم يؤكد الإرسال بخطوة منفصلة حتى
 // يبدأ قفل 30 يوماً من الإرسال الفعلي لا من مجرد فتح واتساب.
 // الرابط قابل لإعادة الاستعمال طوال مدته حتى بعد تسجيل الخروج؛
@@ -325,7 +325,7 @@ export default function AdminAdvertiserAccessPage({ setPage, DC = C, user }) {
             <table style={{ width: "100%", minWidth: 1120, borderCollapse: "collapse", fontSize: 12, color: DC.text }}>
               <thead>
                 <tr style={{ background: DC.primarySoft }}>
-                  {["الرقم", "إعلاناته", "الإعلان المصدر", "الضغطات", "الحالة والتواريخ", "الجلسات", "الإجراءات"].map(label => (
+                  {["الرقم", "إعلاناته", "مصدر الطلب", "الطلبات", "الحالة والتواريخ", "الجلسات", "الإجراءات"].map(label => (
                     <th key={label} scope="col" style={{ padding: "11px 10px", textAlign: "right", fontSize: 11, fontWeight: 950, borderBottom: `1px solid ${DC.border}`, whiteSpace: "nowrap" }}>
                       {label}
                     </th>
@@ -362,7 +362,7 @@ export default function AdminAdvertiserAccessPage({ setPage, DC = C, user }) {
                           <Link to={`/listing/${request.source_listing_id}`} style={{ color: DC.primary, fontWeight: 900, textDecoration: "none", lineHeight: 1.6 }}>
                             {request.source_listing_title || `إعلان #${request.source_listing_id}`}
                           </Link>
-                        ) : "—"}
+                        ) : "طلب من تسجيل الدخول بواتساب"}
                         <div style={{ color: DC.text2, fontSize: 10.5, marginTop: 4 }}>
                           أول طلب {formatDateTime(request.first_requested_at)}
                         </div>
@@ -375,7 +375,7 @@ export default function AdminAdvertiserAccessPage({ setPage, DC = C, user }) {
                           {status.label}
                         </span>
                         <div style={{ color: DC.text2, fontSize: 10.5, lineHeight: 1.7, marginTop: 6 }}>
-                          آخر ضغط {formatDateTime(request.last_requested_at)}
+                          آخر طلب {formatDateTime(request.last_requested_at)}
                           {request.sent_at && <><br />أُرسل {formatDateTime(request.sent_at)}</>}
                           {request.cooldown_until && <><br />القفل حتى {formatDateTime(request.cooldown_until)}</>}
                           {request.active_link_expires_at && <><br />الرابط الفعّال حتى {formatDateTime(request.active_link_expires_at)}</>}

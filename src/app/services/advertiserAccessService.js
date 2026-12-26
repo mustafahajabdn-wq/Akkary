@@ -32,10 +32,6 @@ export function normalizeAdvertiserPhone(value) {
   return /^[1-9]\d{10,14}$/.test(digits) ? digits : "";
 }
 
-export function listingAdvertiserPhone(listing) {
-  return normalizeAdvertiserPhone(listing?.phone) || normalizeAdvertiserPhone(listing?.phone2);
-}
-
 function readMarkers() {
   try {
     const parsed = JSON.parse(window.localStorage.getItem(MARKER_KEY) || "[]");
@@ -43,11 +39,6 @@ function readMarkers() {
   } catch {
     return [];
   }
-}
-
-export function hasAdvertiserAccessMarker(phone) {
-  const normalized = normalizeAdvertiserPhone(phone);
-  return !!normalized && readMarkers().includes(normalized);
 }
 
 export function rememberAdvertiserAccessPhone(phone) {
@@ -126,9 +117,9 @@ export async function advertiserAccessRequest(action, payload = {}, options = {}
   }
 }
 
-export function requestAdvertiserAccess(listingId) {
+export function requestAdvertiserAccess(phone) {
   return advertiserAccessRequest("request", {
-    listing_id: listingId,
+    phone: normalizeAdvertiserPhone(phone) || String(phone || "").trim(),
     device_id: getAnonymousDeviceId(),
   });
 }

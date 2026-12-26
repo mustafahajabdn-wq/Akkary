@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import {
   ADVERTISER_ACCESS_LIMITS,
   canRenewListing,
@@ -184,7 +184,11 @@ assert.equal(advertiserPageSource.includes('advertiserAccessRequest("link_previe
 assert.equal(advertiserPageSource.includes("إعلانك العقاري منشور على تطبيق طابو أخضر برقم واتساب +${linkPhone}"), true);
 assert.equal(advertiserPageSource.includes("إعلانك العقاري منشور على تطبيق طابو أخضر برقم واتساب الموجود في الإعلان"), true);
 assert.equal(advertiserPageSource.includes("إعلانك على طابو أخضر"), true);
-assert.equal(advertiserPageSource.includes("دون إيميل أو كلمة مرور"), false);
+const advertiserLandingSource = advertiserPageSource.slice(
+  advertiserPageSource.indexOf('if (mode === "landing")'),
+  advertiserPageSource.indexOf("if (deletedPhoneResult)")
+);
+assert.equal(advertiserLandingSource.includes("دون إيميل أو كلمة مرور"), false);
 assert.equal(advertiserApiSource.includes('action === "link_preview"'), true);
 assert.equal(advertiserApiSource.includes("valid: false, phone: \"\", phone_local: \"\""), true);
 const linkPreviewSource = advertiserApiSource.slice(
@@ -529,23 +533,61 @@ const serviceSource = readFileSync(
 assert.equal(serviceSource.includes("auth.setSession"), true);
 assert.equal(serviceSource.includes("switch_identity"), true);
 
-// ضغط «أنا صاحب الإعلان» يجب أن يعطي نتيجة مرئية دائماً: انتظار فوري،
-// نافذة عبر Portal فوق شريط التواصل والدعم، وخطأ ظاهر عند فشل التبديل.
-// طلبات المعلن لها مهلة حتى لا يعلّق الضغط بصمت على شبكة ضعيفة.
+// قرار مصطفى: لا زر «أنا صاحب الإعلان» في الإعلان ولا بديل صغير؛
+// الدخول بواتساب من صفحة تسجيل الدخول فقط، برقم يدخله المعلن.
 assert.equal(serviceSource.includes("AbortController"), true);
 assert.equal(serviceSource.includes("advertiserAccessTimeoutMs"), true);
 assert.equal(serviceSource.includes("انتهت مهلة الاتصال بالخادم"), true);
-const advertiserButtonSource = readFileSync(
-  new URL("../src/app/components/AdvertiserAccessButton.jsx", import.meta.url),
+assert.equal(
+  existsSync(new URL("../src/app/components/AdvertiserAccessButton.jsx", import.meta.url)),
+  false
+);
+const detailInfoSource = readFileSync(
+  new URL("../src/app/pages/DetailInfoTab.jsx", import.meta.url),
   "utf8"
 );
-assert.equal(advertiserButtonSource.includes("createPortal"), true);
-assert.equal(advertiserButtonSource.includes("document.body"), true);
-assert.equal(advertiserButtonSource.includes("جارٍ فتح إعلاناتي"), true);
-assert.equal(advertiserButtonSource.includes("جارٍ فتح إدارة الإعلانات"), true);
-assert.equal(advertiserButtonSource.includes('role="alert"'), true);
-assert.equal(advertiserButtonSource.includes("forgetAdvertiserAccessPhone(phone)"), true);
-assert.equal(advertiserButtonSource.includes('navigate("/my-advertiser-listings")'), false);
+assert.equal(detailInfoSource.includes("AdvertiserAccessButton"), false);
+assert.equal(detailInfoSource.includes("أنا صاحب الإعلان"), false);
+const loginPageSource = readFileSync(
+  new URL("../src/app/pages/LoginPage.jsx", import.meta.url),
+  "utf8"
+);
+assert.equal(loginPageSource.includes("تسجيل الدخول بواتساب"), true);
+assert.equal(
+  loginPageSource.includes(
+    "أدخل رقم واتساب الموجود في إعلانك. سيصل رابط الدخول إلى واتسابك"
+  ),
+  true
+);
+assert.equal(loginPageSource.includes("طلب رابط الدخول بواتساب"), true);
+assert.equal(loginPageSource.includes('advertiserAccessRequest("session_status", { probe_only: true })'), true);
+assert.equal(loginPageSource.includes("switchToAdvertiserIdentity()"), true);
+assert.equal(loginPageSource.includes("انتهت جلسة واتساب على هذا الجهاز"), true);
+assert.equal(loginPageSource.includes("requestAdvertiserAccess(normalized)"), true);
+// طلب تسجيل الدخول يحمل الرقم فقط، بلا listing_id، والخادم ينشئه
+// بلا إعلان مصدر ولا ينشئ طلباً لرقم بلا إعلانات، مع رد عام واحد.
+assert.equal(serviceSource.includes("phone: normalizeAdvertiserPhone(phone)"), true);
+assert.equal(serviceSource.includes("listing_id: listingId"), false);
+const publicRequestSource = advertiserApiSource.slice(
+  advertiserApiSource.indexOf("async function publicRequest"),
+  advertiserApiSource.indexOf("async function fetchAllListingPhoneCounts")
+);
+assert.equal(publicRequestSource.includes("normalizeAdvertiserPhone(body?.phone)"), true);
+assert.equal(publicRequestSource.includes("phoneHasListings(phone)"), true);
+assert.equal(publicRequestSource.includes("source_listing_id: null"), true);
+assert.equal(publicRequestSource.includes("source_listing_id: listing.id"), false);
+assert.equal(publicRequestSource.includes("listingId: null"), true);
+assert.equal(
+  advertiserApiSource.includes(
+    "إن كان هذا الرقم موجوداً في إعلان على طابو أخضر، سيصل رابط الدخول إلى واتسابه بعد مراجعة الإدارة"
+  ),
+  true
+);
+assert.equal(advertiserPageSource.includes("أنا صاحب الإعلان"), false);
+assert.equal(
+  advertiserPageSource.includes("تسجيل الدخول ← تسجيل الدخول بواتساب"),
+  true
+);
 const profileSource = readFileSync(
   new URL("../src/app/pages/ProfilePage.jsx", import.meta.url),
   "utf8"

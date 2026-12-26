@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { C } from "../../shared/constants/colors.js";
 import { StarRating } from "../../shared/components/common/Badges.jsx";
 import { OwnershipReportModal } from "../components/modals.jsx";
-import AdvertiserAccessButton from "../components/AdvertiserAccessButton.jsx";
 
 const IX = {
   wrap: {
@@ -531,7 +530,6 @@ export default function DetailInfoTab({
         </button>
       )}
 
-      <AdvertiserAccessButton item={item} user={user} DC={DC} />
 
       <button
         type="button"
