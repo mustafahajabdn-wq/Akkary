@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import SellerProfilePage from "../pages/SellerProfilePage.jsx";
 import PageLoader from "../../shared/components/ui/PageLoader.jsx";
 import { fetchSellerProfile } from "../services/profileService.js";
+import { publicSellerName, sellerInitial } from "../../shared/utils/sellerDisplay.js";
 
 function ErrorView({ message, setPage }) {
   const sx = {
@@ -71,13 +72,7 @@ function ErrorView({ message, setPage }) {
 }
 
 function cleanName(value) {
-  const name = String(value || "").trim();
-
-  if (!name) return "";
-  if (name === "مستخدم") return "";
-  if (name.toLowerCase() === "user") return "";
-
-  return name;
+  return publicSellerName(value);
 }
 
 function getYearFromDate(value) {
@@ -172,6 +167,7 @@ function buildSellerObject({ userId, profile, listingSeller }) {
     id: finalId,
 
     sellerName: finalName,
+    sellerInit: sellerInitial(finalName),
     seller: finalName,
     name: finalName,
 
