@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import {
   ADVERTISER_ACCESS_LIMITS,
   adminListingLinkState,
+  BLABLADAR_OFFICIAL_ACCOUNT_ID,
   buildAdvertiserAccessWhatsAppMessage,
   canRenewListing,
   canToggleListing,
@@ -1224,6 +1225,44 @@ assert.deepEqual(
   { kind: "admin", phone: "963944301503" },
   "إعلان حساب الإدارة: الرقم الأخضر وزر إرسال جلسة"
 );
+assert.deepEqual(
+  classifyAdminListingOwner({
+    listing: { ...whatsappSellerListing, user_id: BLABLADAR_OFFICIAL_ACCOUNT_ID },
+    profile: {
+      id: BLABLADAR_OFFICIAL_ACCOUNT_ID,
+      name: "BlaBlaDar",
+      role: "user",
+      verified: true,
+    },
+    authUser: {
+      id: BLABLADAR_OFFICIAL_ACCOUNT_ID,
+      email: "blabladar@example.com",
+      identities: [{ provider: "google" }],
+      app_metadata: { provider: "google", providers: ["google"] },
+    },
+  }),
+  { kind: "admin", phone: "963944301503" },
+  "إعلان حساب BlaBlaDar الرسمي ولو دوره user: الرقم الأخضر وزر إرسال جلسة"
+);
+assert.deepEqual(
+  classifyAdminListingOwner({
+    listing: { ...whatsappSellerListing, user_id: "blabladar-impersonator" },
+    profile: {
+      id: "blabladar-impersonator",
+      name: "BlaBlaDar",
+      role: "user",
+      verified: true,
+    },
+    authUser: {
+      id: "blabladar-impersonator",
+      email: "seller@example.com",
+      identities: [{ provider: "google" }],
+      app_metadata: { provider: "google", providers: ["google"] },
+    },
+  }),
+  { kind: "google_email", phone: "" },
+  "اسم BlaBlaDar وحده من حساب Google آخر: لا رقم ولا زر"
+);
 assert.equal(
   classifyAdminListingOwner({
     listing: { ...whatsappSellerListing, user_id: "admin-owner", phone: "0999999999" },
@@ -1297,20 +1336,17 @@ assert.equal(
 );
 
 const advertiserWhatsAppMessage = buildAdvertiserAccessWhatsAppMessage({
-  accessUrl: "https://www.blabladar.com/advertiser-access?token=test",
-  linkDays: 30,
+  accessUrl: "https://www.blabladar.com/advertiser-access?token=TEST_LINK",
 });
 assert.equal(
-  advertiserWhatsAppMessage.includes("إعلانك العقاري منشور على تطبيق طابو أخضر"),
-  true
+  advertiserWhatsAppMessage,
+  "السلام عليكم، إعلانك العقاري منشور على تطبيق طابو أخضر.\n" +
+    "هذا رابط لتعديل إعلانك أو سعره أو حذفه،\n" +
+    "أو حذف رقمك نهائياً من التطبيق:\n" +
+    "\n" +
+    "https://www.blabladar.com/advertiser-access?token=TEST_LINK",
+  "رسالة واتساب الجاهزة حرفياً كما حددها مصطفى، بلا مدة أو تحذير"
 );
-assert.equal(
-  advertiserWhatsAppMessage.includes("رابط خاص برقم واتسابك لإدارة حسابك"),
-  true
-);
-assert.equal(advertiserWhatsAppMessage.includes("حذف رقمك نهائياً"), true);
-assert.equal(advertiserWhatsAppMessage.includes("الرابط صالح شهر"), true);
-assert.equal(advertiserWhatsAppMessage.includes("لا تشاركه مع أحد"), true);
 assert.equal(
   `https://wa.me/963944301503?text=${encodeURIComponent(advertiserWhatsAppMessage)}`
     .startsWith("https://wa.me/963944301503?text="),
