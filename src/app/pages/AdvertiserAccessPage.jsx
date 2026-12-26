@@ -450,7 +450,7 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
         {alert}
         {!token && !hasSession && !checkingSession && (
           <div style={{ color: DC.danger, fontWeight: 800, lineHeight: 1.8 }}>
-            الرابط ناقص. افتح الرابط كما وصلك في واتساب، أو اطلب رابطاً جديداً من تسجيل الدخول ← تسجيل الدخول بواتساب.
+            الرابط ناقص. افتح رابط الجلسة كما وصلك من إدارة طابو أخضر، أو تواصل مع الإدارة ليرسل لك رابطاً جديداً.
           </div>
         )}
         <button
@@ -528,12 +528,11 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
           <div style={{ fontSize: 36 }}>📱</div>
           <div style={{ fontWeight: 900, fontSize: 16 }}>لا توجد جلسة تعديل على هذا الهاتف</div>
           <p style={{ color: DC.text2, fontSize: 13.5 }}>
-            اذهب إلى تسجيل الدخول واختر «تسجيل الدخول بواتساب»، ثم أدخل
-            رقم واتساب الموجود في إعلانك. سيصل رابط سري إلى واتسابك بعد
-            مراجعة الإدارة، دون إيميل أو كلمة مرور.
+            افتح رابط الجلسة الذي أرسلته لك إدارة طابو أخضر. إن لم يصلك
+            الرابط أو انتهت مدته، تواصل مع الإدارة ليرسل لك رابط جلسة جديداً.
           </p>
-          <button type="button" onClick={() => navigate("/login")} style={{ ...buttonStyle(true), padding: "12px 22px" }}>
-            تسجيل الدخول بواتساب
+          <button type="button" onClick={() => navigate("/")} style={{ ...buttonStyle(true), padding: "12px 22px" }}>
+            العودة إلى طابو أخضر
           </button>
         </div>
       )}

@@ -539,11 +539,13 @@ const serviceSource = readFileSync(
 assert.equal(serviceSource.includes("auth.setSession"), true);
 assert.equal(serviceSource.includes("switch_identity"), true);
 
-// قرار مصطفى: لا زر «أنا صاحب الإعلان» في الإعلان ولا بديل صغير؛
-// الدخول بواتساب من صفحة تسجيل الدخول فقط، برقم يدخله المعلن.
+// قرار مصطفى الأخير: تسجيل الدخول كما كان Google/إيميل فقط، ولا زر
+// «أنا صاحب الإعلان» في الإعلان؛ من يريد تعديل إعلانه ترسل له الإدارة
+// رابط جلسة من «كل الإعلانات» أو صفحة طلبات المعلنين وكفى.
 assert.equal(serviceSource.includes("AbortController"), true);
 assert.equal(serviceSource.includes("advertiserAccessTimeoutMs"), true);
 assert.equal(serviceSource.includes("انتهت مهلة الاتصال بالخادم"), true);
+assert.equal(serviceSource.includes("requestAdvertiserAccess"), false);
 assert.equal(
   existsSync(new URL("../src/app/components/AdvertiserAccessButton.jsx", import.meta.url)),
   false
@@ -558,40 +560,31 @@ const loginPageSource = readFileSync(
   new URL("../src/app/pages/LoginPage.jsx", import.meta.url),
   "utf8"
 );
-assert.equal(loginPageSource.includes("تسجيل الدخول بواتساب"), true);
-assert.equal(
-  loginPageSource.includes(
-    "أدخل رقم واتساب الموجود في إعلانك. سيصل رابط الدخول إلى واتسابك"
-  ),
-  true
-);
-assert.equal(loginPageSource.includes("طلب رابط الدخول بواتساب"), true);
-assert.equal(loginPageSource.includes('advertiserAccessRequest("session_status", { probe_only: true })'), true);
-assert.equal(loginPageSource.includes("switchToAdvertiserIdentity()"), true);
-assert.equal(loginPageSource.includes("انتهت جلسة واتساب على هذا الجهاز"), true);
-assert.equal(loginPageSource.includes("requestAdvertiserAccess(normalized)"), true);
-// طلب تسجيل الدخول يحمل الرقم فقط، بلا listing_id، والخادم ينشئه
-// بلا إعلان مصدر ولا ينشئ طلباً لرقم بلا إعلانات، مع رد عام واحد.
-assert.equal(serviceSource.includes("phone: normalizeAdvertiserPhone(phone)"), true);
-assert.equal(serviceSource.includes("listing_id: listingId"), false);
-const publicRequestSource = advertiserApiSource.slice(
-  advertiserApiSource.indexOf("async function publicRequest"),
-  advertiserApiSource.indexOf("async function fetchAllListingPhoneCounts")
-);
-assert.equal(publicRequestSource.includes("normalizeAdvertiserPhone(body?.phone)"), true);
-assert.equal(publicRequestSource.includes("phoneHasListings(phone)"), true);
-assert.equal(publicRequestSource.includes("source_listing_id: null"), true);
-assert.equal(publicRequestSource.includes("source_listing_id: listing.id"), false);
-assert.equal(publicRequestSource.includes("listingId: null"), true);
+assert.equal(loginPageSource.includes("المتابعة بحساب Google"), true);
+assert.equal(loginPageSource.includes("البريد الإلكتروني"), true);
+assert.equal(loginPageSource.includes("تسجيل الدخول بواتساب"), false);
+assert.equal(loginPageSource.includes("طلب رابط الدخول بواتساب"), false);
+assert.equal(loginPageSource.includes("واتساب"), false);
+assert.equal(loginPageSource.includes("advertiserAccessService"), false);
+assert.equal(loginPageSource.includes('method === "whatsapp"'), false);
+// لا باب خفي: action=request معطّل خادمياً ولا ينشئ طلباً، بينما توليد
+// الإدارة وتبادل رابط الجلسة والجلسات الحالية باقية.
+assert.equal(advertiserApiSource.includes("async function publicRequest"), false);
+assert.equal(advertiserApiSource.includes("login_whatsapp"), false);
 assert.equal(
   advertiserApiSource.includes(
-    "إن كان هذا الرقم موجوداً في إعلان على طابو أخضر، سيصل رابط الدخول إلى واتسابه بعد مراجعة الإدارة"
+    'fail(410, "طلب رابط الجلسة من صفحة الدخول متوقف؛ تواصل مع إدارة طابو أخضر ليرسل لك رابط جلسة.")'
   ),
   true
 );
+assert.equal(advertiserApiSource.includes('action === "admin_listing_generate_link"'), true);
+assert.equal(advertiserApiSource.includes('action === "admin_generate_link"'), true);
+assert.equal(advertiserApiSource.includes('action === "exchange"'), true);
+assert.equal(advertiserApiSource.includes('action === "session_status"'), true);
 assert.equal(advertiserPageSource.includes("أنا صاحب الإعلان"), false);
+assert.equal(advertiserPageSource.includes("تسجيل الدخول بواتساب"), false);
 assert.equal(
-  advertiserPageSource.includes("تسجيل الدخول ← تسجيل الدخول بواتساب"),
+  advertiserPageSource.includes("تواصل مع الإدارة ليرسل لك رابط جلسة جديداً"),
   true
 );
 const profileSource = readFileSync(
@@ -1144,7 +1137,7 @@ assert.equal(
   advertiserApiSource.includes('request.status === "linked" ? "linked" : "sent"'),
   true
 );
-assert.equal(advertiserApiSource.includes("request_reopened_link_expired"), true);
+assert.equal(advertiserApiSource.includes("request_reopened_link_expired"), false);
 assert.equal(advertiserApiSource.includes("active_link_last_used_at"), true);
 const adminAdvertiserPageSource = readFileSync(
   new URL("../src/admin/pages/AdminAdvertiserAccessPage.jsx", import.meta.url),

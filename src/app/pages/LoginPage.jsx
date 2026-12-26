@@ -14,14 +14,7 @@ import {
   startGoogleAuthMeasurement,
 } from "../services/authService.js";
 import { fetchAppSetting } from "../services/propertyService.js";
-import {
-  advertiserAccessRequest,
-  clearAdvertiserSessionCache,
-  getCachedAdvertiserSession,
-  normalizeAdvertiserPhone,
-  requestAdvertiserAccess,
-  switchToAdvertiserIdentity,
-} from "../services/advertiserAccessService.js";
+
 
 export const SSX = {
   page: {
@@ -108,44 +101,6 @@ export function getLoginStyles(DC) {
       justifyContent: "center",
       gap: 10,
       boxShadow: "0 2px 8px rgba(0,0,0,0.06)",
-    },
-    whatsappBtn: {
-      width: "100%",
-      padding: "13px",
-      borderRadius: 14,
-      border: "1.5px solid #128C4B",
-      background: "#E9F8EF",
-      color: "#075E35",
-      fontSize: 14,
-      fontWeight: 900,
-      cursor: "pointer",
-      fontFamily: "inherit",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 9,
-      boxShadow: "0 2px 8px rgba(18,140,75,0.10)",
-    },
-    whatsappBtnActive: {
-      background: "#128C4B",
-      color: "white",
-    },
-    whatsappHint: {
-      fontSize: 12,
-      color: DC.text2,
-      lineHeight: 1.8,
-      marginBottom: 12,
-    },
-    whatsappSuccess: {
-      color: "#075E35",
-      background: "#E9F8EF",
-      border: "1px solid #BDE8CC",
-      borderRadius: 12,
-      padding: "11px 12px",
-      fontSize: 13,
-      fontWeight: 700,
-      lineHeight: 1.8,
-      marginBottom: 12,
     },
     dividerLine: { flex: 1, height: 1, background: DC.border },
     dividerText: { fontSize: 11, fontWeight: 600, color: DC.text3 },
@@ -405,15 +360,6 @@ function LoginPage({ setPage, setUser, DC = C }) {
   const [termsAccepted, setTermsAccepted] = useState(() => localStorage.getItem("terms_accepted") === "1");
   const [showGoogleTerms, setShowGoogleTerms] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [whatsappPhone, setWhatsappPhone] = useState("");
-  const [whatsappLoading, setWhatsappLoading] = useState(false);
-  const [whatsappError, setWhatsappError] = useState("");
-  const [whatsappSuccess, setWhatsappSuccess] = useState("");
-  const [advertiserSession, setAdvertiserSession] = useState(() =>
-    getCachedAdvertiserSession()
-  );
-  const [advertiserSessionExpired, setAdvertiserSessionExpired] = useState(false);
-
   const r0 = useRef(null);
   const r1 = useRef(null);
   const r2 = useRef(null);
@@ -471,51 +417,14 @@ function LoginPage({ setPage, setUser, DC = C }) {
   }, []);
 
   useEffect(() => {
-    if (method === "whatsapp") return;
-    if (method === "phone" && !authMethods.phone) {
-      setMethod(authMethods.email ? "email" : "whatsapp");
+    if (method === "phone" && !authMethods.phone && authMethods.email) {
+      setMethod("email");
     }
 
     if (method === "email" && !authMethods.email && authMethods.phone) {
       setMethod("phone");
-    } else if (method === "email" && !authMethods.email && !authMethods.phone) {
-      setMethod("whatsapp");
     }
   }, [authMethods.email, authMethods.phone, method]);
-
-  // فحص جلسة واتساب المحفوظة دون تبديل الحساب الحالي تلقائياً.
-  // التبديل يحدث فقط عندما يضغط المستخدم «تسجيل الدخول بواتساب».
-  useEffect(() => {
-    let alive = true;
-    const cached = getCachedAdvertiserSession();
-    advertiserAccessRequest("session_status", { probe_only: true })
-      .then(data => {
-        if (!alive) return;
-        if (data?.authenticated && data.phone) {
-          setAdvertiserSession({
-            authenticated: true,
-            phone: data.phone,
-            phone_local: data.phone_local || "",
-          });
-          setAdvertiserSessionExpired(false);
-        } else {
-          setAdvertiserSession(null);
-          if (cached?.phone) {
-            clearAdvertiserSessionCache();
-            setAdvertiserSessionExpired(true);
-          }
-        }
-      })
-      .catch(() => {
-        if (!alive) return;
-        // تعذر الفحص لا يعني انتهاء الجلسة؛ عند الضغط نعيد المحاولة
-        // عبر switch_identity ونعرض الخطأ الحقيقي إن فشل.
-        setAdvertiserSession(cached);
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   useEffect(() => {
     const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
@@ -795,67 +704,6 @@ function LoginPage({ setPage, setUser, DC = C }) {
   }, [otp, otpRefs]);
 
 
-  const openWhatsappLogin = useCallback(async () => {
-    if (whatsappLoading) return;
-    setError("");
-    setWhatsappError("");
-    setWhatsappSuccess("");
-
-    // جلسة محفوظة على الجهاز: افتح الحساب مباشرة بدل طلب جديد.
-    // إن انتهت بين الفحص والضغط، اعرض نموذج طلب رابط جديد.
-    if (advertiserSession?.phone) {
-      setWhatsappLoading(true);
-      try {
-        await switchToAdvertiserIdentity();
-        navigate("/profile", { replace: true });
-        return;
-      } catch (err) {
-        if (err?.status === 401) {
-          clearAdvertiserSessionCache();
-          setAdvertiserSession(null);
-          setAdvertiserSessionExpired(true);
-        } else {
-          setWhatsappError(
-            err?.message || "تعذر فتح حساب واتساب الآن؛ تحقق من الإنترنت وحاول مجدداً."
-          );
-        }
-      } finally {
-        setWhatsappLoading(false);
-      }
-    }
-    setMethod("whatsapp");
-  }, [advertiserSession, navigate, whatsappLoading]);
-
-  const requestWhatsappLogin = useCallback(async () => {
-    if (whatsappLoading) return;
-    const normalized = normalizeAdvertiserPhone(whatsappPhone);
-    if (!normalized) {
-      setWhatsappError(
-        "أدخل رقم واتساب صحيحاً: السوري بصيغة 09xxxxxxxx، أو أي رقم دولي بمفتاح الدولة مثل +49... . الرقم المحلي الأجنبي الذي يبدأ بصفر يحتاج مفتاح دولته."
-      );
-      setWhatsappSuccess("");
-      return;
-    }
-    setWhatsappLoading(true);
-    setWhatsappError("");
-    setWhatsappSuccess("");
-    try {
-      const data = await requestAdvertiserAccess(normalized);
-      setWhatsappSuccess(
-        data?.message ||
-          "تم استلام الطلب. إن كان هذا الرقم موجوداً في إعلان على طابو أخضر، سيصل رابط الدخول إلى واتسابه بعد مراجعة الإدارة."
-      );
-    } catch (err) {
-      setWhatsappError(
-        err?.setupRequired
-          ? "خدمة تسجيل الدخول بواتساب غير مفعّلة بعد؛ حاول لاحقاً أو تواصل مع إدارة طابو أخضر."
-          : err?.message || "تعذر إرسال الطلب الآن؛ حاول مرة أخرى."
-      );
-    } finally {
-      setWhatsappLoading(false);
-    }
-  }, [whatsappLoading, whatsappPhone]);
-
   const availableMethods = [
     authMethods.email ? ["email", "📧 إيميل"] : null,
     authMethods.phone ? ["phone", "📱 هاتف"] : null,
@@ -943,38 +791,12 @@ function LoginPage({ setPage, setUser, DC = C }) {
             {authMethods.google && (
               <button
                 onClick={loginWithGoogle}
-                disabled={loading || whatsappLoading}
+                disabled={loading}
                 style={{ ...sx.googleBtn, marginBottom: 10 }}
               >
                 {GoogleIcon}
                 المتابعة بحساب Google
               </button>
-            )}
-
-            <button
-              type="button"
-              onClick={openWhatsappLogin}
-              disabled={loading || whatsappLoading}
-              aria-pressed={method === "whatsapp"}
-              style={{
-                ...sx.whatsappBtn,
-                ...(method === "whatsapp" ? sx.whatsappBtnActive : {}),
-                opacity: loading || whatsappLoading ? 0.72 : 1,
-              }}
-            >
-              <span aria-hidden="true">💬</span>
-              {whatsappLoading && advertiserSession?.phone
-                ? "جارٍ فتح حساب واتساب…"
-                : "تسجيل الدخول بواتساب"}
-            </button>
-            {advertiserSession?.phone && (
-              <div style={{ ...sx.whatsappHint, marginTop: 8, marginBottom: 0, textAlign: "center" }}>
-                جلسة محفوظة لرقم واتساب{" "}
-                <span dir="ltr">
-                  {advertiserSession.phone_local || "+" + advertiserSession.phone}
-                </span>
-                {" "}— اضغط لفتح حسابك مباشرة.
-              </div>
             )}
 
             {(authMethods.email || authMethods.phone) && (
@@ -1005,57 +827,6 @@ function LoginPage({ setPage, setUser, DC = C }) {
         )}
 
 
-
-        {step === 1 && method === "whatsapp" && (
-          <div>
-            <div style={sx.sectionTitle}>تسجيل الدخول بواتساب 💬</div>
-            {advertiserSessionExpired && (
-              <div style={sx.error}>
-                انتهت جلسة واتساب على هذا الجهاز؛ أدخل رقمك لطلب رابط دخول جديد.
-              </div>
-            )}
-            <div style={sx.whatsappHint}>
-              أدخل رقم واتساب الموجود في إعلانك. سيصل رابط الدخول إلى واتسابك
-              بعد مراجعة الإدارة، دون إيميل أو كلمة مرور.
-            </div>
-            <input
-              value={whatsappPhone}
-              onChange={e => {
-                setWhatsappPhone(e.target.value);
-                setWhatsappError("");
-                setWhatsappSuccess("");
-              }}
-              onKeyDown={e => {
-                if (e.key === "Enter") requestWhatsappLogin();
-              }}
-              placeholder="09xxxxxxxx أو +9639xxxxxxxx أو +49..."
-              type="tel"
-              inputMode="tel"
-              autoComplete="tel"
-              dir="ltr"
-              style={{ ...sx.field, textAlign: "left" }}
-              aria-label="رقم واتساب الموجود في إعلانك"
-            />
-            {whatsappError && (
-              <div role="alert" style={sx.error}>{whatsappError}</div>
-            )}
-            {whatsappSuccess && (
-              <div role="status" style={sx.whatsappSuccess}>✅ {whatsappSuccess}</div>
-            )}
-            <button
-              type="button"
-              onClick={requestWhatsappLogin}
-              disabled={whatsappLoading}
-              style={{
-                ...sx.primaryBtn,
-                background: "#128C4B",
-                opacity: whatsappLoading ? 0.72 : 1,
-              }}
-            >
-              {whatsappLoading ? "جارٍ إرسال الطلب…" : "طلب رابط الدخول بواتساب"}
-            </button>
-          </div>
-        )}
 
         {step === 1 && method === "email" && authMethods.email && (
           <div>

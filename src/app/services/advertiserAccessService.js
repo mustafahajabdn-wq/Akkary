@@ -117,13 +117,6 @@ export async function advertiserAccessRequest(action, payload = {}, options = {}
   }
 }
 
-export function requestAdvertiserAccess(phone) {
-  return advertiserAccessRequest("request", {
-    phone: normalizeAdvertiserPhone(phone) || String(phone || "").trim(),
-    device_id: getAnonymousDeviceId(),
-  });
-}
-
 export function exchangeAdvertiserAccessToken(token) {
   return advertiserAccessRequest("exchange", {
     token,

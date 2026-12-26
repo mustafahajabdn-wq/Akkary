@@ -5,7 +5,7 @@ import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import { C } from "../../shared/constants/colors.js";
 import { S } from "../../shared/styles/primitives.js";
 
-// طلبات «تسجيل الدخول بواتساب» وإرسال الرابط من بطاقة الإدارة،
+// طلبات جلسات المعلنين القائمة وإرسال الرابط من بطاقة الإدارة،
 // للمدير الكامل فقط. الطلب وحده لا يرسل شيئاً تلقائياً؛ هنا يولّد المدير رابطاً سرياً ويفتح
 // واتسابه العادي برسالة جاهزة، ثم يؤكد الإرسال بخطوة منفصلة حتى
 // يبدأ قفل 30 يوماً من الإرسال الفعلي لا من مجرد فتح واتساب.
@@ -362,7 +362,7 @@ export default function AdminAdvertiserAccessPage({ setPage, DC = C, user }) {
                           <Link to={`/listing/${request.source_listing_id}`} style={{ color: DC.primary, fontWeight: 900, textDecoration: "none", lineHeight: 1.6 }}>
                             {request.source_listing_title || `إعلان #${request.source_listing_id}`}
                           </Link>
-                        ) : "طلب من تسجيل الدخول بواتساب"}
+                        ) : "طلب سابق بلا إعلان مصدر"}
                         <div style={{ color: DC.text2, fontSize: 10.5, marginTop: 4 }}>
                           أول طلب {formatDateTime(request.first_requested_at)}
                         </div>
