@@ -6,6 +6,7 @@ import {
   canToggleListing,
   chooseListingPhone,
   classifyPhoneListings,
+  advertiserIdentityUserFromResult,
   authAdminDiagnostic,
   canOpenAdvertiserArea,
   decideAccessRequest,
@@ -21,6 +22,7 @@ import {
   linkTokenExpiresAt,
   listingBelongsToPhone,
   normalizeLinkTokenDays,
+  parseAdvertiserIdentityLinkResult,
   planAdminRequestDeletion,
   displayAdvertiserPhone,
   normalizeAdvertiserPhone,
@@ -467,6 +469,62 @@ assert.deepEqual(
   { stage: "generate_link", status: 500, code: "unknown" }
 );
 
+// شكل generate_link الحقيقي حرفياً: حقول المستخدم في المستوى الأعلى،
+// وhashed_token داخل properties، ولا يوجد data.user أصلاً.
+{
+  const realGenerateLinkResult = {
+    ok: true,
+    status: 200,
+    data: {
+      id: "real-shape-user",
+      email: identityEmail,
+      app_metadata: {
+        provider: "whatsapp",
+        providers: ["whatsapp"],
+        advertiser_whatsapp_phone: identityPhone,
+        advertiser_identity_version: 1,
+      },
+      user_metadata: {
+        name: "معلن واتساب",
+        full_name: "معلن واتساب",
+      },
+      properties: { hashed_token: "hashed-real-shape" },
+    },
+  };
+  assert.equal("user" in realGenerateLinkResult.data, false);
+  const parsed = parseAdvertiserIdentityLinkResult(realGenerateLinkResult);
+  assert.equal(parsed.user.id, "real-shape-user");
+  assert.equal(parsed.user.email, identityEmail);
+  assert.equal(
+    parsed.user.app_metadata.advertiser_whatsapp_phone,
+    identityPhone
+  );
+  assert.equal(parsed.user.user_metadata.name, "معلن واتساب");
+  assert.equal(parsed.hashedToken, "hashed-real-shape");
+  assert.equal(
+    advertiserIdentityUserFromResult(realGenerateLinkResult).id,
+    "real-shape-user"
+  );
+}
+
+// الشكل المغلف القديم data.user ما يزال مقبولاً.
+{
+  const parsed = parseAdvertiserIdentityLinkResult({
+    ok: true,
+    status: 200,
+    data: {
+      user: {
+        id: "wrapped-user",
+        app_metadata: { advertiser_whatsapp_phone: identityPhone },
+        user_metadata: { name: "معلن واتساب" },
+      },
+      hashed_token: "hashed-wrapped",
+    },
+  });
+  assert.equal(parsed.user.id, "wrapped-user");
+  assert.equal(parsed.hashedToken, "hashed-wrapped");
+}
+
 // أول مرة: إنشاء بعلامة الرقم وكلمة مرور عشوائية، ثم رابط.
 {
   const calls = [];
@@ -482,11 +540,14 @@ assert.deepEqual(
             ok: true,
             status: 200,
             data: {
-              user: {
-                id: "new-user",
-                app_metadata: { advertiser_whatsapp_phone: identityPhone },
+              id: "new-user",
+              email: identityEmail,
+              app_metadata: {
+                provider: "whatsapp",
+                advertiser_whatsapp_phone: identityPhone,
               },
-              hashed_token: "hashed-new",
+              user_metadata: { name: "معلن واتساب" },
+              properties: { hashed_token: "hashed-new" },
             },
           };
     },
@@ -506,6 +567,11 @@ assert.deepEqual(
   });
   assert.equal(result.created, true);
   assert.equal(result.user.id, "new-user");
+  assert.equal(
+    result.user.app_metadata.advertiser_whatsapp_phone,
+    identityPhone
+  );
+  assert.equal(result.user.user_metadata.name, "معلن واتساب");
   assert.equal(result.hashedToken, "hashed-new");
   assert.deepEqual(calls.map(call => call[0]), ["generate", "create", "generate"]);
   assert.equal(createPayload.email_confirm, true);
@@ -525,10 +591,13 @@ assert.deepEqual(
       ok: true,
       status: 200,
       data: {
-        user: {
-          id: "trusted-user",
-          app_metadata: { advertiser_whatsapp_phone: identityPhone },
+        id: "trusted-user",
+        email: identityEmail,
+        app_metadata: {
+          provider: "whatsapp",
+          advertiser_whatsapp_phone: identityPhone,
         },
+        user_metadata: { name: "معلن واتساب" },
         properties: { hashed_token: "hashed-trusted" },
       },
     }),
@@ -540,6 +609,12 @@ assert.deepEqual(
   });
   assert.equal(result.created, false);
   assert.equal(result.user.id, "trusted-user");
+  assert.equal(
+    result.user.app_metadata.advertiser_whatsapp_phone,
+    identityPhone
+  );
+  assert.equal(result.user.user_metadata.name, "معلن واتساب");
+  assert.equal(result.hashedToken, "hashed-trusted");
   assert.equal(creates, 0);
 }
 
@@ -553,8 +628,11 @@ assert.deepEqual(
       ok: true,
       status: 200,
       data: {
-        user: { id: "precreated-user", app_metadata: { provider: "email" } },
-        hashed_token: "hashed-precreated",
+        id: "precreated-user",
+        email: identityEmail,
+        app_metadata: { provider: "email" },
+        user_metadata: { name: "Precreated" },
+        properties: { hashed_token: "hashed-precreated" },
       },
     }),
     createUser: async () => {
@@ -563,7 +641,11 @@ assert.deepEqual(
     randomPassword: () => "unused",
   });
   assert.equal(result.created, false);
+  assert.equal(result.user.id, "precreated-user");
+  assert.equal(result.user.app_metadata.provider, "email");
   assert.equal(result.user.app_metadata.advertiser_whatsapp_phone, undefined);
+  assert.equal(result.user.user_metadata.name, "Precreated");
+  assert.equal(result.hashedToken, "hashed-precreated");
 }
 
 // سباق إنشاء متزامن: create يرد email_exists ثم ينجح الرابط.
@@ -671,6 +753,24 @@ await assert.rejects(
 }
 
 assert.equal(apiSource.includes("ensureAdvertiserIdentityLink"), true);
+assert.equal(
+  apiSource.includes("parseAdvertiserIdentityLinkResult(result)"),
+  true
+);
+assert.equal(
+  apiSource.includes("advertiserIdentityUserFromResult(result)"),
+  true
+);
+assert.equal(
+  apiSource.includes("secureAdvertiserIdentity(phone, first.user)"),
+  true
+);
+assert.equal(
+  apiSource.includes(
+    'body: JSON.stringify({ type: "magiclink", token_hash: link.hashedToken })'
+  ),
+  true
+);
 assert.equal(apiSource.includes('authAdmin("/admin/users"'), true);
 assert.equal(apiSource.includes("advertiser_identity_auth_failure"), true);
 assert.equal(apiSource.includes("switch_identity"), true);
