@@ -16,6 +16,7 @@ import {
   chooseListingPhone,
   classifyPhoneListings,
   decideAccessRequest,
+  decideLinkConfirmation,
   findBannedWord,
   isExpiredAt,
   linkTokenExpiresAt,
@@ -741,11 +742,54 @@ async function adminChangeRequest(req, body, action) {
   return { ok: true, ready: true, request: updated, revoked_sessions: revokedSessions };
 }
 
+async function optionalAdvertiserSession(req, res) {
+  try {
+    return await requireAdvertiserSession(req, res);
+  } catch (error) {
+    if (Number(error?.status) === 401) return null;
+    throw error;
+  }
+}
+
+function existingSessionResult(session) {
+  return {
+    ok: true,
+    ready: true,
+    authenticated: true,
+    already_linked: true,
+    phone: session.phone,
+    phone_local: displayAdvertiserPhone(session.phone),
+    expires_at: session.expires_at,
+    redirect_to: "/my-advertiser-listings",
+  };
+}
+
+async function openExistingSessionIfAny(req, res) {
+  const session = await optionalAdvertiserSession(req, res);
+  return decideLinkConfirmation({
+    tokenStatus: "invalid",
+    hasSession: !!session,
+  }) === "open_session"
+    ? existingSessionResult(session)
+    : null;
+}
+
+async function advertiserSessionStatus(req, res) {
+  assertSameOrigin(req);
+  const session = await optionalAdvertiserSession(req, res);
+  if (!session) {
+    return { ok: true, ready: true, authenticated: false, phone: "", phone_local: "" };
+  }
+  return existingSessionResult(session);
+}
+
 async function exchangeToken(req, res, body) {
   assertSameOrigin(req);
   await ensureReady();
   const token = cleanText(body?.token, 120);
   if (!/^[A-Za-z0-9_-]{32,80}$/.test(token)) {
+    const existing = await openExistingSessionIfAny(req, res);
+    if (existing) return existing;
     fail(400, "رابط التعديل غير صحيح أو منتهٍ. اطلب رابطاً جديداً من صفحة إعلانك.");
   }
   const tokenRow = await fetchOne(
@@ -754,10 +798,14 @@ async function exchangeToken(req, res, body) {
     "تعذر التحقق من رابط التعديل."
   );
   if (!tokenRow || tokenRow.used_at || tokenRow.revoked_at || isExpiredAt(tokenRow.expires_at)) {
+    const existing = await openExistingSessionIfAny(req, res);
+    if (existing) return existing;
     fail(410, "رابط التعديل مستعمل أو منتهٍ. اطلب رابطاً جديداً من صفحة إعلانك.");
   }
   const request = await getRequestById(tokenRow.request_id);
   if (request.status === "blocked" || request.phone !== tokenRow.phone) {
+    const existing = await openExistingSessionIfAny(req, res);
+    if (existing) return existing;
     fail(403, "هذا الرابط لم يعد صالحاً. تواصل مع إدارة طابو أخضر.");
   }
 
@@ -769,6 +817,8 @@ async function exchangeToken(req, res, body) {
     "تعذر تفعيل رابط التعديل."
   );
   if (!usedRows.length) {
+    const existing = await openExistingSessionIfAny(req, res);
+    if (existing) return existing;
     fail(410, "رابط التعديل مستعمل أو منتهٍ. اطلب رابطاً جديداً من صفحة إعلانك.");
   }
 
@@ -1546,6 +1596,7 @@ export default async function handler(req, res) {
     let result;
     if (action === "request") result = await publicRequest(req, body);
     else if (action === "exchange") result = await exchangeToken(req, res, body);
+    else if (action === "session_status") result = await advertiserSessionStatus(req, res);
     else if (action === "dashboard") result = await advertiserDashboard(req, res);
     else if (action === "options") result = await advertiserOptions(req, res);
     else if (action === "update_listing") result = await advertiserUpdateListing(req, res, body);
