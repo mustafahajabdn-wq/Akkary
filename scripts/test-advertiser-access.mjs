@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import {
   ADVERTISER_ACCESS_LIMITS,
+  adminListingLinkState,
+  buildAdvertiserAccessWhatsAppMessage,
   canRenewListing,
   canToggleListing,
   chooseListingPhone,
@@ -14,6 +16,8 @@ import {
   isAuthUserAlreadyExists,
   mintAdvertiserIdentitySessionFlow,
   isAuthUserNotFound,
+  isVerifiedWhatsAppListingSeller,
+  primaryListingAdvertiserPhone,
   decideIdentityState,
   decideLinkConfirmation,
   findOwnershipRisk,
@@ -34,6 +38,7 @@ import {
   sessionExpiresAt,
   stripJpegMetadata,
   validateListingPatch,
+  verifiedWhatsAppSellerPhone,
 } from "../api/_lib/advertiserAccessLogic.js";
 import {
   publicSellerName,
@@ -1153,6 +1158,208 @@ assert.equal(advertiserPageSource.includes("يُستعمل مرة واحدة"), 
 assert.equal(
   advertiserPageSource.includes("يمكن إعادة فتحه بعد تسجيل الخروج"),
   false
+);
+
+// بطاقة «كل الإعلانات»: الرقم الأخضر وزر إرسال الجلسة فقط لمعلن
+// واتساب مرتبط فعلاً، بعلامة app_metadata مطابقة لرقم الإعلان
+// الأساسي. لا اسم «معلن» ولا Google/إيميل ولا مستورد «طابو أخضر»
+// ولا phone2 يكفي.
+const whatsappSellerListing = {
+  id: 7001,
+  user_id: "whatsapp-owner",
+  phone: "0944301503",
+  phone2: "+491701234567",
+};
+const whatsappSellerAuth = {
+  id: "whatsapp-owner",
+  app_metadata: {
+    provider: "whatsapp",
+    advertiser_whatsapp_phone: "963944301503",
+  },
+};
+assert.equal(primaryListingAdvertiserPhone(whatsappSellerListing), "963944301503");
+assert.equal(
+  verifiedWhatsAppSellerPhone({
+    listing: whatsappSellerListing,
+    authUser: whatsappSellerAuth,
+  }),
+  "963944301503"
+);
+assert.equal(
+  isVerifiedWhatsAppListingSeller({
+    listing: whatsappSellerListing,
+    authUser: whatsappSellerAuth,
+  }),
+  true
+);
+assert.equal(
+  verifiedWhatsAppSellerPhone({
+    listing: whatsappSellerListing,
+    authUser: { id: "whatsapp-owner", app_metadata: { provider: "google" } },
+  }),
+  ""
+);
+assert.equal(
+  verifiedWhatsAppSellerPhone({
+    listing: { ...whatsappSellerListing, user_id: "importer" },
+    authUser: { id: "importer", app_metadata: {} },
+  }),
+  ""
+);
+assert.equal(
+  verifiedWhatsAppSellerPhone({
+    listing: { ...whatsappSellerListing, phone: "0999999999" },
+    authUser: {
+      id: "whatsapp-owner",
+      app_metadata: { advertiser_whatsapp_phone: "491701234567" },
+    },
+  }),
+  "",
+  "phone2 لا يرسل جلسة من بطاقة رقمها الأساسي وهمي"
+);
+assert.equal(
+  verifiedWhatsAppSellerPhone({
+    listing: { ...whatsappSellerListing, phone: "01701234567" },
+    authUser: whatsappSellerAuth,
+  }),
+  "",
+  "الرقم المحلي الأجنبي بلا مفتاح دولة لا يظهر ولا يرسل"
+);
+assert.equal(
+  verifiedWhatsAppSellerPhone({
+    listing: whatsappSellerListing,
+    authUser: {
+      id: "another-owner",
+      app_metadata: { advertiser_whatsapp_phone: "963944301503" },
+    },
+  }),
+  ""
+);
+
+const activeListingState = adminListingLinkState({
+  request: { status: "linked", linked_at: "2026-12-26T09:00:00.000Z" },
+  activeToken: {
+    expires_at: "2027-01-02T10:00:00.000Z",
+    used_at: "2026-12-26T09:30:00.000Z",
+    revoked_at: null,
+  },
+  activeSessions: 2,
+  now,
+});
+assert.equal(activeListingState.hasActiveLink, true);
+assert.equal(activeListingState.warnBeforeGenerate, true);
+assert.equal(activeListingState.linked, true);
+assert.equal(
+  adminListingLinkState({
+    request: { status: "blocked" },
+    activeToken: null,
+    activeSessions: 0,
+    now,
+  }).blocked,
+  true
+);
+assert.equal(
+  adminListingLinkState({ request: null, activeToken: null, now })
+    .warnBeforeGenerate,
+  false
+);
+
+const advertiserWhatsAppMessage = buildAdvertiserAccessWhatsAppMessage({
+  accessUrl: "https://www.blabladar.com/advertiser-access?token=test",
+  linkDays: 30,
+});
+assert.equal(
+  advertiserWhatsAppMessage.includes("إعلانك العقاري منشور على تطبيق طابو أخضر"),
+  true
+);
+assert.equal(
+  advertiserWhatsAppMessage.includes("رابط خاص برقم واتسابك لإدارة حسابك"),
+  true
+);
+assert.equal(advertiserWhatsAppMessage.includes("حذف رقمك نهائياً"), true);
+assert.equal(advertiserWhatsAppMessage.includes("الرابط صالح شهر"), true);
+assert.equal(advertiserWhatsAppMessage.includes("لا تشاركه مع أحد"), true);
+assert.equal(
+  `https://wa.me/963944301503?text=${encodeURIComponent(advertiserWhatsAppMessage)}`
+    .startsWith("https://wa.me/963944301503?text="),
+  true
+);
+
+const listingCardSource = readFileSync(
+  new URL("../src/shared/components/common/ListingCard.jsx", import.meta.url),
+  "utf8"
+);
+assert.equal(
+  listingCardSource.includes(
+    'mode === "admin" ? adminAdvertiserAccess : null'
+  ),
+  true,
+  "الرقم والزر لا يظهران في البطاقات العامة"
+);
+assert.equal(listingCardSource.includes("AdminAdvertiserLinkButton"), false);
+const adminListingsSource = readFileSync(
+  new URL("../src/admin/pages/AdminListings.jsx", import.meta.url),
+  "utf8"
+);
+assert.equal(
+  adminListingsSource.includes('action: "admin_listing_whatsapp_sellers"'),
+  true
+);
+assert.equal(
+  adminListingsSource.includes('user?.role === "admin" && whatsappSellers'),
+  true,
+  "المدير المحدود لا يرى الرقم الأخضر أو زر الإرسال"
+);
+const adminLinkButtonSource = readFileSync(
+  new URL("../src/admin/components/AdminAdvertiserLinkButton.jsx", import.meta.url),
+  "utf8"
+);
+assert.equal(adminLinkButtonSource.includes("💬 إرسال رابط"), true);
+assert.equal(adminLinkButtonSource.includes("useState(7)"), true);
+assert.equal(
+  adminLinkButtonSource.includes('action: "admin_listing_link_preview"'),
+  true
+);
+assert.equal(
+  adminLinkButtonSource.indexOf('action: "admin_listing_link_preview"') <
+    adminLinkButtonSource.indexOf('action: "admin_listing_generate_link"'),
+  true,
+  "المعاينة قبل التوليد، وفتح النافذة لا يولد"
+);
+assert.equal(
+  adminLinkButtonSource.includes("توليد رابط جديد سيبطل الرابط السابق فوراً"),
+  true
+);
+assert.equal(adminLinkButtonSource.includes("✓ أرسلت الرسالة"), true);
+assert.equal(
+  adminLinkButtonSource.includes('action: "admin_confirm_sent"'),
+  true
+);
+assert.equal(
+  advertiserApiSource.includes('action === "admin_listing_whatsapp_sellers"'),
+  true
+);
+assert.equal(
+  advertiserApiSource.includes('action === "admin_listing_generate_link"'),
+  true
+);
+const adminListingGenerateSource = advertiserApiSource.slice(
+  advertiserApiSource.indexOf("async function adminListingGenerateLink"),
+  advertiserApiSource.indexOf("async function adminConfirmSent")
+);
+assert.equal(adminListingGenerateSource.includes("requireFullAdmin(req)"), true);
+assert.equal(
+  adminListingGenerateSource.includes("verifiedWhatsAppListing(listing)"),
+  true,
+  "إعادة إثبات هوية واتساب عند التوليد نفسه"
+);
+assert.equal(
+  advertiserApiSource.includes("advertiser_whatsapp_phone"),
+  true
+);
+assert.equal(
+  advertiserApiSource.includes("source: \"admin_listing_card\""),
+  true
 );
 
 console.log("advertiser access tests passed");

@@ -154,7 +154,8 @@ function ListingCard({
   onExtend,
   onApprovePending,
   onRejectPending,
-  onDeletePending
+  onDeletePending,
+  adminAdvertiserAccess = null
 }) {
   const sx = {
     s1: {
@@ -333,7 +334,7 @@ function ListingCard({
             </div>
           </div>
 
-          {cardSettings.showSellerName !== false && mode !== "owner" && <div style={S.rowCenterGap4Overflow}>
+          {(cardSettings.showSellerName !== false || mode === "admin") && mode !== "owner" && <div style={mode === "admin" && adminAdvertiserAccess ? { display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", minWidth: 0 } : S.rowCenterGap4Overflow}>
               <div style={{ ...CC.sellerAvatar(item.accountType, DC), overflow: "hidden" }}>
                 {sellerDisplay.avatarUrl ? (
                   <img
@@ -349,6 +350,8 @@ function ListingCard({
               </span>
 
               {item.verified && <span style={CC.verifiedTick(DC)}>✓</span>}
+
+              {mode === "admin" ? adminAdvertiserAccess : null}
 
               <OfficeBadge type={item.accountType} />
             </div>}

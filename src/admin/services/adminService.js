@@ -729,7 +729,7 @@ function buildListingsQuery({
   listingId = null
 } = {}) {
   let q =
-    "/rest/v1/listings?order=created_at.desc&limit=100&select=id,title,city,district,type,category,price,currency,status,admin_status,views,whatsapp_clicks,phone_clicks,created_at,expires_at,rejection_reason,profiles(name),listing_images(url,is_main)";
+    "/rest/v1/listings?order=created_at.desc&limit=100&select=id,user_id,title,city,district,type,category,price,currency,status,admin_status,views,whatsapp_clicks,phone_clicks,created_at,expires_at,rejection_reason,profiles(id,name,avatar_url,verified,account_type),listing_images(url,is_main)";
 
   const cleanListingId = String(listingId || "").replace(/\D/g, "").replace(/^0+/, "");
 

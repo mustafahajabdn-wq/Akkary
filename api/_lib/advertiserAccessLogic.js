@@ -133,6 +133,63 @@ export function chooseListingPhone(listing) {
   return normalizeAdvertiserPhone(listing?.phone) || normalizeAdvertiserPhone(listing?.phone2);
 }
 
+// إرسال جلسة من بطاقة الإدارة مقصور على الرقم الأساسي فقط؛ phone2
+// قد يخص شخصاً آخر فلا يتحول أبداً إلى هوية صاحب الإعلان الحالي.
+export function primaryListingAdvertiserPhone(listing) {
+  return normalizeAdvertiserPhone(listing?.phone);
+}
+
+// إثبات أن مالك الإعلان الحالي معلن واتساب مرتبط فعلاً: علامة
+// app_metadata التي يكتبها الخادم وحده يجب أن تطابق الرقم الأساسي.
+// اسم «معلن» أو حقل whatsapp في الملف وحدهما لا يكفيان، لذلك لا
+// يظهر الرقم الأخضر لبائع Google/إيميل أو لإعلان مستورد باسم الإدارة.
+export function verifiedWhatsAppSellerPhone({ listing, authUser } = {}) {
+  const phone = primaryListingAdvertiserPhone(listing);
+  if (!phone || !listing?.user_id || !authUser?.id) return "";
+  if (String(listing.user_id) !== String(authUser.id)) return "";
+  const marker = normalizeAdvertiserPhone(
+    authUser?.app_metadata?.advertiser_whatsapp_phone
+  );
+  return marker && marker === phone ? phone : "";
+}
+
+export function isVerifiedWhatsAppListingSeller(input) {
+  return !!verifiedWhatsAppSellerPhone(input);
+}
+
+export function buildAdvertiserAccessWhatsAppMessage({ accessUrl, linkDays } = {}) {
+  const duration = linkTokenDurationLabel(linkDays);
+  return (
+    "السلام عليكم، إعلانك العقاري منشور على تطبيق طابو أخضر. " +
+    "هذا رابط خاص برقم واتسابك لإدارة حسابك وتعديل إعلانك أو حذفه، " +
+    "أو حذف رقمك نهائياً من التطبيق:\n" +
+    `${accessUrl}\n` +
+    `الرابط صالح ${duration} ويمكن إعادة فتحه طوال مدته، فلا تشاركه مع أحد.`
+  );
+}
+
+export function adminListingLinkState({
+  request = null,
+  activeToken = null,
+  activeSessions = 0,
+  now = new Date(),
+} = {}) {
+  const hasActiveLink = isActiveLinkToken(activeToken, now);
+  const sessions = Math.max(0, Number(activeSessions || 0));
+  return {
+    blocked: request?.status === "blocked",
+    hasActiveLink,
+    activeLinkExpiresAt: hasActiveLink ? activeToken.expires_at : null,
+    activeLinkLastUsedAt: hasActiveLink ? activeToken.used_at || null : null,
+    activeSessions: sessions,
+    linked:
+      request?.status === "linked" || !!request?.linked_at || sessions > 0,
+    // توليد رابط جديد يلغي السابق دائماً؛ التحذير واجب إن وجد رابط
+    // فعّال أو جلسة مرتبطة قد يعتمد صاحبها على الرابط السابق.
+    warnBeforeGenerate: hasActiveLink || sessions > 0 || !!request?.linked_at,
+  };
+}
+
 // تصنيف حذف الرقم نهائياً: الإعلان الذي رقمه الأساسي هو رقم الجلسة
 // يُحذف كله، أما ظهور الرقم phone2 فقط في إعلان غيره فيُزال منه فقط.
 export function classifyPhoneListings(listings = [], phone) {

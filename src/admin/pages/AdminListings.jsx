@@ -3,6 +3,8 @@ import React, { useEffect, useState } from "react";
 import { C } from "../../shared/constants/colors.js";
 import { IslamicPattern, Wave } from "../../shared/components/icons.jsx";
 import { ListingCard } from "../../shared/components/common/ListingCard.jsx";
+import AdminAdvertiserLinkButton from "../components/AdminAdvertiserLinkButton.jsx";
+import { adminFetchJson } from "../services/adminApi.js";
 import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import {
   approveAdminListing,
@@ -121,6 +123,7 @@ export default function AdminListings({
   }
 
   const [listings, setListings] = useState([]);
+  const [whatsappSellers, setWhatsappSellers] = useState({});
   const [visibleCount, setVisibleCount] = useState(PAGE_STEP);
   const [loading, setLoading] = useState(true);
   const initialSearch = cleanListingSearch(
@@ -159,10 +162,28 @@ export default function AdminListings({
         timeFilter,
         listingId: listingIdSearch,
       });
-      setListings(await enrichAdminListingsEngagement(data));
+      const enriched = await enrichAdminListingsEngagement(data);
+      setListings(enriched);
+
+      // الرقم الأخضر وزر إرسال الجلسة للمدير الكامل فقط، وفقط لمن
+      // يثبت الخادم أن مالكه الحالي معلن واتساب مرتبط برقمه الأساسي.
+      if (user?.role === "admin" && enriched.length) {
+        try {
+          const verified = await adminFetchJson("/api/advertiser-access", {
+            action: "admin_listing_whatsapp_sellers",
+            listing_ids: enriched.map(listing => listing.id),
+          });
+          setWhatsappSellers(verified.sellers || {});
+        } catch {
+          setWhatsappSellers({});
+        }
+      } else {
+        setWhatsappSellers({});
+      }
     } catch (error) {
       console.error("Failed to load admin listings:", error);
       setListings([]);
+      setWhatsappSellers({});
     } finally {
       setLoading(false);
     }
@@ -441,7 +462,8 @@ export default function AdminListings({
                 images: (listing.listing_images || []).map(image => image.url),
                 seller: listing.profiles?.name || "—",
                 sellerInit: (listing.profiles?.name || "م")[0],
-                accountType: "individual",
+                accountType: listing.profiles?.account_type || "individual",
+                verified: !!listing.profiles?.verified,
                 daysOld: Math.floor(
                   (Date.now() - new Date(listing.created_at)) / 86400000
                 ),
@@ -462,6 +484,16 @@ export default function AdminListings({
                     onReject={() => rejectListing(listing.id)}
                     onEdit={() =>
                       window.open(`/admin/edit-listing/${listing.id}`, "_blank")
+                    }
+                    adminAdvertiserAccess={
+                      user?.role === "admin" && whatsappSellers[String(listing.id)] ? (
+                        <AdminAdvertiserLinkButton
+                          listingId={listing.id}
+                          phone={whatsappSellers[String(listing.id)]}
+                          DC={DC}
+                          onOpenRequests={() => setPage("adminAdvertiserAccess")}
+                        />
+                      ) : null
                     }
                   />
                   <ListingEngagementStrip item={listing} DC={DC} />

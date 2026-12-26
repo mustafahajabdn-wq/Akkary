@@ -11,6 +11,8 @@ import {
 import {
   ADVERTISER_ACCESS_LIMITS,
   addDays,
+  adminListingLinkState,
+  buildAdvertiserAccessWhatsAppMessage,
   canRenewListing,
   canToggleListing,
   chooseListingPhone,
@@ -32,6 +34,7 @@ import {
   normalizeLinkTokenDays,
   parseAdvertiserIdentityLinkResult,
   planAdminRequestDeletion,
+  primaryListingAdvertiserPhone,
   displayAdvertiserPhone,
   normalizeArabicForRisk,
   normalizeAdvertiserPhone,
@@ -39,6 +42,7 @@ import {
   sessionExpiresAt,
   stripJpegMetadata,
   validateListingPatch,
+  verifiedWhatsAppSellerPhone,
 } from "./_lib/advertiserAccessLogic.js";
 
 // تعديل المعلن إعلاناته برقم واتساب دون نموذج تسجيل.
@@ -64,7 +68,7 @@ const GENERIC_REQUEST_MESSAGE =
 const REQUEST_COLUMNS =
   "id,phone,source_listing_id,source_listing_title,status,attempt_count,first_requested_at,last_requested_at,link_generated_at,sent_at,cooldown_until,linked_at,ignored_at,blocked_until,frozen_at,frozen_reason,handled_by,created_at,updated_at";
 const LISTING_COLUMNS =
-  "id,title,description,price,currency,type,category,city,district,village,location_detail,phone,phone2,ownership,rooms,salle,baths,floor,total_area,net_area,land_area,build_area,status,admin_status,expires_at,created_at,views,whatsapp_clicks,phone_clicks,video_url,lat,lng,map_lat,map_lng,location_accuracy,geo_source,rejection_reason,listing_images(id,url,is_main)";
+  "id,user_id,title,description,price,currency,type,category,city,district,village,location_detail,phone,phone2,ownership,rooms,salle,baths,floor,total_area,net_area,land_area,build_area,status,admin_status,expires_at,created_at,views,whatsapp_clicks,phone_clicks,video_url,lat,lng,map_lat,map_lng,location_accuracy,geo_source,rejection_reason,listing_images(id,url,is_main)";
 
 function fail(status, message, extra = {}) {
   const error = new Error(message);
@@ -719,22 +723,19 @@ async function revokeSessionsForPhone(phone) {
   return rows.length;
 }
 
-async function adminGenerateLink(req, body) {
-  const { user } = await requireFullAdmin(req);
-  await ensureReady();
-  const request = await getRequestById(body?.request_id);
+async function generateAdminLinkForRequest({ user, request, linkDays, source }) {
   if (request.status === "blocked") {
-    fail(409, "هذا الرقم محظور من طلبات التعديل؛ ألغِ الحظر أولاً إن أردت إرسال رابط.");
+    fail(409, "هذا الرقم محظور من طلبات التعديل؛ ألغِ الحظر أولاً من صفحة طلبات المعلنين إن أردت إرسال رابط.");
   }
-  const linkDays = normalizeLinkTokenDays(body?.link_days);
-  if (!linkDays) {
+  const normalizedDays = normalizeLinkTokenDays(linkDays);
+  if (!normalizedDays) {
     fail(400, "مدة الرابط غير مسموحة؛ اختر 7 أيام أو شهراً أو 6 أشهر أو سنة.");
   }
-  const linkDurationLabel = linkTokenDurationLabel(linkDays);
+  const linkDurationLabel = linkTokenDurationLabel(normalizedDays);
 
   await revokeTokensForRequest(request.id);
   const token = randomToken();
-  const expiresAt = linkTokenExpiresAt(new Date(), linkDays);
+  const expiresAt = linkTokenExpiresAt(new Date(), normalizedDays);
   await insertRow(
     "advertiser_access_tokens",
     {
@@ -750,8 +751,14 @@ async function adminGenerateLink(req, body) {
   const rows = await patchRows(
     `/rest/v1/advertiser_access_requests?id=eq.${encodeURIComponent(request.id)}`,
     {
-      status: "link_ready",
+      // معلن مرتبط أصلاً يبقى «مرتبطاً»؛ وتصفير sent_at/cooldown
+      // يجعل زر «أرسلت الرسالة» متاحاً لهذا الإرسال الجديد وحده،
+      // فلا يبدأ قفل 30 يوماً من مجرد توليد الرابط أو فتح واتساب.
+      status:
+        request.status === "linked" || request.linked_at ? "linked" : "link_ready",
       link_generated_at: new Date().toISOString(),
+      sent_at: null,
+      cooldown_until: null,
       handled_by: user.id,
       frozen_at: null,
       frozen_reason: null,
@@ -761,11 +768,10 @@ async function adminGenerateLink(req, body) {
   );
 
   const accessUrl = `${SITE_ORIGIN}/advertiser-access?token=${encodeURIComponent(token)}`;
-  const message =
-    "السلام عليكم، هذا رابط خاص من طابو أخضر لفتح حسابك وإعلانات رقمك دون تسجيل:\n" +
-    `${accessUrl}\n` +
-    `الرابط صالح ${linkDurationLabel} ويمكن إعادة فتحه طوال هذه المدة، حتى بعد تسجيل الخروج، فلا تشاركه مع أحد. ` +
-    "بعد فتحه اضغط الزر الواحد «تأكيد الربط وفتح إعلاناتي»، وسيفتح الموقع كمسجل دخول برقم واتساب على هذا الهاتف.";
+  const message = buildAdvertiserAccessWhatsAppMessage({
+    accessUrl,
+    linkDays: normalizedDays,
+  });
   const whatsappUrl = `https://wa.me/${request.phone}?text=${encodeURIComponent(message)}`;
 
   await logEvent({
@@ -775,7 +781,11 @@ async function adminGenerateLink(req, body) {
     actorType: "admin",
     actorUserId: user.id,
     action: "link_generated",
-    metadata: { expires_at: expiresAt.toISOString(), link_days: linkDays },
+    metadata: {
+      expires_at: expiresAt.toISOString(),
+      link_days: normalizedDays,
+      source: source || "admin_requests",
+    },
   });
 
   return {
@@ -786,9 +796,230 @@ async function adminGenerateLink(req, body) {
     whatsapp_url: whatsappUrl,
     message,
     expires_at: expiresAt.toISOString(),
-    link_days: linkDays,
+    link_days: normalizedDays,
     link_duration_label: linkDurationLabel,
   };
+}
+
+async function adminGenerateLink(req, body) {
+  const { user } = await requireFullAdmin(req);
+  await ensureReady();
+  const request = await getRequestById(body?.request_id);
+  return generateAdminLinkForRequest({
+    user,
+    request,
+    linkDays: body?.link_days,
+    source: "admin_requests",
+  });
+}
+
+// ── إرسال رابط من بطاقة «كل الإعلانات» ─────────────────────────────
+// يظهر الرقم الأخضر والزر فقط لمعلن واتساب مرتبط فعلاً: مالك
+// الإعلان الحالي يجب أن يحمل علامة app_metadata الخادمية نفسها
+// مطابقة لرقم الإعلان الأساسي. لا يكفي اسم «معلن» ولا حقل الملف،
+// ولا يُستعمل phone2 أبداً. كل مسار هنا للمدير الكامل فقط.
+async function fetchAuthUserById(userId) {
+  if (!userId) return null;
+  const result = await authAdmin(`/admin/users/${encodeURIComponent(userId)}`);
+  return result.ok ? result.data : null;
+}
+
+async function verifiedWhatsAppListing(listing) {
+  const phone = primaryListingAdvertiserPhone(listing);
+  if (!phone || !listing?.user_id) return null;
+  const authUser = await fetchAuthUserById(listing.user_id);
+  return verifiedWhatsAppSellerPhone({ listing, authUser }) ? phone : null;
+}
+
+async function adminListingWhatsAppSellers(req, body) {
+  await requireFullAdmin(req);
+  await ensureReady();
+  const ids = [...new Set(
+    (Array.isArray(body?.listing_ids) ? body.listing_ids : [])
+      .map(value => Number(value))
+      .filter(value => Number.isSafeInteger(value) && value > 0)
+  )].slice(0, 100);
+  if (!ids.length) return { ok: true, ready: true, sellers: {} };
+
+  const listings = await fetchRows(
+    `/rest/v1/listings?select=id,user_id,phone&id=in.(${ids.join(",")})&limit=100`,
+    "تعذر التحقق من بائعي الإعلانات."
+  );
+  const candidates = listings.filter(
+    listing => listing.user_id && primaryListingAdvertiserPhone(listing)
+  );
+  if (!candidates.length) return { ok: true, ready: true, sellers: {} };
+
+  // ترشيح أولي من ملف البائع حتى لا نستدعي Auth Admin لكل مالك في
+  // الصفحة؛ الإثبات النهائي بعده من app_metadata، لا من الملف وحده.
+  const ownerIds = [...new Set(candidates.map(listing => String(listing.user_id)))];
+  const profiles = await fetchRows(
+    `/rest/v1/profiles?select=id,whatsapp&id=in.(${ownerIds.map(encodeURIComponent).join(",")})&limit=100`,
+    "تعذر التحقق من ملفات بائعي الإعلانات."
+  );
+  const profileById = new Map(profiles.map(profile => [String(profile.id), profile]));
+  const toVerify = candidates.filter(listing => {
+    const profile = profileById.get(String(listing.user_id));
+    return (
+      normalizeAdvertiserPhone(profile?.whatsapp) ===
+      primaryListingAdvertiserPhone(listing)
+    );
+  });
+
+  const authByOwner = new Map();
+  const uniqueOwners = [...new Set(toVerify.map(listing => String(listing.user_id)))];
+  for (let index = 0; index < uniqueOwners.length; index += 8) {
+    const batch = uniqueOwners.slice(index, index + 8);
+    const users = await Promise.all(batch.map(ownerId => fetchAuthUserById(ownerId)));
+    batch.forEach((ownerId, batchIndex) => authByOwner.set(ownerId, users[batchIndex]));
+  }
+
+  const sellers = {};
+  for (const listing of toVerify) {
+    const phone = verifiedWhatsAppSellerPhone({
+      listing,
+      authUser: authByOwner.get(String(listing.user_id)),
+    });
+    if (phone) sellers[String(listing.id)] = phone;
+  }
+  return { ok: true, ready: true, sellers };
+}
+
+async function listingLinkContext(listing) {
+  const phone = await verifiedWhatsAppListing(listing);
+  if (!phone) return { eligible: false, phone: "" };
+  const request = await latestRequestForPhone(phone);
+  const [activeToken, sessions] = await Promise.all([
+    request?.id
+      ? fetchOne(
+          "/rest/v1/advertiser_access_tokens?select=id,expires_at,used_at,revoked_at" +
+            `&request_id=eq.${encodeURIComponent(request.id)}&revoked_at=is.null` +
+            "&order=created_at.desc&limit=1",
+          "تعذر التحقق من رابط المعلن السابق."
+        )
+      : null,
+    fetchRows(
+      "/rest/v1/advertiser_access_sessions?select=id" +
+        `&phone=eq.${encodeURIComponent(phone)}&revoked_at=is.null` +
+        `&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&limit=100`,
+      "تعذر التحقق من جلسات المعلن."
+    ),
+  ]);
+  const state = adminListingLinkState({
+    request,
+    activeToken,
+    activeSessions: sessions.length,
+  });
+  return { eligible: true, phone, request, state };
+}
+
+async function adminListingLinkPreview(req, body) {
+  await requireFullAdmin(req);
+  await ensureReady();
+  const listing = await fetchListingById(body?.listing_id);
+  if (!listing) fail(404, "الإعلان غير موجود.");
+  const context = await listingLinkContext(listing);
+  if (!context.eligible) {
+    return { ok: true, ready: true, eligible: false, phone: "" };
+  }
+  return {
+    ok: true,
+    ready: true,
+    eligible: true,
+    listing_id: listing.id,
+    listing_title: listing.title || "",
+    phone: context.phone,
+    phone_international: `+${context.phone}`,
+    request_id: context.request?.id || null,
+    request_status: context.request?.status || null,
+    blocked: context.state.blocked,
+    has_active_link: context.state.hasActiveLink,
+    active_link_expires_at: context.state.activeLinkExpiresAt,
+    active_link_last_used_at: context.state.activeLinkLastUsedAt,
+    active_sessions: context.state.activeSessions,
+    linked: context.state.linked,
+    warn_before_generate: context.state.warnBeforeGenerate,
+  };
+}
+
+async function ensureAdminRequestForListing({ listing, phone, user }) {
+  const existing = await latestRequestForPhone(phone);
+  if (existing?.status === "blocked") {
+    fail(409, "هذا الرقم محظور؛ ألغِ الحظر أولاً من صفحة طلبات المعلنين إن أردت إرسال رابط.");
+  }
+  const now = new Date().toISOString();
+  if (existing?.id) {
+    const rows = await patchRows(
+      `/rest/v1/advertiser_access_requests?id=eq.${encodeURIComponent(existing.id)}`,
+      {
+        source_listing_id: listing.id,
+        source_listing_title: cleanText(listing.title, 240) || null,
+        last_requested_at: now,
+        handled_by: user.id,
+      },
+      "تعذر ربط طلب المعلن بهذا الإعلان."
+    );
+    return rows[0] || existing;
+  }
+
+  const result = await supabase("/rest/v1/advertiser_access_requests", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Prefer: "return=representation" },
+    body: JSON.stringify({
+      phone,
+      source_listing_id: listing.id,
+      source_listing_title: cleanText(listing.title, 240) || null,
+      status: "pending",
+      attempt_count: 0,
+      first_requested_at: now,
+      last_requested_at: now,
+      handled_by: user.id,
+    }),
+  });
+  if (!result.ok && String(result.data?.code || "") === "23505") {
+    const raced = await latestRequestForPhone(phone);
+    if (raced?.status === "blocked") {
+      fail(409, "هذا الرقم محظور؛ ألغِ الحظر أولاً من صفحة طلبات المعلنين إن أردت إرسال رابط.");
+    }
+    if (raced?.id) return raced;
+  }
+  const rows = ensureOk(result, "تعذر إنشاء طلب المعلن من بطاقة الإعلان.");
+  const request = Array.isArray(rows) ? rows[0] : null;
+  if (!request?.id) fail(500, "تعذر إنشاء طلب المعلن من بطاقة الإعلان.");
+  await logEvent({
+    phone,
+    requestId: request.id,
+    listingId: listing.id,
+    actorType: "admin",
+    actorUserId: user.id,
+    action: "request_created",
+    metadata: { source: "admin_listing_card" },
+  });
+  return request;
+}
+
+async function adminListingGenerateLink(req, body) {
+  const { user } = await requireFullAdmin(req);
+  await ensureReady();
+  const linkDays = normalizeLinkTokenDays(body?.link_days);
+  if (!linkDays) {
+    fail(400, "مدة الرابط غير مسموحة؛ اختر 7 أيام أو شهراً أو 6 أشهر أو سنة.");
+  }
+  const listing = await fetchListingById(body?.listing_id);
+  if (!listing) fail(404, "الإعلان غير موجود.");
+  // إعادة إثبات الهوية عند التوليد نفسه، لا اعتماداً على ما عرضته
+  // البطاقة؛ إن تغيّر المالك أو الرقم منذ التحميل لا يولّد رابطاً.
+  const phone = await verifiedWhatsAppListing(listing);
+  if (!phone) {
+    fail(409, "بائع هذا الإعلان ليس معلن واتساب مرتبطاً برقم الإعلان الأساسي، فلا يُرسل رابط جلسة من البطاقة.");
+  }
+  const request = await ensureAdminRequestForListing({ listing, phone, user });
+  return generateAdminLinkForRequest({
+    user,
+    request,
+    linkDays,
+    source: "admin_listing_card",
+  });
 }
 
 async function adminConfirmSent(req, body) {
@@ -2365,6 +2596,13 @@ export default async function handler(req, res) {
     else if (action === "admin_list") result = await adminList(req);
     else if (action === "admin_pending_count") result = await adminPendingCount(req);
     else if (action === "admin_generate_link") result = await adminGenerateLink(req, body);
+    else if (action === "admin_listing_whatsapp_sellers") {
+      result = await adminListingWhatsAppSellers(req, body);
+    } else if (action === "admin_listing_link_preview") {
+      result = await adminListingLinkPreview(req, body);
+    } else if (action === "admin_listing_generate_link") {
+      result = await adminListingGenerateLink(req, body);
+    }
     else if (action === "admin_confirm_sent") result = await adminConfirmSent(req, body);
     else if (action === "admin_ignore") result = await adminChangeRequest(req, body, "ignore");
     else if (action === "admin_block") result = await adminChangeRequest(req, body, "block");
