@@ -73,7 +73,7 @@ export default function AdvertiserAccessButton({ item, user, DC = C }) {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="طلب تعديل إعلاناتي"
+          aria-label="إدارة إعلاناتي"
           onClick={() => !sending && setOpen(false)}
           style={{
             position: "fixed",
@@ -101,13 +101,14 @@ export default function AdvertiserAccessButton({ item, user, DC = C }) {
             }}
           >
             <div style={{ fontSize: 17, fontWeight: 900, marginBottom: 8 }}>
-              تعديل إعلاناتك دون حساب
+              إدارة إعلاناتك
             </div>
             <div style={{ fontSize: 13.5, lineHeight: 1.8, color: DC.text2 }}>
-              لن تُدخل رقمك ولن تسجّل حساباً. سننشئ طلباً عند الإدارة، وسيصل
-              رابط سري إلى <b>واتساب الرقم الموجود في هذا الإعلان</b> بعد
-              مراجعته. فتح الرابط يفتح كل إعلانات الرقم نفسه للتعديل على هذا
-              الهاتف.
+              أُنشئ هذا الإعلان تلقائياً في طابو أخضر. إذا كنت صاحب الرقم
+              وتريد إدارة إعلاناتك أو تعديلها أو حذف رقمك نهائياً من
+              التطبيق، أكّد الطلب. سيصل رابط سري إلى{" "}
+              <b>واتساب الرقم الموجود في هذا الإعلان</b> بعد مراجعة الإدارة،
+              وفتحه يفتح كل إعلانات الرقم على هذا الهاتف دون حساب.
             </div>
 
             {message && (

@@ -67,6 +67,22 @@ export function chooseListingPhone(listing) {
   return normalizeSyrianPhone(listing?.phone) || normalizeSyrianPhone(listing?.phone2);
 }
 
+// تصنيف حذف الرقم نهائياً: الإعلان الذي رقمه الأساسي هو رقم الجلسة
+// يُحذف كله، أما ظهور الرقم phone2 فقط في إعلان غيره فيُزال منه فقط.
+export function classifyPhoneListings(listings = [], phone) {
+  const normalized = normalizeSyrianPhone(phone);
+  const primary = [];
+  const secondaryOnly = [];
+  if (!normalized) return { primary, secondaryOnly };
+  for (const listing of listings || []) {
+    if (normalizeSyrianPhone(listing?.phone) === normalized) primary.push(listing);
+    else if (normalizeSyrianPhone(listing?.phone2) === normalized) {
+      secondaryOnly.push(listing);
+    }
+  }
+  return { primary, secondaryOnly };
+}
+
 function timeOf(value) {
   const time = value instanceof Date ? value.getTime() : new Date(value || 0).getTime();
   return Number.isFinite(time) ? time : 0;

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   ADVERTISER_ACCESS_LIMITS,
   canRenewListing,
   canToggleListing,
   chooseListingPhone,
+  classifyPhoneListings,
   decideAccessRequest,
   findOwnershipRisk,
   isExpiredAt,
@@ -38,6 +40,26 @@ assert.deepEqual(phoneVariants("0944301503"), [
 assert.equal(chooseListingPhone({ phone: "0999999999", phone2: "0944301503" }), "963944301503");
 assert.equal(listingBelongsToPhone({ phone2: "+963944301503" }, "0944301503"), true);
 assert.equal(listingBelongsToPhone({ phone: "0933000111" }, "0944301503"), false);
+
+// حذف الرقم: الأساسي يُحذف إعلانه كله، والثاني فقط يُزال من إعلان غيره.
+const classified = classifyPhoneListings(
+  [
+    { id: 1, phone: "0944301503", phone2: "0933000111" },
+    { id: 2, phone: "0933000111", phone2: "+963944301503" },
+    { id: 3, phone: "0933000111", phone2: "0944000000" },
+    { id: 4, phone: "00963944301503", phone2: "0944301503" },
+  ],
+  "0944301503"
+);
+assert.deepEqual(classified.primary.map(row => row.id), [1, 4]);
+assert.deepEqual(classified.secondaryOnly.map(row => row.id), [2]);
+
+// عمود bumped_at غير موجود في listings الحية؛ لا يعاد إلى الميزة.
+const advertiserApiSource = readFileSync(
+  new URL("../api/advertiser-access.js", import.meta.url),
+  "utf8"
+);
+assert.equal(advertiserApiSource.includes("bumped_at"), false);
 
 // طلب واحد لكل رقم، وقفل 30 يوماً، وتجاهل وحظر وتجميد.
 assert.equal(decideAccessRequest({ now }).decision, "create");

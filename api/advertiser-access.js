@@ -14,6 +14,7 @@ import {
   canRenewListing,
   canToggleListing,
   chooseListingPhone,
+  classifyPhoneListings,
   decideAccessRequest,
   findBannedWord,
   isExpiredAt,
@@ -47,7 +48,7 @@ const GENERIC_REQUEST_MESSAGE =
 const REQUEST_COLUMNS =
   "id,phone,source_listing_id,source_listing_title,status,attempt_count,first_requested_at,last_requested_at,link_generated_at,sent_at,cooldown_until,linked_at,ignored_at,blocked_until,frozen_at,frozen_reason,handled_by,created_at,updated_at";
 const LISTING_COLUMNS =
-  "id,title,description,price,currency,type,category,city,district,village,location_detail,phone,phone2,ownership,rooms,salle,baths,floor,total_area,net_area,land_area,build_area,status,admin_status,expires_at,created_at,bumped_at,views,whatsapp_clicks,phone_clicks,video_url,lat,lng,map_lat,map_lng,location_accuracy,geo_source,rejection_reason,listing_images(id,url,is_main)";
+  "id,title,description,price,currency,type,category,city,district,village,location_detail,phone,phone2,ownership,rooms,salle,baths,floor,total_area,net_area,land_area,build_area,status,admin_status,expires_at,created_at,views,whatsapp_clicks,phone_clicks,video_url,lat,lng,map_lat,map_lng,location_accuracy,geo_source,rejection_reason,listing_images(id,url,is_main)";
 
 function fail(status, message, extra = {}) {
   const error = new Error(message);
@@ -1128,7 +1129,6 @@ async function advertiserRenewListing(req, res, body) {
   await assertAdvertiserActionLimit(session.phone, "listing_renewed", 50);
   const patch = {
     expires_at: renewedExpiry(current.expires_at, current.type, new Date()),
-    bumped_at: new Date().toISOString(),
   };
   const rows = await patchRows(
     `/rest/v1/listings?id=eq.${encodeURIComponent(current.id)}&select=${encodeURIComponent(LISTING_COLUMNS)}`,
@@ -1166,25 +1166,84 @@ async function deleteStoragePaths(paths) {
   return response?.ok ? clean.length : 0;
 }
 
+async function optionalDeleteRows(path) {
+  try {
+    return await deleteRows(path, "تعذر تنظيف سجل مرتبط بالإعلان.");
+  } catch {
+    // جداول/أعمدة اختيارية قديمة لا توقف حذف الإعلان نفسه.
+    return [];
+  }
+}
+
+async function optionalPatchRows(path, patch) {
+  try {
+    return await patchRows(path, patch, "تعذر تنظيف سجل مرتبط بالإعلان.");
+  } catch {
+    return [];
+  }
+}
+
+// حذف إعلان وعلاقاته كما في حذف الإدارة: الصور والملفات، المفضلة
+// والبلاغات والأسئلة والإشعارات والمحادثات المرتبطة به.
+async function deleteListingCascade(current) {
+  const listingId = encodeURIComponent(current.id);
+  const paths = [
+    ...(current.listing_images || []).map(image => storagePathFromUrl(image.url)),
+    storagePathFromUrl(current.video_url),
+  ];
+  const conversations = await fetchRows(
+    `/rest/v1/conversations?select=id&listing_id=eq.${listingId}&limit=5000`,
+    "تعذر قراءة محادثات الإعلان."
+  ).catch(() => []);
+  const conversationIds = conversations.map(row => row.id).filter(Boolean);
+
+  await Promise.all([
+    optionalDeleteRows(`/rest/v1/notifications?listing_id=eq.${listingId}`),
+    optionalDeleteRows(`/rest/v1/notifications?data->>listing_id=eq.${listingId}`),
+    ...(conversationIds.length
+      ? [
+          optionalDeleteRows(
+            `/rest/v1/notifications?data->>conversation_id=in.(${conversationIds.join(",")})`
+          ),
+        ]
+      : []),
+  ]);
+
+  await deleteRows(
+    `/rest/v1/listing_images?listing_id=eq.${listingId}`,
+    "تعذر حذف صور الإعلان."
+  );
+  await Promise.all([
+    optionalDeleteRows(`/rest/v1/favorites?listing_id=eq.${listingId}`),
+    optionalDeleteRows(`/rest/v1/reports?listing_id=eq.${listingId}`),
+    optionalDeleteRows(`/rest/v1/questions?listing_id=eq.${listingId}`),
+    optionalDeleteRows(`/rest/v1/ownership_reports?listing_id=eq.${listingId}`),
+    optionalDeleteRows(`/rest/v1/listing_engagement_events?listing_id=eq.${listingId}`),
+    optionalPatchRows(`/rest/v1/stories?listing_id=eq.${listingId}`, { listing_id: null }),
+  ]);
+
+  if (conversationIds.length) {
+    const ids = conversationIds.join(",");
+    await optionalDeleteRows(`/rest/v1/messages?conversation_id=in.(${ids})`);
+    await optionalDeleteRows(`/rest/v1/conversations?id=in.(${ids})`);
+  }
+
+  const deleted = await deleteRows(
+    `/rest/v1/listings?id=eq.${listingId}`,
+    "تعذر حذف الإعلان."
+  );
+  if (!deleted.length) fail(404, "الإعلان غير موجود ضمن إعلانات هذا الرقم.");
+  await deleteStoragePaths(paths);
+  return deleted[0];
+}
+
 async function advertiserDeleteListing(req, res, body) {
   assertSameOrigin(req);
   const session = await requireAdvertiserSession(req, res);
   const current = await requireOwnedListing(session, body?.listing_id);
   if (body?.confirm !== true) fail(400, "يلزم تأكيد حذف الإعلان.");
 
-  const paths = [
-    ...(current.listing_images || []).map(image => storagePathFromUrl(image.url)),
-    storagePathFromUrl(current.video_url),
-  ];
-  await deleteStoragePaths(paths);
-  await deleteRows(`/rest/v1/favorites?listing_id=eq.${encodeURIComponent(current.id)}`, "تعذر حذف الإعلان.").catch(() => []);
-  await deleteRows(`/rest/v1/reports?listing_id=eq.${encodeURIComponent(current.id)}`, "تعذر حذف الإعلان.").catch(() => []);
-  await deleteRows(`/rest/v1/listing_images?listing_id=eq.${encodeURIComponent(current.id)}`, "تعذر حذف صور الإعلان.");
-  const deleted = await deleteRows(
-    `/rest/v1/listings?id=eq.${encodeURIComponent(current.id)}`,
-    "تعذر حذف الإعلان."
-  );
-  if (!deleted.length) fail(404, "الإعلان غير موجود ضمن إعلانات هذا الرقم.");
+  await deleteListingCascade(current);
   await logEvent({
     phone: session.phone,
     requestId: session.request_id,
@@ -1194,6 +1253,160 @@ async function advertiserDeleteListing(req, res, body) {
     metadata: { listing_id: current.id, title: cleanText(current.title, 180) },
   });
   return { ok: true, ready: true, deleted_listing_id: current.id };
+}
+
+// يبقى سجل حظر إداري واحد فقط يحمل الرقم، حتى لا يُطلب رابط إدارة
+// جديد له بسهولة. إلغاء الحظر بيد الإدارة من صفحة الطلبات.
+async function ensurePhoneDeletionBlock(phone) {
+  const now = new Date().toISOString();
+  const requests = await fetchRows(
+    `/rest/v1/advertiser_access_requests?select=${REQUEST_COLUMNS}` +
+      `&phone=eq.${encodeURIComponent(phone)}&order=created_at.desc&limit=100`,
+    "تعذر قراءة طلبات الرقم."
+  );
+  const minimal = {
+    phone,
+    source_listing_id: null,
+    source_listing_title: null,
+    status: "blocked",
+    attempt_count: 0,
+    first_requested_at: now,
+    last_requested_at: now,
+    link_generated_at: null,
+    sent_at: null,
+    cooldown_until: null,
+    linked_at: null,
+    ignored_at: null,
+    blocked_until: null,
+    frozen_at: null,
+    frozen_reason: null,
+    handled_by: null,
+  };
+  let tombstone = requests[0] || null;
+  if (tombstone) {
+    const rows = await patchRows(
+      `/rest/v1/advertiser_access_requests?id=eq.${encodeURIComponent(tombstone.id)}`,
+      minimal,
+      "تعذر حظر طلبات الرقم بعد حذفه."
+    );
+    tombstone = rows[0] || { ...tombstone, ...minimal };
+  } else {
+    tombstone = await insertRow(
+      "advertiser_access_requests",
+      minimal,
+      "تعذر حظر طلبات الرقم بعد حذفه."
+    );
+  }
+
+  const otherIds = requests
+    .map(row => row.id)
+    .filter(id => id && id !== tombstone.id);
+  if (otherIds.length) {
+    await deleteRows(
+      `/rest/v1/advertiser_access_requests?id=in.(${otherIds.join(",")})`,
+      "تعذر تنظيف طلبات الرقم السابقة."
+    );
+  }
+  await deleteRows(
+    `/rest/v1/advertiser_access_tokens?phone=eq.${encodeURIComponent(phone)}`,
+    "تعذر حذف روابط الرقم."
+  );
+  return tombstone;
+}
+
+async function advertiserDeletePhone(req, res, body) {
+  assertSameOrigin(req);
+  const session = await requireAdvertiserSession(req, res);
+  if (body?.confirm !== true || cleanText(body?.confirm_text, 40) !== "حذف رقمي") {
+    fail(400, "يلزم كتابة «حذف رقمي» لتأكيد حذف الرقم نهائياً.");
+  }
+
+  const listings = await fetchAdvertiserListings(session.phone);
+  const { primary, secondaryOnly } = classifyPhoneListings(listings, session.phone);
+
+  // الحظر أولاً: إن تعثر حذف بعض الإعلانات تبقى الجلسة للمحاولة
+  // مجدداً، لكن لا يستطيع أحد طلب رابط جديد لهذا الرقم.
+  const tombstone = await ensurePhoneDeletionBlock(session.phone);
+
+  let deletedListings = 0;
+  let removedSecondary = 0;
+  const failures = [];
+
+  for (const listing of primary) {
+    try {
+      await deleteListingCascade(listing);
+      deletedListings += 1;
+    } catch {
+      failures.push(listing.id);
+    }
+  }
+  for (const listing of secondaryOnly) {
+    try {
+      const rows = await patchRows(
+        `/rest/v1/listings?id=eq.${encodeURIComponent(listing.id)}&select=id`,
+        { phone2: null },
+        "تعذر إزالة الرقم الثاني من الإعلان."
+      );
+      if (!rows.length) throw new Error("listing missing");
+      removedSecondary += 1;
+    } catch {
+      failures.push(listing.id);
+    }
+  }
+
+  if (failures.length) {
+    await logEvent({
+      phone: session.phone,
+      requestId: tombstone.id,
+      actorType: "advertiser",
+      action: "phone_delete_failed",
+      metadata: {
+        deleted_listings: deletedListings,
+        removed_secondary: removedSecondary,
+        failed_listing_ids: failures,
+      },
+    });
+    fail(
+      500,
+      `حُذف ${deletedListings} إعلان وأُزيل الرقم من ${removedSecondary} إعلان، ` +
+        `وتعذر إكمال ${failures.length}. جلستك ما تزال مفتوحة؛ حاول مجدداً أو تواصل مع الإدارة.`
+    );
+  }
+
+  await deleteRows(
+    `/rest/v1/advertiser_access_attempts?phone=eq.${encodeURIComponent(session.phone)}`,
+    "تعذر تنظيف محاولات الرقم."
+  );
+  await deleteRows(
+    `/rest/v1/advertiser_access_events?phone=eq.${encodeURIComponent(session.phone)}`,
+    "تعذر تنظيف سجل الرقم."
+  );
+  await deleteRows(
+    `/rest/v1/advertiser_access_sessions?phone=eq.${encodeURIComponent(session.phone)}`,
+    "تعذر حذف جلسات الرقم."
+  );
+  clearSessionCookie(res);
+
+  // حدث تدقيق أخير واحد فقط، مع سجل الحظر الإداري.
+  await logEvent({
+    phone: session.phone,
+    requestId: tombstone.id,
+    actorType: "advertiser",
+    action: "phone_deleted",
+    metadata: {
+      deleted_listings: deletedListings,
+      removed_secondary: removedSecondary,
+    },
+  });
+
+  return {
+    ok: true,
+    ready: true,
+    phone: session.phone,
+    phone_local: localSyrianPhone(session.phone),
+    deleted_listings: deletedListings,
+    removed_secondary: removedSecondary,
+  };
 }
 
 async function advertiserUploadImage(req, res, body) {
@@ -1339,6 +1552,7 @@ export default async function handler(req, res) {
     else if (action === "toggle_listing") result = await advertiserToggleListing(req, res, body);
     else if (action === "renew_listing") result = await advertiserRenewListing(req, res, body);
     else if (action === "delete_listing") result = await advertiserDeleteListing(req, res, body);
+    else if (action === "delete_phone") result = await advertiserDeletePhone(req, res, body);
     else if (action === "upload_image") result = await advertiserUploadImage(req, res, body);
     else if (action === "set_main_image") result = await advertiserSetMainImage(req, res, body);
     else if (action === "delete_image") result = await advertiserDeleteImage(req, res, body);

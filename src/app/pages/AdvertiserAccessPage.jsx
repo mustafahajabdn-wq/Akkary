@@ -94,6 +94,9 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
   const [form, setForm] = useState({});
   const [busy, setBusy] = useState("");
   const [deleting, setDeleting] = useState(null);
+  const [deletingPhone, setDeletingPhone] = useState(false);
+  const [deletePhoneText, setDeletePhoneText] = useState("");
+  const [deletedPhoneResult, setDeletedPhoneResult] = useState(null);
   const fileInputRef = useRef(null);
 
   useEffect(() => {
@@ -302,6 +305,25 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
     }
   }
 
+  async function deletePhone() {
+    if (deletePhoneText.trim() !== "حذف رقمي" || busy) return;
+    const data = await runAction(
+      "delete-phone",
+      "delete_phone",
+      { confirm: true, confirm_text: deletePhoneText.trim() },
+      ""
+    );
+    if (data) {
+      forgetAdvertiserAccessPhone(data.phone);
+      setListings([]);
+      setEditing(null);
+      setDeletingPhone(false);
+      setDeletePhoneText("");
+      setPhoneLocal("");
+      setDeletedPhoneResult(data);
+    }
+  }
+
   const shell = children => (
     <div style={{ minHeight: "100vh", background: DC.bg, color: DC.text, direction: "rtl", paddingBottom: 90 }}>
       <div
@@ -378,6 +400,36 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
     );
   }
 
+  if (deletedPhoneResult) {
+    return shell(
+      <div style={{ background: DC.white, border: `1px solid ${DC.border}`, borderRadius: 18, padding: 22, textAlign: "center", lineHeight: 1.9 }}>
+        <div style={{ fontSize: 42 }}>✅</div>
+        <h1 style={{ fontSize: 19, margin: "6px 0 8px" }}>تم حذف رقمك وإعلاناته</h1>
+        <p style={{ color: DC.text2, fontSize: 14, margin: 0 }}>
+          حُذف {deletedPhoneResult.deleted_listings || 0} إعلان كان رقمك رقمه
+          الأساسي، وأُزيل رقمك من {deletedPhoneResult.removed_secondary || 0}{" "}
+          إعلان كان فيه رقماً ثانياً. أُغلقت جلسات الرقم وروابطه، وبقي سجل
+          حظر إداري واحد يمنع طلب رابط إدارة جديد لهذا الرقم حتى تلغيه
+          الإدارة.
+        </p>
+        <button
+          type="button"
+          onClick={() => navigate("/", { replace: true })}
+          style={{ ...buttonStyle(true), width: "100%", padding: 14, fontSize: 15, marginTop: 16 }}
+        >
+          العودة إلى طابو أخضر
+        </button>
+      </div>
+    );
+  }
+
+  const primaryListingsCount = listings.filter(
+    listing => listing.phone_local && listing.phone_local === phoneLocal
+  ).length;
+  const secondaryListingsCount = listings.filter(
+    listing =>
+      listing.phone2_local === phoneLocal && listing.phone_local !== phoneLocal
+  ).length;
   const selectedCity = options.cities.find(city => city.name === form.city);
   const districtOptions = options.districts.filter(
     district => !selectedCity || String(district.city_id) === String(selectedCity.id)
@@ -399,7 +451,7 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
       {alert}
       {loading && <div style={{ textAlign: "center", padding: 40, color: DC.text2 }}>جارٍ تحميل إعلاناتك…</div>}
 
-      {!loading && error && !listings.length && (
+      {!loading && error && !phoneLocal && (
         <div style={{ background: DC.white, border: `1px solid ${DC.border}`, borderRadius: 16, padding: 20, textAlign: "center", lineHeight: 1.9 }}>
           <div style={{ fontSize: 36 }}>📱</div>
           <div style={{ fontWeight: 900, fontSize: 16 }}>لا توجد جلسة تعديل على هذا الهاتف</div>
@@ -414,7 +466,7 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
         </div>
       )}
 
-      {!loading && listings.length > 0 && (
+      {!loading && phoneLocal && (
         <>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
             <input
@@ -733,9 +785,47 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
               );
             })}
             {!filtered.length && (
-              <div style={{ textAlign: "center", color: DC.text2, padding: 30 }}>لا إعلانات مطابقة للبحث أو الفلتر.</div>
+              <div style={{ textAlign: "center", color: DC.text2, padding: 30 }}>
+                {listings.length
+                  ? "لا إعلانات مطابقة للبحث أو الفلتر."
+                  : "لا توجد إعلانات على هذا الرقم الآن."}
+              </div>
             )}
           </div>
+
+          <section
+            aria-label="منطقة الخطر"
+            style={{
+              marginTop: 22,
+              background: DC.dangerSoft,
+              border: `1px solid ${DC.danger}`,
+              borderRadius: 18,
+              padding: 16,
+            }}
+          >
+            <div style={{ color: DC.danger, fontWeight: 950, fontSize: 16 }}>
+              ⚠️ منطقة الخطر
+            </div>
+            <p style={{ color: DC.text, lineHeight: 1.85, fontSize: 13.5, margin: "8px 0 12px" }}>
+              حذف الرقم نهائياً يحذف {primaryListingsCount} إعلاناً رقمك رقمه
+              الأساسي مع صورها، ويزيل رقمك فقط من {secondaryListingsCount}{" "}
+              إعلان يظهر فيه رقماً ثانياً دون حذف إعلانات غيرك. تُحذف روابط
+              الرقم وجلساته ومحاولاته، ويبقى سجل حظر إداري واحد يحمل الرقم
+              لمنع طلب رابط إدارة جديد حتى تلغيه الإدارة. لا يمنع هذا ظهور
+              إعلان جديد مستقبلاً إذا أُعيد نشره أو استيراده.
+            </p>
+            <button
+              type="button"
+              disabled={!!busy}
+              onClick={() => {
+                setDeletePhoneText("");
+                setDeletingPhone(true);
+              }}
+              style={{ ...buttonStyle(false, true), width: "100%", padding: 13, fontSize: 14 }}
+            >
+              حذف رقمي نهائياً
+            </button>
+          </section>
         </>
       )}
 
@@ -778,6 +868,67 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
                 style={{ ...buttonStyle(false, true), flex: 1, padding: 12 }}
               >
                 حذف نهائياً
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deletingPhone && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="تأكيد حذف الرقم نهائياً"
+          onClick={() => !busy && setDeletingPhone(false)}
+          style={{ position: "fixed", inset: 0, zIndex: 100001, background: "rgba(0,0,0,0.56)", display: "grid", placeItems: "center", padding: 14 }}
+        >
+          <div
+            onClick={event => event.stopPropagation()}
+            style={{ width: "100%", maxWidth: 440, background: DC.white, color: DC.text, borderRadius: 18, padding: 20 }}
+          >
+            <div style={{ fontSize: 38, textAlign: "center" }}>⚠️</div>
+            <div style={{ fontWeight: 950, fontSize: 17, marginTop: 6, textAlign: "center" }}>
+              حذف رقمك نهائياً؟
+            </div>
+            <p style={{ color: DC.text2, lineHeight: 1.85, fontSize: 13.5 }}>
+              سيُحذف {primaryListingsCount} إعلاناً رقمك{" "}
+              <b dir="ltr">{phoneLocal}</b> رقمه الأساسي مع صورها وعلاقاتها،
+              وسيُزال رقمك فقط من {secondaryListingsCount} إعلان يظهر فيه
+              رقماً ثانياً. ستُحذف روابط الرقم وجلساته ومحاولاته وسجلاته،
+              ويبقى سجل حظر إداري واحد وحدث تدقيق أخير. لا يمكن التراجع،
+              ولا يمنع الحذف إعادة نشر إعلان جديد بالرقم مستقبلاً.
+            </p>
+            <label style={{ display: "block", fontSize: 13, fontWeight: 800, marginTop: 12 }}>
+              اكتب «حذف رقمي» للتأكيد
+              <input
+                value={deletePhoneText}
+                onChange={event => setDeletePhoneText(event.target.value)}
+                disabled={!!busy}
+                autoComplete="off"
+                style={{ ...inputStyle, marginTop: 7 }}
+              />
+            </label>
+            <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
+              <button
+                type="button"
+                onClick={() => setDeletingPhone(false)}
+                disabled={!!busy}
+                style={{ ...buttonStyle(false), flex: 1, padding: 12 }}
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={deletePhone}
+                disabled={!!busy || deletePhoneText.trim() !== "حذف رقمي"}
+                style={{
+                  ...buttonStyle(false, true),
+                  flex: 1,
+                  padding: 12,
+                  opacity: deletePhoneText.trim() === "حذف رقمي" && !busy ? 1 : 0.45,
+                }}
+              >
+                {busy === "delete-phone" ? "جارٍ الحذف…" : "حذف رقمي نهائياً"}
               </button>
             </div>
           </div>
