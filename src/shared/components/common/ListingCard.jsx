@@ -9,6 +9,7 @@ import { LazyImage } from "./LazyImage.jsx";
 import { CurrencyTag, OwnershipTag, OfficeBadge } from "./Badges.jsx";
 import { isListingViewed } from "../../utils/viewedListings.js";
 import { formatPricePerMeterBadge } from "../../utils/priceAnalysis.js";
+import { resolveSellerDisplay } from "../../utils/sellerDisplay.js";
 
 function CardMedia({
   item,
@@ -211,8 +212,9 @@ function ListingCard({
   const roomCount = item.rooms ?? null;
   const salonsValue = item.salle ?? null;
   const ownershipText = item.ownership ?? "";
-  const sellerName = item.seller || "مستخدم";
-  const sellerInit = item.sellerInit || sellerName[0] || "م";
+  const sellerDisplay = resolveSellerDisplay(item);
+  const sellerName = sellerDisplay.name;
+  const sellerInit = sellerDisplay.initial;
   const isNew = (item.daysOld || 0) <= 3;
   const roomsSalonsLine = [roomCount ? roomCount === 1 ? "غرفة" : roomCount === 2 ? "غرفتان" : `${roomCount} غرف` : null, salonsValue ? salonsValue === 1 ? "صالون" : salonsValue === 2 ? "صالونان" : `${salonsValue} صالونات` : null].filter(Boolean).join(" و");
   const listingHref = `/listing/${item.id}`;
@@ -319,8 +321,14 @@ function ListingCard({
           </div>
 
           {cardSettings.showSellerName !== false && mode !== "owner" && <div style={S.rowCenterGap4Overflow}>
-              <div style={CC.sellerAvatar(item.accountType, DC)}>
-                {sellerInit}
+              <div style={{ ...CC.sellerAvatar(item.accountType, DC), overflow: "hidden" }}>
+                {sellerDisplay.avatarUrl ? (
+                  <img
+                    src={sellerDisplay.avatarUrl}
+                    alt=""
+                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                  />
+                ) : sellerInit}
               </div>
 
               <span style={CC.sellerName(DC)}>
