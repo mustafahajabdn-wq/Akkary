@@ -199,7 +199,7 @@ export const listingService = {
 
     const { error } = await sb
       .from("listings")
-      .update({ bumped_at: new Date().toISOString() })
+      .update({ expires_at: new Date(Date.now() + 90 * 86400000).toISOString() })
       .eq("id", listingId);
 
     handleError(error, "bumpListing");
@@ -400,13 +400,23 @@ export async function bumpListingById(listingId) {
   if (!listingId) return;
 
   const sb = getSupabase();
-
-  await sb
+  const { data: listing, error: readError } = await sb
     .from("listings")
-    .update({
-      bumped_at: new Date().toISOString()
-    })
+    .select("type,expires_at")
+    .eq("id", listingId)
+    .maybeSingle();
+  if (readError) throw readError;
+  if (!listing) throw new Error("الإعلان غير موجود");
+
+  const days = listing.type === "rent" ? 60 : String(listing.type || "").startsWith("want") ? 30 : 90;
+  const renewed = new Date(Date.now() + days * 86400000);
+  const existing = listing.expires_at ? new Date(listing.expires_at) : null;
+  const expiresAt = existing && existing > renewed ? existing : renewed;
+  const { error } = await sb
+    .from("listings")
+    .update({ expires_at: expiresAt.toISOString() })
     .eq("id", listingId);
+  if (error) throw error;
 }
 
 // تسجيل التفاعل مع معرّف جهاز مجهول. قبل تشغيل SQL التفعيل
