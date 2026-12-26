@@ -16,6 +16,7 @@ import {
   canRenewListing,
   canToggleListing,
   chooseListingPhone,
+  classifyAdminListingOwner,
   classifyPhoneListings,
   advertiserIdentityUserFromResult,
   authAdminDiagnostic,
@@ -42,7 +43,6 @@ import {
   sessionExpiresAt,
   stripJpegMetadata,
   validateListingPatch,
-  verifiedWhatsAppSellerPhone,
 } from "./_lib/advertiserAccessLogic.js";
 
 // تعديل المعلن إعلاناته برقم واتساب دون نموذج تسجيل.
@@ -725,7 +725,7 @@ async function revokeSessionsForPhone(phone) {
 
 async function generateAdminLinkForRequest({ user, request, linkDays, source }) {
   if (request.status === "blocked") {
-    fail(409, "هذا الرقم محظور من طلبات التعديل؛ ألغِ الحظر أولاً من صفحة طلبات المعلنين إن أردت إرسال رابط.");
+    fail(409, "هذا الرقم محظور من طلبات التعديل؛ ألغِ الحظر أولاً من صفحة طلبات المعلنين إن أردت إرسال جلسة.");
   }
   const normalizedDays = normalizeLinkTokenDays(linkDays);
   if (!normalizedDays) {
@@ -813,25 +813,42 @@ async function adminGenerateLink(req, body) {
   });
 }
 
-// ── إرسال رابط من بطاقة «كل الإعلانات» ─────────────────────────────
-// يظهر الرقم الأخضر والزر فقط لمعلن واتساب مرتبط فعلاً: مالك
-// الإعلان الحالي يجب أن يحمل علامة app_metadata الخادمية نفسها
-// مطابقة لرقم الإعلان الأساسي. لا يكفي اسم «معلن» ولا حقل الملف،
-// ولا يُستعمل phone2 أبداً. كل مسار هنا للمدير الكامل فقط.
+// ── حالة مالك الإعلان في بطاقة «كل الإعلانات» ───────────────────
+// ثلاث حالات فقط، بتصنيف خادمي لا باسم البائع:
+// - Google/إيميل: لا رقم أخضر ولا جلسة نشطة ولا زر إرسال أبداً.
+// - حساب واتساب مرتبط: الرقم الأخضر و«🟢 جلسة نشطة» فقط.
+// - إعلان حساب الإدارة/«طابو أخضر»: الرقم الأخضر و«إرسال جلسة».
+// تعذر إثبات النوع يعني لا شيء. الرقم الأساسي فقط، لا phone2.
+// كل مسار هنا للمدير الكامل فقط.
 async function fetchAuthUserById(userId) {
   if (!userId) return null;
   const result = await authAdmin(`/admin/users/${encodeURIComponent(userId)}`);
   return result.ok ? result.data : null;
 }
 
-async function verifiedWhatsAppListing(listing) {
-  const phone = primaryListingAdvertiserPhone(listing);
-  if (!phone || !listing?.user_id) return null;
-  const authUser = await fetchAuthUserById(listing.user_id);
-  return verifiedWhatsAppSellerPhone({ listing, authUser }) ? phone : null;
+async function fetchOwnerProfile(userId) {
+  if (!userId) return null;
+  return fetchOne(
+    `/rest/v1/profiles?select=id,role,whatsapp&id=eq.${encodeURIComponent(userId)}&limit=1`,
+    "تعذر التحقق من ملف مالك الإعلان."
+  );
 }
 
-async function adminListingWhatsAppSellers(req, body) {
+async function classifyListingOwner(listing) {
+  if (!listing?.user_id) return null;
+  const [profile, authUser] = await Promise.all([
+    fetchOwnerProfile(listing.user_id),
+    fetchAuthUserById(listing.user_id),
+  ]);
+  return classifyAdminListingOwner({ listing, profile, authUser });
+}
+
+async function adminOwnedListingPhone(listing) {
+  const state = await classifyListingOwner(listing);
+  return state?.kind === "admin" ? state.phone : "";
+}
+
+async function adminListingOwnerStates(req, body) {
   await requireFullAdmin(req);
   await ensureReady();
   const ids = [...new Set(
@@ -839,54 +856,47 @@ async function adminListingWhatsAppSellers(req, body) {
       .map(value => Number(value))
       .filter(value => Number.isSafeInteger(value) && value > 0)
   )].slice(0, 100);
-  if (!ids.length) return { ok: true, ready: true, sellers: {} };
+  if (!ids.length) return { ok: true, ready: true, states: {} };
 
   const listings = await fetchRows(
     `/rest/v1/listings?select=id,user_id,phone&id=in.(${ids.join(",")})&limit=100`,
-    "تعذر التحقق من بائعي الإعلانات."
+    "تعذر التحقق من مالكي الإعلانات."
   );
-  const candidates = listings.filter(
-    listing => listing.user_id && primaryListingAdvertiserPhone(listing)
-  );
-  if (!candidates.length) return { ok: true, ready: true, sellers: {} };
+  const candidates = listings.filter(listing => listing.user_id);
+  if (!candidates.length) return { ok: true, ready: true, states: {} };
 
-  // ترشيح أولي من ملف البائع حتى لا نستدعي Auth Admin لكل مالك في
-  // الصفحة؛ الإثبات النهائي بعده من app_metadata، لا من الملف وحده.
   const ownerIds = [...new Set(candidates.map(listing => String(listing.user_id)))];
   const profiles = await fetchRows(
-    `/rest/v1/profiles?select=id,whatsapp&id=in.(${ownerIds.map(encodeURIComponent).join(",")})&limit=100`,
-    "تعذر التحقق من ملفات بائعي الإعلانات."
+    `/rest/v1/profiles?select=id,role,whatsapp&id=in.(${ownerIds.map(encodeURIComponent).join(",")})&limit=100`,
+    "تعذر التحقق من ملفات مالكي الإعلانات."
   );
   const profileById = new Map(profiles.map(profile => [String(profile.id), profile]));
-  const toVerify = candidates.filter(listing => {
-    const profile = profileById.get(String(listing.user_id));
-    return (
-      normalizeAdvertiserPhone(profile?.whatsapp) ===
-      primaryListingAdvertiserPhone(listing)
-    );
-  });
 
   const authByOwner = new Map();
-  const uniqueOwners = [...new Set(toVerify.map(listing => String(listing.user_id)))];
-  for (let index = 0; index < uniqueOwners.length; index += 8) {
-    const batch = uniqueOwners.slice(index, index + 8);
+  for (let index = 0; index < ownerIds.length; index += 8) {
+    const batch = ownerIds.slice(index, index + 8);
     const users = await Promise.all(batch.map(ownerId => fetchAuthUserById(ownerId)));
     batch.forEach((ownerId, batchIndex) => authByOwner.set(ownerId, users[batchIndex]));
   }
 
-  const sellers = {};
-  for (const listing of toVerify) {
-    const phone = verifiedWhatsAppSellerPhone({
+  const states = {};
+  for (const listing of candidates) {
+    const state = classifyAdminListingOwner({
       listing,
-      authUser: authByOwner.get(String(listing.user_id)),
+      profile: profileById.get(String(listing.user_id)) || null,
+      authUser: authByOwner.get(String(listing.user_id)) || null,
     });
-    if (phone) sellers[String(listing.id)] = phone;
+    // Google/إيميل والمجهول لا يدخلان الخريطة أصلاً، فلا تعرض
+    // البطاقة لهما رقماً أو شارة أو زراً.
+    if (state?.kind === "whatsapp" || state?.kind === "admin") {
+      states[String(listing.id)] = state;
+    }
   }
-  return { ok: true, ready: true, sellers };
+  return { ok: true, ready: true, states };
 }
 
 async function listingLinkContext(listing) {
-  const phone = await verifiedWhatsAppListing(listing);
+  const phone = await adminOwnedListingPhone(listing);
   if (!phone) return { eligible: false, phone: "" };
   const request = await latestRequestForPhone(phone);
   const [activeToken, sessions] = await Promise.all([
@@ -945,7 +955,7 @@ async function adminListingLinkPreview(req, body) {
 async function ensureAdminRequestForListing({ listing, phone, user }) {
   const existing = await latestRequestForPhone(phone);
   if (existing?.status === "blocked") {
-    fail(409, "هذا الرقم محظور؛ ألغِ الحظر أولاً من صفحة طلبات المعلنين إن أردت إرسال رابط.");
+    fail(409, "هذا الرقم محظور؛ ألغِ الحظر أولاً من صفحة طلبات المعلنين إن أردت إرسال جلسة.");
   }
   const now = new Date().toISOString();
   if (existing?.id) {
@@ -979,7 +989,7 @@ async function ensureAdminRequestForListing({ listing, phone, user }) {
   if (!result.ok && String(result.data?.code || "") === "23505") {
     const raced = await latestRequestForPhone(phone);
     if (raced?.status === "blocked") {
-      fail(409, "هذا الرقم محظور؛ ألغِ الحظر أولاً من صفحة طلبات المعلنين إن أردت إرسال رابط.");
+      fail(409, "هذا الرقم محظور؛ ألغِ الحظر أولاً من صفحة طلبات المعلنين إن أردت إرسال جلسة.");
     }
     if (raced?.id) return raced;
   }
@@ -1007,11 +1017,12 @@ async function adminListingGenerateLink(req, body) {
   }
   const listing = await fetchListingById(body?.listing_id);
   if (!listing) fail(404, "الإعلان غير موجود.");
-  // إعادة إثبات الهوية عند التوليد نفسه، لا اعتماداً على ما عرضته
-  // البطاقة؛ إن تغيّر المالك أو الرقم منذ التحميل لا يولّد رابطاً.
-  const phone = await verifiedWhatsAppListing(listing);
+  // إعادة تصنيف المالك عند التوليد نفسه، لا اعتماداً على ما عرضته
+  // البطاقة؛ إرسال الجلسة من البطاقة لإعلان حساب الإدارة فقط، فلا
+  // يولّد لحساب واتساب مرتبط ولا Google/إيميل ولا مجهول النوع.
+  const phone = await adminOwnedListingPhone(listing);
   if (!phone) {
-    fail(409, "بائع هذا الإعلان ليس معلن واتساب مرتبطاً برقم الإعلان الأساسي، فلا يُرسل رابط جلسة من البطاقة.");
+    fail(409, "هذا الإعلان ليس بحساب الإدارة، فلا تُرسل جلسة من البطاقة.");
   }
   const request = await ensureAdminRequestForListing({ listing, phone, user });
   return generateAdminLinkForRequest({
@@ -2596,8 +2607,8 @@ export default async function handler(req, res) {
     else if (action === "admin_list") result = await adminList(req);
     else if (action === "admin_pending_count") result = await adminPendingCount(req);
     else if (action === "admin_generate_link") result = await adminGenerateLink(req, body);
-    else if (action === "admin_listing_whatsapp_sellers") {
-      result = await adminListingWhatsAppSellers(req, body);
+    else if (action === "admin_listing_owner_states") {
+      result = await adminListingOwnerStates(req, body);
     } else if (action === "admin_listing_link_preview") {
       result = await adminListingLinkPreview(req, body);
     } else if (action === "admin_listing_generate_link") {
