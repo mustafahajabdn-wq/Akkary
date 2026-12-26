@@ -357,7 +357,7 @@ function CollapsibleSection({ title, icon, children, defaultOpen = false, header
   );
 }
 
-function DynField({ field, value, onChange, dynValues = {}, setDynExternal, error = false }) {
+function DynField({ field, value, onChange, dynValues = {}, setDynExternal, error = false, lockedPhone = "" }) {
   const v = value ?? "";
   const ui = field.ui || {};
   const ph = ui.placeholder || field.label;
@@ -458,7 +458,21 @@ function DynField({ field, value, onChange, dynValues = {}, setDynExternal, erro
   }
 
   if (DIGITS_ONLY_TEXT_FIELDS.has(field.field_key)) {
-    return <input style={s} type="tel" inputMode="numeric" pattern="[0-9]*" dir="ltr" placeholder={ph} value={v} onChange={e => onChange(onlyDigits(e.target.value))} />;
+    const locked = field.field_key === "phone" && !!lockedPhone;
+    return (
+      <input
+        style={{ ...s, opacity: locked ? 0.75 : 1 }}
+        type="tel"
+        inputMode="numeric"
+        pattern="[0-9]*"
+        dir="ltr"
+        placeholder={ph}
+        value={locked ? lockedPhone : v}
+        readOnly={locked}
+        title={locked ? "رقم واتساب الموثق مقفل" : undefined}
+        onChange={e => onChange(onlyDigits(e.target.value))}
+      />
+    );
   }
 
   if (FORCE_NUMBER_FIELDS.has(field.field_key) || FORCE_INTEGER_FIELDS.has(field.field_key) || field.field_type === "number" || field.field_type === "integer") {
@@ -477,6 +491,12 @@ function DynField({ field, value, onChange, dynValues = {}, setDynExternal, erro
 function AddPage({ user, onPublished }) {
   const navigate = useNavigate();
   const [dynValues, setDynValues] = useState({});
+  const lockedAdvertiserPhone = user?.isAdvertiserWhatsApp
+    ? String(user.advertiserPhone || "").replace(/\D/g, "")
+    : "";
+  const lockedAdvertiserPhoneDisplay = lockedAdvertiserPhone.startsWith("9639")
+    ? "0" + lockedAdvertiserPhone.slice(3)
+    : lockedAdvertiserPhone;
   const [currentUserId, setCurrentUserId] = useState(null);
   const [hasDraft, setHasDraft] = useState(false);
   const [propTypes, setPropTypes] = useState([]);
@@ -974,6 +994,7 @@ function AddPage({ user, onPublished }) {
         city: dynValues.city || "",
         phone: onlyDigits(dynValues.phone || ""),
         ...fixedDyn,
+        ...(lockedAdvertiserPhone ? { phone: lockedAdvertiserPhoneDisplay } : {}),
         ...mapLocation,
         extra_fields: {
           ...extraFields,
@@ -1245,7 +1266,7 @@ function AddPage({ user, onPublished }) {
                             {isRequired && <span style={{ color: "#DC2626", marginRight: 4, fontWeight: 800 }}>*</span>}
                           </div>
                         )}
-                        <DynField
+                        <DynField lockedPhone={lockedAdvertiserPhoneDisplay}
                           field={f}
                           value={dynValues[f.field_key]}
                           onChange={val => setDyn(f.field_key, val)}
