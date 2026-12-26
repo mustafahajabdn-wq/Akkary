@@ -81,6 +81,8 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
   const [searchParams] = useSearchParams();
   const token = searchParams.get("token") || "";
   const [confirming, setConfirming] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(mode === "landing");
+  const [hasSession, setHasSession] = useState(false);
   const [loading, setLoading] = useState(mode === "dashboard");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -138,8 +140,32 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
     if (mode === "dashboard") loadDashboard();
   }, [mode, loadDashboard]);
 
+  // فحص الجلسة فقط لتفعيل الزر الواحد عند غياب الرابط؛ فتح الصفحة
+  // أو معاينة واتساب لا يستهلك الرابط.
+  useEffect(() => {
+    if (mode !== "landing") return undefined;
+    let cancelled = false;
+    advertiserAccessRequest("session_status")
+      .then(data => {
+        if (cancelled) return;
+        setHasSession(!!data?.authenticated);
+        if (data?.authenticated && data.phone) rememberAdvertiserAccessPhone(data.phone);
+      })
+      .catch(e => {
+        if (cancelled) return;
+        setHasSession(false);
+        if (e?.setupRequired) setSetupRequired(true);
+      })
+      .finally(() => {
+        if (!cancelled) setCheckingSession(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode]);
+
   async function confirmLink() {
-    if (!token || confirming) return;
+    if ((!token && !hasSession) || confirming || checkingSession) return;
     setConfirming(true);
     setError("");
     setSetupRequired(false);
@@ -371,12 +397,12 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
         <div style={{ fontSize: 42, marginBottom: 8 }}>🔑</div>
         <h1 style={{ fontSize: 19, margin: "0 0 10px" }}>تأكيد ربط إعلاناتك</h1>
         <p style={{ color: DC.text2, lineHeight: 1.9, fontSize: 14 }}>
-          هذا الرابط وصلك إلى واتساب الرقم الموجود في إعلانك. اضغط التأكيد
-          لفتح كل إعلانات الرقم نفسه على هذا الهاتف وتعديلها دون حساب.
-          الرابط يُستعمل مرة واحدة، وستبقى الجلسة محفوظة على هذا المتصفح.
+          {!token && hasSession
+            ? "جلستك محفوظة على هذا الهاتف. اضغط الزر لفتح إعلاناتك وتعديلها دون حساب."
+            : "هذا الرابط وصلك إلى واتساب الرقم الموجود في إعلانك. اضغط التأكيد لفتح كل إعلانات الرقم نفسه على هذا الهاتف وتعديلها دون حساب. الرابط يُستعمل مرة واحدة، وستبقى الجلسة محفوظة على هذا المتصفح."}
         </p>
         {alert}
-        {!token && (
+        {!token && !hasSession && !checkingSession && (
           <div style={{ color: DC.danger, fontWeight: 800, lineHeight: 1.8 }}>
             الرابط ناقص. افتح الرابط كما وصلك في واتساب، أو اطلب رابطاً جديداً من صفحة إعلانك.
           </div>
@@ -384,17 +410,17 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
         <button
           type="button"
           onClick={confirmLink}
-          disabled={!token || confirming}
-          style={{ ...buttonStyle(true), width: "100%", padding: 14, fontSize: 15, marginTop: 14, opacity: !token || confirming ? 0.65 : 1 }}
+          disabled={(!token && !hasSession) || confirming || checkingSession}
+          style={{
+            ...buttonStyle(true),
+            width: "100%",
+            padding: 14,
+            fontSize: 15,
+            marginTop: 14,
+            opacity: (!token && !hasSession) || confirming || checkingSession ? 0.65 : 1,
+          }}
         >
           {confirming ? "جارٍ تأكيد الربط…" : "تأكيد الربط وفتح إعلاناتي"}
-        </button>
-        <button
-          type="button"
-          onClick={() => navigate("/my-advertiser-listings")}
-          style={{ ...buttonStyle(false), width: "100%", padding: 12, marginTop: 10 }}
-        >
-          إعلاناتي مفتوحة أصلاً على هذا الهاتف
         </button>
       </div>
     );
