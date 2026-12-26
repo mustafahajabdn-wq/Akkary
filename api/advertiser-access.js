@@ -15,6 +15,7 @@ import {
   canToggleListing,
   chooseListingPhone,
   classifyPhoneListings,
+  advertiserIdentityUserFromResult,
   authAdminDiagnostic,
   decideAccessRequest,
   decideLinkConfirmation,
@@ -26,6 +27,7 @@ import {
   linkTokenExpiresAt,
   listingBelongsToPhone,
   normalizeLinkTokenDays,
+  parseAdvertiserIdentityLinkResult,
   planAdminRequestDeletion,
   displayAdvertiserPhone,
   normalizeArabicForRisk,
@@ -763,16 +765,15 @@ async function requestAdvertiserIdentityLink(email) {
 
 async function generateAdvertiserIdentityLink(phone) {
   const result = await requestAdvertiserIdentityLink(advertiserIdentityEmail(phone));
-  const user = result.data?.user || null;
-  const hashedToken = result.data?.hashed_token || result.data?.properties?.hashed_token || "";
-  if (!result.ok || !user?.id || !hashedToken) {
+  const link = parseAdvertiserIdentityLinkResult(result);
+  if (!link) {
     failAdvertiserIdentity(
       "generate_link",
       result,
       "تعذر فتح حساب المعلن الداخلي الآن؛ حاول مرة أخرى."
     );
   }
-  return { user, hashedToken };
+  return link;
 }
 
 // magiclink لا ينشئ مستخدم Supabase جديداً؛ عند أول ربط يرد Auth
@@ -1035,7 +1036,7 @@ async function advertiserIdentityForPhone(phone) {
   } catch {}
   const result = await requestAdvertiserIdentityLink(advertiserIdentityEmail(phone));
   if (isAuthUserNotFound(result)) return null;
-  const user = result.data?.user || null;
+  const user = advertiserIdentityUserFromResult(result);
   if (!result.ok || !user?.id) {
     failAdvertiserIdentity(
       "lookup_identity",
