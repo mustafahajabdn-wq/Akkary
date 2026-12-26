@@ -317,8 +317,20 @@ export function isAuthUserAlreadyExists(result) {
   );
 }
 
-function identityLinkFromResult(result) {
-  const user = result?.data?.user || null;
+// شكل رد Supabase Auth Admin generate_link الفعلي يضع حقول المستخدم
+// في المستوى الأعلى (id/email/app_metadata/user_metadata) ويضع
+// hashed_token داخل properties. نقبل أيضاً الشكل المغلف data.user
+// حتى لا ينكسر المسار إن اختلف إصدار Auth أو وسيط الرد.
+export function advertiserIdentityUserFromResult(result) {
+  const data =
+    result?.data && typeof result.data === "object" ? result.data : null;
+  if (data?.user?.id) return data.user;
+  if (data?.id) return data;
+  return null;
+}
+
+export function parseAdvertiserIdentityLinkResult(result) {
+  const user = advertiserIdentityUserFromResult(result);
   const hashedToken =
     result?.data?.hashed_token || result?.data?.properties?.hashed_token || "";
   return result?.ok && user?.id && hashedToken ? { user, hashedToken } : null;
@@ -342,7 +354,7 @@ export async function ensureAdvertiserIdentityUser({
   randomPassword,
 } = {}) {
   const firstResult = await generateLink(email);
-  const first = identityLinkFromResult(firstResult);
+  const first = parseAdvertiserIdentityLinkResult(firstResult);
   if (first) return { ...first, created: false };
   if (!isAuthUserNotFound(firstResult)) {
     throw identityFailure("generate_link", firstResult);
@@ -365,14 +377,14 @@ export async function ensureAdvertiserIdentityUser({
     },
   });
 
-  const createdUser = createResult?.data?.user || createResult?.data || null;
+  const createdUser = advertiserIdentityUserFromResult(createResult);
   const created = !!(createResult?.ok && createdUser?.id);
   if (!created && !isAuthUserAlreadyExists(createResult)) {
     throw identityFailure("create_user", createResult);
   }
 
   const secondResult = await generateLink(email);
-  const second = identityLinkFromResult(secondResult);
+  const second = parseAdvertiserIdentityLinkResult(secondResult);
   if (!second) throw identityFailure("generate_link_after_create", secondResult);
   return { ...second, created };
 }
