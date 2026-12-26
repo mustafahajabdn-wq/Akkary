@@ -286,9 +286,15 @@ export function canOpenAdvertiserArea({
 // فحص الثقة/تدوير كلمة المرور لمسار التأمين في API.
 export function authAdminErrorCode(result) {
   const data = result?.data && typeof result.data === "object" ? result.data : {};
-  const raw = data.code || data.error_code || data.error || "";
-  const code = String(raw || "").trim();
-  return /^[A-Za-z0-9_.-]{1,80}$/.test(code) ? code : "";
+  // رد verify الفاشل قد يحمل code رقمياً هو حالة HTTP نفسها، بينما
+  // الرمز الحقيقي مثل otp_expired موجود في error_code. قدّمه دائماً،
+  // ولا تعرض رقم الحالة كأنه رمز خطأ.
+  const candidates = [data.error_code, data.code, data.error];
+  for (const raw of candidates) {
+    const code = String(raw || "").trim();
+    if (/^[A-Za-z][A-Za-z0-9_.-]{0,79}$/.test(code)) return code;
+  }
+  return "";
 }
 
 export function authAdminDiagnostic(stage, result) {
@@ -329,11 +335,35 @@ export function advertiserIdentityUserFromResult(result) {
   return null;
 }
 
+const ADVERTISER_IDENTITY_VERIFICATION_TYPES = new Set([
+  "signup",
+  "magiclink",
+  "recovery",
+  "invite",
+  "email_change",
+  "email",
+]);
+
 export function parseAdvertiserIdentityLinkResult(result) {
   const user = advertiserIdentityUserFromResult(result);
   const hashedToken =
     result?.data?.hashed_token || result?.data?.properties?.hashed_token || "";
-  return result?.ok && user?.id && hashedToken ? { user, hashedToken } : null;
+  // generate_link يعيد verification_type مع hashed_token؛ قد يكون في
+  // المستوى الأعلى أو داخل properties بحسب شكل الرد. مرّره كما هو إلى
+  // POST /verify، ولا تفترض magiclink إن قال الخادم نوعاً آخر صالحاً.
+  const rawVerificationType = String(
+    result?.data?.verification_type ||
+      result?.data?.properties?.verification_type ||
+      ""
+  ).trim();
+  const verificationType = ADVERTISER_IDENTITY_VERIFICATION_TYPES.has(
+    rawVerificationType
+  )
+    ? rawVerificationType
+    : "magiclink";
+  return result?.ok && user?.id && hashedToken
+    ? { user, hashedToken, verificationType }
+    : null;
 }
 
 function identityFailure(stage, result) {
@@ -387,6 +417,65 @@ export async function ensureAdvertiserIdentityUser({
   const second = parseAdvertiserIdentityLinkResult(secondResult);
   if (!second) throw identityFailure("generate_link_after_create", secondResult);
   return { ...second, created };
+}
+
+function advertiserIdentitySessionFromVerifyResult(result, expectedUserId) {
+  const session = result?.ok && result?.data && typeof result.data === "object"
+    ? result.data
+    : null;
+  if (!session?.access_token || !session?.refresh_token) return null;
+  if (session.user?.id && session.user.id !== expectedUserId) return null;
+  return session;
+}
+
+// ترتيب إصدار الجلسة ملزم: إنشاء/جلب الهوية، تأمينها بتحديث Auth
+// Admin، الملف، تذكّر الربط، مطالبة الإعلانات، ثم فقط توليد رابط
+// magiclink جديد والتحقق منه فوراً. رابط الجلب الأول لا يُستعمل أبداً
+// في verify، لأن تحديث المستخدم بعده قد يبطل رمزه فيرد 403. إن رد
+// verify بـ403 otp_expired رغم الرابط الجديد، نولّد رابطاً آخر مرة
+// واحدة فقط ونحاول أخيراً، دون حلقة.
+export async function mintAdvertiserIdentitySessionFlow({
+  ensureIdentity,
+  secureIdentity,
+  ensureProfile,
+  rememberIdentity,
+  claimListings,
+  generateFreshLink,
+  verifyLink,
+} = {}) {
+  const first = await ensureIdentity();
+  const secured = await secureIdentity(first.user);
+  await ensureProfile(secured);
+  if (rememberIdentity) await rememberIdentity(secured);
+  const claim = await claimListings(secured);
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const link = await generateFreshLink();
+    if (!link?.hashedToken || link.user?.id !== secured.user.id) {
+      throw identityFailure("generate_link_fresh", {
+        ok: false,
+        status: 0,
+        data: { error_code: "identity_link_user_mismatch" },
+      });
+    }
+    const verifyResult = await verifyLink(link);
+    const session = advertiserIdentitySessionFromVerifyResult(
+      verifyResult,
+      secured.user.id
+    );
+    if (session) return { secured, claim, session };
+    const expired =
+      Number(verifyResult?.status || 0) === 403 &&
+      authAdminErrorCode(verifyResult) === "otp_expired";
+    if (!expired || attempt === 1) {
+      throw identityFailure("verify_magiclink", verifyResult);
+    }
+  }
+  throw identityFailure("verify_magiclink", {
+    ok: false,
+    status: 0,
+    data: { error_code: "unknown" },
+  });
 }
 
 export function normalizeArabicForRisk(value) {
