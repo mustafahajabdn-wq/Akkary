@@ -26,6 +26,11 @@ import SupportChatWidget from "../components/SupportChatWidget.jsx";
 import { AdminApp } from "./adminBoundary.jsx";
 import { trackPageView } from "../../shared/services/metaPixel.js";
 import { subscribeConversationsChanged } from "../services/messaging.js";
+import {
+  ADVERTISER_SESSION_EVENT,
+  fetchAdvertiserSessionStatus,
+  getCachedAdvertiserSession,
+} from "../services/advertiserAccessService.js";
 
 function runDeferredTask(task, timeout = 250) {
   if (typeof window === "undefined") return () => {};
@@ -84,6 +89,7 @@ export default function AppShell() {
 
   const userRef = React.useRef(user);
   const [accessSyncing, setAccessSyncing] = useState(false);
+  const [advertiserSession, setAdvertiserSession] = useState(() => getCachedAdvertiserSession());
   const [authReady, setAuthReady] = useState(false);
   const [myListings, setMyListings] = useState([]);
   const [unreadNotifs, setUnreadNotifs] = useState(0);
@@ -121,6 +127,32 @@ export default function AppShell() {
     userRef.current = user;
   }, [user]);
 
+  // جلسة واتساب: اللقطة تمنع وميض الزائر، والخادم هو الحكم. إن وُجدت
+  // cookie صالحة بلا جلسة Supabase تُرقّى لجلسة مستخدم حقيقية؛ وإن
+  // انتهت تُمسح اللقطة ويعود زائراً. حساب غوغل المفتوح لا يُستبدل هنا.
+  useEffect(() => {
+    let alive = true;
+    const onChanged = event => {
+      if (alive) setAdvertiserSession(event.detail || null);
+    };
+    window.addEventListener(ADVERTISER_SESSION_EVENT, onChanged);
+    fetchAdvertiserSessionStatus()
+      .then(session => {
+        if (!alive) return;
+        setAdvertiserSession(session || null);
+        if (!session && userRef.current?.isAdvertiserWhatsApp) {
+          getCurrentSession().then(current => {
+            if (alive && !current?.user) setUser(null);
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+      window.removeEventListener(ADVERTISER_SESSION_EVENT, onChanged);
+    };
+  }, []);
+
   useEffect(() => {
     try {
       if (!user?.id) {
@@ -135,7 +167,10 @@ export default function AppShell() {
         accountType: user.accountType || "individual",
         isAdmin: !!user.isAdmin,
         role: user.role || "user",
-        allowedPages: Array.isArray(user.allowedPages) ? user.allowedPages : []
+        allowedPages: Array.isArray(user.allowedPages) ? user.allowedPages : [],
+        advertiserPhone: user.advertiserPhone || "",
+        isAdvertiserWhatsApp: !!user.isAdvertiserWhatsApp,
+        phone: user.phone || ""
       }));
     } catch {}
   }, [user]);
@@ -225,11 +260,14 @@ export default function AppShell() {
         liftSuspensionIfExpired(u.id, profile.suspended_until);
       }
 
+      const advertiserPhone = u.app_metadata?.advertiser_whatsapp_phone || "";
       return {
         id: u.id,
-        email: u.email || "",
+        email: advertiserPhone ? "" : u.email || "",
         phone: profile?.phone || u.phone || "",
-        name: profile?.name || u.user_metadata?.name || u.user_metadata?.full_name || u.email?.split("@")[0] || "مستخدم",
+        advertiserPhone,
+        isAdvertiserWhatsApp: !!advertiserPhone,
+        name: profile?.name || u.user_metadata?.name || u.user_metadata?.full_name || (advertiserPhone ? "معلن واتساب" : u.email?.split("@")[0]) || "مستخدم",
         accountType: profile?.account_type || u.user_metadata?.account_type || "individual",
         isAdmin: ADMIN_ROLES.includes(profile?.role),
         role: profile?.role || "user",
@@ -785,7 +823,8 @@ export default function AppShell() {
     cacheDetail,
     refreshUserRoleAccess,
     accessSyncing,
-    authReady
+    authReady,
+    advertiserSession
   }), [
     guardedSetPage,
     DC,
@@ -796,7 +835,8 @@ export default function AppShell() {
     cacheDetail,
     refreshUserRoleAccess,
     accessSyncing,
-    authReady
+    authReady,
+    advertiserSession
   ]);
 
   const SLIDE_UP_PAGES = new Set([
