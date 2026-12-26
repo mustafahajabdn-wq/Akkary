@@ -405,6 +405,24 @@ const serviceSource = readFileSync(
 );
 assert.equal(serviceSource.includes("auth.setSession"), true);
 assert.equal(serviceSource.includes("switch_identity"), true);
+
+// ضغط «أنا صاحب الإعلان» يجب أن يعطي نتيجة مرئية دائماً: انتظار فوري،
+// نافذة عبر Portal فوق شريط التواصل والدعم، وخطأ ظاهر عند فشل التبديل.
+// طلبات المعلن لها مهلة حتى لا يعلّق الضغط بصمت على شبكة ضعيفة.
+assert.equal(serviceSource.includes("AbortController"), true);
+assert.equal(serviceSource.includes("advertiserAccessTimeoutMs"), true);
+assert.equal(serviceSource.includes("انتهت مهلة الاتصال بالخادم"), true);
+const advertiserButtonSource = readFileSync(
+  new URL("../src/app/components/AdvertiserAccessButton.jsx", import.meta.url),
+  "utf8"
+);
+assert.equal(advertiserButtonSource.includes("createPortal"), true);
+assert.equal(advertiserButtonSource.includes("document.body"), true);
+assert.equal(advertiserButtonSource.includes("جارٍ فتح إعلاناتي"), true);
+assert.equal(advertiserButtonSource.includes("جارٍ فتح إدارة الإعلانات"), true);
+assert.equal(advertiserButtonSource.includes('role="alert"'), true);
+assert.equal(advertiserButtonSource.includes("forgetAdvertiserAccessPhone(phone)"), true);
+assert.equal(advertiserButtonSource.includes('navigate("/my-advertiser-listings")'), false);
 const profileSource = readFileSync(
   new URL("../src/app/pages/ProfilePage.jsx", import.meta.url),
   "utf8"
