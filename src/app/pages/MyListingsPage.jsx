@@ -16,6 +16,10 @@ import {
   bumpListingById
 } from "../services/listingService.js";
 import { S, mergeStyles } from "../../shared/styles/primitives.js";
+import {
+  advertiserAccessRequest,
+  normalizeAdvertiserPhone,
+} from "../services/advertiserAccessService.js";
 
 // عدد الإعلانات الظاهرة محفوظ خارج المكوّن حتى لا تعود القائمة قصيرة
 // عند فتح إعلان والرجوع إليها.
@@ -154,6 +158,7 @@ function MyListingsPage({
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [showRpt, setShowRpt] = useState(false);
+  const [secondaryListings, setSecondaryListings] = useState([]);
 
   const isMissingListingError = err => {
     const msg = String(err?.message || err || "");
@@ -211,6 +216,32 @@ function MyListingsPage({
     loadMyListings();
   }, [user?.id]);
 
+  // إعلانات يظهر فيها الرقم ثانوياً لا تُنقل ملكيتها؛ تظهر هنا للفتح
+  // والتعديل الكامل فقط، بينما الأساسية المطالَب بها في القائمة نفسها.
+  useEffect(() => {
+    if (!user?.isAdvertiserWhatsApp || !user?.advertiserPhone) {
+      setSecondaryListings([]);
+      return;
+    }
+    let alive = true;
+    advertiserAccessRequest("dashboard")
+      .then(data => {
+        if (!alive) return;
+        const phone = normalizeAdvertiserPhone(user.advertiserPhone);
+        setSecondaryListings(
+          (data.listings || []).filter(
+            item =>
+              normalizeAdvertiserPhone(item.phone) !== phone &&
+              normalizeAdvertiserPhone(item.phone2) === phone
+          )
+        );
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [user?.id, user?.isAdvertiserWhatsApp, user?.advertiserPhone]);
+
   const toggleStatus = async id => {
     const item = myListings.find(l => l.id === id);
 
@@ -227,7 +258,11 @@ function MyListingsPage({
     const newStatus = item.status === "active" ? "hidden" : "active";
 
     try {
-      await updateListingStatus(id, newStatus);
+      if (user?.isAdvertiserWhatsApp) {
+        await advertiserAccessRequest("toggle_listing", { listing_id: id });
+      } else {
+        await updateListingStatus(id, newStatus);
+      }
 
       setMyListings(prev =>
         prev.map(l =>
@@ -315,7 +350,14 @@ function MyListingsPage({
 
   const deleteItem = async id => {
     try {
-      await deleteListingCompletely(id);
+      if (user?.isAdvertiserWhatsApp) {
+        await advertiserAccessRequest("delete_listing", {
+          listing_id: id,
+          confirm: true,
+        });
+      } else {
+        await deleteListingCompletely(id);
+      }
       removeListingLocally(id);
     } catch (err) {
       if (isMissingListingError(err)) {
@@ -493,32 +535,88 @@ function MyListingsPage({
               DC={DC}
               highlightViewed
               onPress={() => openListing(item)}
-              onBump={() => {
-                const now = new Date().toISOString();
-
-                setMyListings(p =>
-                  p.map(i =>
-                    i.id === item.id
-                      ? {
-                          ...i,
-                          daysOld: 0,
-                          created_at: now,
-                          time: "منذ 0 د"
-                        }
-                      : i
-                  )
-                );
-
-                bumpListingById(item.id).catch(err => {
-                  console.error("Failed to bump listing:", err);
-                });
+              onBump={async () => {
+                try {
+                  if (user?.isAdvertiserWhatsApp) {
+                    const data = await advertiserAccessRequest("renew_listing", {
+                      listing_id: item.id,
+                    });
+                    if (data.listing) {
+                      setMyListings(p =>
+                        p.map(i =>
+                          i.id === item.id
+                            ? { ...i, expires_at: data.listing.expires_at, daysOld: 0 }
+                            : i
+                        )
+                      );
+                    }
+                  } else {
+                    await bumpListingById(item.id);
+                    loadMyListings();
+                  }
+                } catch (err) {
+                  alert(err?.message || "تعذر تجديد الإعلان حالياً.");
+                }
               }}
-              onEdit={() => setEditing(item)}
+              onEdit={() => {
+                if (user?.isAdvertiserWhatsApp) {
+                  window.location.href = `/my-advertiser-listings?edit=${item.id}`;
+                } else {
+                  setEditing(item);
+                }
+              }}
               onToggleStatus={() => toggleStatus(item.id)}
               onDelete={() => setDeleting(item)}
             />
           );
         })}
+
+        {secondaryListings.length > 0 && (
+          <div style={{ marginTop: 18 }}>
+            <div style={{ fontWeight: 900, color: DC.text, marginBottom: 8 }}>
+              إعلانات يظهر فيها رقمي كرقم ثانٍ ({secondaryListings.length})
+            </div>
+            <div style={{ color: DC.text2, fontSize: 12, lineHeight: 1.8, marginBottom: 10 }}>
+              ملكيتها لا تُنقل إليك؛ يمكنك فتحها أو تعديل بيانات الرقم من التعديل الكامل.
+            </div>
+            {secondaryListings.map(item => (
+              <div
+                key={item.id}
+                style={{
+                  background: DC.white,
+                  border: `1px solid ${DC.border}`,
+                  borderRadius: 12,
+                  padding: 12,
+                  marginBottom: 8,
+                  display: "flex",
+                  justifyContent: "space-between",
+                  gap: 10,
+                  alignItems: "center",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => openListing(item)}
+                  style={{ background: "none", border: "none", textAlign: "right", cursor: "pointer", color: DC.text, fontFamily: "inherit", fontWeight: 800 }}
+                >
+                  {item.title}
+                  <div style={{ color: DC.text2, fontSize: 12, fontWeight: 600 }}>
+                    {[item.city, item.district].filter(Boolean).join(" · ")}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.location.href = `/my-advertiser-listings?edit=${item.id}`;
+                  }}
+                  style={{ border: `1px solid ${DC.border}`, background: DC.neutralSoft, color: DC.text, borderRadius: 10, padding: "8px 10px", fontFamily: "inherit", fontWeight: 800, cursor: "pointer" }}
+                >
+                  تعديل كامل
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
 
         <LoadMoreButton
           hasMore={myListings.length > visibleCount}
