@@ -163,6 +163,17 @@ export function isExpiredAt(expiresAt, now = new Date()) {
   return expiry > 0 && expiry <= timeOf(now);
 }
 
+// رابط الإدارة قابل لإعادة الاستعمال طوال مدته المختارة. used_at هو
+// آخر استعمال فقط ولا يبطل الرابط؛ يبطله انتهاء expires_at أو
+// revoked_at (حظر/تجاهل/حذف الطلب/توليد رابط جديد).
+export function isActiveLinkToken(token, now = new Date()) {
+  return !!token && !token.revoked_at && !isExpiredAt(token.expires_at, now);
+}
+
+export function isExpiredLinkToken(token, now = new Date()) {
+  return !!token && !token.revoked_at && isExpiredAt(token.expires_at, now);
+}
+
 export function sessionExpiresAt(now = new Date()) {
   return addDays(now, ADVERTISER_ACCESS_LIMITS.sessionDays);
 }
@@ -173,10 +184,18 @@ export function linkTokenExpiresAt(now = new Date(), days = ADVERTISER_ACCESS_LI
   return addDays(now, normalized);
 }
 
-// قرار طلب عام جديد. existing هو أحدث طلب للرقم نفسه إن وجد.
+// قرار طلب عام جديد. existing هو أحدث طلب للرقم نفسه إن وجد،
+// وhasActiveLink/hasExpiredLink يصفان أحدث رابط لذلك الطلب.
+// - رابط فعّال غير منتهٍ، ولو استُعمل من قبل: لا طلب مكرر ولا
+//   تنبيه جديد للإدارة؛ المعلن يفتح رابطه نفسه بعد تسجيل الخروج.
+// - رابط منتهٍ فعلاً: يعاد فتح الطلب القائم نفسه بانتظار رابط جديد،
+//   رغم قفل 30 يوماً، مع بقاء حدود مكافحة الإزعاج.
+// - رابط ملغى (revoked_at) ليس منتهياً، فلا يعيد فتح الطلب وحده.
 // لا يعيد القرار أي معلومة للزائر؛ الواجهة العامة ترد دائماً برد عام.
 export function decideAccessRequest({
   existing = null,
+  hasActiveLink = false,
+  hasExpiredLink = false,
   deviceDistinctPhones = 0,
   networkDistinctPhones = 0,
   deviceAttempts = 0,
@@ -192,7 +211,17 @@ export function decideAccessRequest({
     if (!until || until > nowMs) return { decision: "blocked", reason: "phone_blocked" };
   }
 
-  if (["pending", "link_ready"].includes(status)) {
+  if (
+    hasActiveLink &&
+    ["pending", "link_ready", "sent", "linked"].includes(status)
+  ) {
+    return { decision: "active_link", reason: "active_link_exists" };
+  }
+
+  if (status === "pending") {
+    return { decision: "existing", reason: "open_request_exists" };
+  }
+  if (status === "link_ready" && !hasExpiredLink) {
     return { decision: "existing", reason: "open_request_exists" };
   }
 
@@ -203,18 +232,6 @@ export function decideAccessRequest({
     }
   }
 
-  const cooldownUntil = timeOf(existing?.cooldown_until);
-  if (cooldownUntil > nowMs && ["sent", "linked", "link_ready"].includes(status)) {
-    return { decision: "cooldown", reason: "link_sent_recently", cooldownUntil: new Date(cooldownUntil) };
-  }
-  // إن ربط المعلن قبل تأكيد المدير الإرسال، يبدأ القفل من الربط نفسه.
-  if (status === "linked") {
-    const linkedAt = timeOf(existing?.linked_at);
-    if (linkedAt && nowMs - linkedAt < ADVERTISER_ACCESS_LIMITS.cooldownDays * DAY_MS) {
-      return { decision: "cooldown", reason: "recently_linked" };
-    }
-  }
-
   if (status === "ignored") {
     const ignoredAt = timeOf(existing?.ignored_at || existing?.updated_at || existing?.created_at);
     if (ignoredAt && nowMs - ignoredAt < ADVERTISER_ACCESS_LIMITS.ignoredRetryDays * DAY_MS) {
@@ -222,11 +239,30 @@ export function decideAccessRequest({
     }
   }
 
+  const reopenCandidate =
+    !!existing &&
+    hasExpiredLink &&
+    ["link_ready", "sent", "linked", "expired"].includes(status);
+
+  if (!reopenCandidate) {
+    const cooldownUntil = timeOf(existing?.cooldown_until);
+    if (cooldownUntil > nowMs && ["sent", "linked", "link_ready"].includes(status)) {
+      return { decision: "cooldown", reason: "link_sent_recently", cooldownUntil: new Date(cooldownUntil) };
+    }
+    // إن ربط المعلن قبل تأكيد المدير الإرسال، يبدأ القفل من الربط نفسه.
+    if (status === "linked") {
+      const linkedAt = timeOf(existing?.linked_at);
+      if (linkedAt && nowMs - linkedAt < ADVERTISER_ACCESS_LIMITS.cooldownDays * DAY_MS) {
+        return { decision: "cooldown", reason: "recently_linked" };
+      }
+    }
+  }
+
   if (
     deviceAttempts >= ADVERTISER_ACCESS_LIMITS.deviceAttemptsPerDay ||
     networkAttempts >= ADVERTISER_ACCESS_LIMITS.networkAttemptsPerDay
   ) {
-    return { decision: "rate_limited", reason: "attempt_limit" };
+    return { decision: "rate_limited", reason: "attempt_limit", reopenCandidate };
   }
 
   const overDevice =
@@ -235,20 +271,24 @@ export function decideAccessRequest({
     networkDistinctPhones >= ADVERTISER_ACCESS_LIMITS.networkDistinctPhonesPerDay;
   if (overDevice || overNetwork) {
     if (frozenCreatedByNetwork >= ADVERTISER_ACCESS_LIMITS.frozenRequestsPerNetworkPerDay) {
-      return { decision: "rate_limited", reason: "frozen_limit" };
+      return { decision: "rate_limited", reason: "frozen_limit", reopenCandidate };
     }
     return {
       decision: "freeze",
       reason: overDevice ? "device_phone_limit" : "network_phone_limit",
+      reopenCandidate,
     };
   }
 
-  return { decision: "create", reason: "allowed" };
+  return reopenCandidate
+    ? { decision: "reopen", reason: "link_expired", reopenCandidate: true }
+    : { decision: "create", reason: "allowed", reopenCandidate: false };
 }
 
 // زر واحد في صفحة الرابط:
-// - رابط صالح يستهلك مرة واحدة ويبدل الجلسة إلى رقم الرابط.
-// - رابط مستعمل/منتهٍ/مفقود مع جلسة صالحة على المتصفح يفتح لوحة
+// - رابط صالح ضمن مدته، ولو استُعمل من قبل، ينشئ جلسة جديدة ويبدل
+//   الجلسة إلى رقم الرابط؛ لذلك يعمل بعد تسجيل الخروج.
+// - رابط منتهٍ/ملغى/مفقود مع جلسة صالحة على المتصفح يفتح لوحة
 //   الجلسة الحالية فقط، ولا ينشئ جلسة جديدة.
 // - بلا رابط صالح وبلا جلسة يبقى الخطأ كما هو.
 export function decideLinkConfirmation({ tokenStatus = "missing", hasSession = false } = {}) {
