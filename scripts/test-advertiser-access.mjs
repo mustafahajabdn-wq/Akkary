@@ -22,8 +22,63 @@ import {
   stripJpegMetadata,
   validateListingPatch,
 } from "../api/_lib/advertiserAccessLogic.js";
+import {
+  publicSellerName,
+  resolveSellerDisplay,
+  sellerInitial,
+} from "../src/shared/utils/sellerDisplay.js";
 
 const now = new Date("2026-12-26T10:00:00.000Z");
+
+// كبسولة البائع العامة واحدة لغوغل وواتساب: الاسم المعدّل والصورة أو الحرف،
+// دون شارة «معلن واتساب»، ودون رجوع لاسم المستورد بعد المطالبة.
+assert.deepEqual(
+  resolveSellerDisplay({
+    user_id: "google-user",
+    seller: "اسم قديم",
+    profiles: { id: "google-user", name: "BlaBlaDar", avatar_url: "https://example.com/b.png" },
+  }),
+  { name: "BlaBlaDar", initial: "B", avatarUrl: "https://example.com/b.png" }
+);
+assert.deepEqual(
+  resolveSellerDisplay({
+    user_id: "whatsapp-user",
+    seller: "طابو أخضر",
+    sellerInit: "ط",
+    profiles: { id: "whatsapp-user", name: "معلن واتساب", avatar_url: "" },
+  }),
+  { name: "معلن", initial: "م", avatarUrl: "" }
+);
+assert.deepEqual(
+  resolveSellerDisplay({
+    user_id: "whatsapp-user",
+    seller: "طابو أخضر",
+    profiles: { id: "whatsapp-user", name: "أبو أحمد", avatar_url: "https://example.com/a.jpg" },
+  }),
+  { name: "أبو أحمد", initial: "أ", avatarUrl: "https://example.com/a.jpg" }
+);
+assert.deepEqual(
+  resolveSellerDisplay({
+    user_id: "importer",
+    seller: "BlaBlaDar",
+    profiles: { id: "importer", name: "BlaBlaDar", avatar_url: "" },
+  }),
+  { name: "BlaBlaDar", initial: "B", avatarUrl: "" }
+);
+// phone2 لا يجعل صاحبه بائعاً؛ البائع هو مالك user_id وملفه فقط.
+assert.deepEqual(
+  resolveSellerDisplay({
+    user_id: "real-owner",
+    phone: "0933000111",
+    phone2: "0944301503",
+    seller: "معلن واتساب",
+    profiles: { id: "real-owner", name: "صاحب الإعلان", avatar_url: "" },
+  }),
+  { name: "صاحب الإعلان", initial: "ص", avatarUrl: "" }
+);
+assert.equal(publicSellerName("معلن برقم واتساب"), "معلن");
+assert.equal(sellerInitial("BlaBlaDar"), "B");
+
 
 // تطبيع سوري ودولي إلى E.164 بلا +.
 assert.equal(normalizeAdvertiserPhone("0944 301 503"), "963944301503");
