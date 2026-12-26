@@ -207,6 +207,17 @@ export function decideAccessRequest({
   return { decision: "create", reason: "allowed" };
 }
 
+// زر واحد في صفحة الرابط:
+// - رابط صالح يستهلك مرة واحدة ويبدل الجلسة إلى رقم الرابط.
+// - رابط مستعمل/منتهٍ/مفقود مع جلسة صالحة على المتصفح يفتح لوحة
+//   الجلسة الحالية فقط، ولا ينشئ جلسة جديدة.
+// - بلا رابط صالح وبلا جلسة يبقى الخطأ كما هو.
+export function decideLinkConfirmation({ tokenStatus = "missing", hasSession = false } = {}) {
+  if (tokenStatus === "valid") return "exchange";
+  if (hasSession) return "open_session";
+  return "error";
+}
+
 export function normalizeArabicForRisk(value) {
   return toLatinDigits(value)
     .normalize("NFKD")
