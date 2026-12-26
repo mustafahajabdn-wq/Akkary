@@ -181,9 +181,9 @@ assert.equal(advertiserPageSource.includes("إعلاناتي مفتوحة أصل
 assert.equal(advertiserPageSource.includes("تأكيد الربط وفتح إعلاناتي"), true);
 // صفحة الرابط: زر يبقى، لا فتح تلقائي، والرقم يظهر للرابط الصالح فقط بنص قصير.
 assert.equal(advertiserPageSource.includes('advertiserAccessRequest("link_preview", { token })'), true);
-assert.equal(advertiserPageSource.includes("رابط خاص برقم واتساب +${linkPhone}"), true);
-assert.equal(advertiserPageSource.includes("رابط خاص برقم واتساب الموجود في إعلانك"), true);
-assert.equal(advertiserPageSource.includes("فتح إعلاناتك"), true);
+assert.equal(advertiserPageSource.includes("إعلانك العقاري منشور على تطبيق طابو أخضر برقم واتساب +${linkPhone}"), true);
+assert.equal(advertiserPageSource.includes("إعلانك العقاري منشور على تطبيق طابو أخضر برقم واتساب الموجود في الإعلان"), true);
+assert.equal(advertiserPageSource.includes("إعلانك على طابو أخضر"), true);
 assert.equal(advertiserPageSource.includes("دون إيميل أو كلمة مرور"), false);
 assert.equal(advertiserApiSource.includes('action === "link_preview"'), true);
 assert.equal(advertiserApiSource.includes("valid: false, phone: \"\", phone_local: \"\""), true);

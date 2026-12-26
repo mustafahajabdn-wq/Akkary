@@ -437,15 +437,15 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
     return shell(
       <div style={{ background: DC.white, border: `1px solid ${DC.border}`, borderRadius: 18, padding: 20, textAlign: "center" }}>
         <div style={{ fontSize: 42, marginBottom: 8 }}>🔑</div>
-        <h1 style={{ fontSize: 19, margin: "0 0 10px" }}>فتح إعلاناتك</h1>
+        <h1 style={{ fontSize: 19, margin: "0 0 10px" }}>إعلانك على طابو أخضر</h1>
         <p style={{ color: DC.text2, lineHeight: 1.9, fontSize: 14 }}>
           {!token && hasSession
             ? sessionPhone
               ? `جلستك محفوظة لرقم واتساب +${sessionPhone}. اضغط الزر لفتح حسابك وإعلاناتك.`
               : "جلستك محفوظة على هذا الهاتف. اضغط الزر لفتح حسابك وإعلاناتك."
             : linkPhone
-              ? `رابط خاص برقم واتساب +${linkPhone}. اضغط الزر لفتح حسابك وإعلاناتك. لا تشارك الرابط.`
-              : "رابط خاص برقم واتساب الموجود في إعلانك. اضغط الزر لفتح حسابك وإعلاناتك. لا تشارك الرابط."}
+              ? `إعلانك العقاري منشور على تطبيق طابو أخضر برقم واتساب +${linkPhone}. اضغط الزر لإدارة حسابك وتعديل إعلانك أو حذفه، أو حذف رقمك نهائياً من التطبيق. لا تشارك الرابط.`
+              : "إعلانك العقاري منشور على تطبيق طابو أخضر برقم واتساب الموجود في الإعلان. اضغط الزر لإدارة حسابك وتعديل إعلانك أو حذفه، أو حذف رقمك نهائياً من التطبيق. لا تشارك الرابط."}
         </p>
         {alert}
         {!token && !hasSession && !checkingSession && (
