@@ -12,6 +12,7 @@ import {
   decideAccessRequest,
   ensureAdvertiserIdentityUser,
   isAuthUserAlreadyExists,
+  mintAdvertiserIdentitySessionFlow,
   isAuthUserNotFound,
   decideIdentityState,
   decideLinkConfirmation,
@@ -488,7 +489,10 @@ assert.deepEqual(
         name: "معلن واتساب",
         full_name: "معلن واتساب",
       },
-      properties: { hashed_token: "hashed-real-shape" },
+      properties: {
+        hashed_token: "hashed-real-shape",
+        verification_type: "email",
+      },
     },
   };
   assert.equal("user" in realGenerateLinkResult.data, false);
@@ -501,6 +505,7 @@ assert.deepEqual(
   );
   assert.equal(parsed.user.user_metadata.name, "معلن واتساب");
   assert.equal(parsed.hashedToken, "hashed-real-shape");
+  assert.equal(parsed.verificationType, "email");
   assert.equal(
     advertiserIdentityUserFromResult(realGenerateLinkResult).id,
     "real-shape-user"
@@ -523,6 +528,7 @@ assert.deepEqual(
   });
   assert.equal(parsed.user.id, "wrapped-user");
   assert.equal(parsed.hashedToken, "hashed-wrapped");
+  assert.equal(parsed.verificationType, "magiclink");
 }
 
 // أول مرة: إنشاء بعلامة الرقم وكلمة مرور عشوائية، ثم رابط.
@@ -752,6 +758,172 @@ await assert.rejects(
   );
 }
 
+// تشخيص verify: code الرقمي هو حالة HTTP، والرمز الحقيقي error_code.
+assert.deepEqual(
+  authAdminDiagnostic("verify_magiclink", {
+    ok: false,
+    status: 403,
+    data: { code: 403, error_code: "otp_expired", msg: "expired" },
+  }),
+  { stage: "verify_magiclink", status: 403, code: "otp_expired" }
+);
+
+// ترتيب إصدار الجلسة: إنشاء/جلب، تأمين، ملف، تذكّر، مطالبة، ثم رابط
+// جديد وverify. رابط الجلب الأول لا يصل إلى verify أبداً، ونوع التحقق
+// يأتي من verification_type في رد الرابط الجديد.
+{
+  const events = [];
+  const verified = [];
+  const result = await mintAdvertiserIdentitySessionFlow({
+    ensureIdentity: async () => {
+      events.push("ensure");
+      return {
+        user: { id: "flow-user", app_metadata: {} },
+        hashedToken: "first-token-must-not-verify",
+        verificationType: "magiclink",
+      };
+    },
+    secureIdentity: async user => {
+      events.push("secure");
+      return { user, trusted: true };
+    },
+    ensureProfile: async () => events.push("profile"),
+    rememberIdentity: async () => events.push("remember"),
+    claimListings: async () => {
+      events.push("claim");
+      return { claimed_count: 1 };
+    },
+    generateFreshLink: async () => {
+      events.push("generate_fresh");
+      return {
+        user: { id: "flow-user" },
+        hashedToken: "fresh-token",
+        verificationType: "email",
+      };
+    },
+    verifyLink: async link => {
+      events.push("verify");
+      verified.push([link.hashedToken, link.verificationType]);
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          access_token: "access",
+          refresh_token: "refresh",
+          user: { id: "flow-user" },
+        },
+      };
+    },
+  });
+  assert.deepEqual(events, [
+    "ensure",
+    "secure",
+    "profile",
+    "remember",
+    "claim",
+    "generate_fresh",
+    "verify",
+  ]);
+  assert.deepEqual(verified, [["fresh-token", "email"]]);
+  assert.equal(result.claim.claimed_count, 1);
+  assert.equal(result.session.access_token, "access");
+}
+
+// otp_expired على الرابط الجديد: توليد وverify مرة أخيرة فقط.
+{
+  const events = [];
+  let generates = 0;
+  let verifies = 0;
+  const result = await mintAdvertiserIdentitySessionFlow({
+    ensureIdentity: async () => ({
+      user: { id: "retry-user" },
+      hashedToken: "first-token",
+      verificationType: "magiclink",
+    }),
+    secureIdentity: async user => ({ user, trusted: true }),
+    ensureProfile: async () => {},
+    rememberIdentity: async () => {},
+    claimListings: async () => ({}),
+    generateFreshLink: async () => {
+      generates += 1;
+      events.push(`generate_${generates}`);
+      return {
+        user: { id: "retry-user" },
+        hashedToken: `fresh-${generates}`,
+        verificationType: "magiclink",
+      };
+    },
+    verifyLink: async link => {
+      verifies += 1;
+      events.push(`verify_${link.hashedToken}`);
+      return verifies === 1
+        ? {
+            ok: false,
+            status: 403,
+            data: { code: 403, error_code: "otp_expired" },
+          }
+        : {
+            ok: true,
+            status: 200,
+            data: {
+              access_token: "access-2",
+              refresh_token: "refresh-2",
+              user: { id: "retry-user" },
+            },
+          };
+    },
+  });
+  assert.deepEqual(events, [
+    "generate_1",
+    "verify_fresh-1",
+    "generate_2",
+    "verify_fresh-2",
+  ]);
+  assert.equal(generates, 2);
+  assert.equal(verifies, 2);
+  assert.equal(result.session.access_token, "access-2");
+}
+
+// otp_expired مرتين: لا حلقة، والتشخيص يحمل الرمز الحقيقي.
+{
+  let generates = 0;
+  let verifies = 0;
+  await assert.rejects(
+    mintAdvertiserIdentitySessionFlow({
+      ensureIdentity: async () => ({
+        user: { id: "expired-user" },
+        hashedToken: "first-token",
+        verificationType: "magiclink",
+      }),
+      secureIdentity: async user => ({ user, trusted: true }),
+      ensureProfile: async () => {},
+      claimListings: async () => ({}),
+      generateFreshLink: async () => {
+        generates += 1;
+        return {
+          user: { id: "expired-user" },
+          hashedToken: `fresh-${generates}`,
+          verificationType: "magiclink",
+        };
+      },
+      verifyLink: async () => {
+        verifies += 1;
+        return {
+          ok: false,
+          status: 403,
+          data: { code: 403, error_code: "otp_expired" },
+        };
+      },
+    }),
+    error =>
+      error.diagnostic.stage === "verify_magiclink" &&
+      error.diagnostic.status === 403 &&
+      error.diagnostic.code === "otp_expired"
+  );
+  assert.equal(generates, 2);
+  assert.equal(verifies, 2);
+}
+
 assert.equal(apiSource.includes("ensureAdvertiserIdentityLink"), true);
 assert.equal(
   apiSource.includes("parseAdvertiserIdentityLinkResult(result)"),
@@ -762,15 +934,20 @@ assert.equal(
   true
 );
 assert.equal(
-  apiSource.includes("secureAdvertiserIdentity(phone, first.user)"),
+  apiSource.includes("secureIdentity: user => secureAdvertiserIdentity(phone, user)"),
   true
 );
+assert.equal(apiSource.includes("mintAdvertiserIdentitySessionFlow"), true);
 assert.equal(
-  apiSource.includes(
-    'body: JSON.stringify({ type: "magiclink", token_hash: link.hashedToken })'
-  ),
+  apiSource.includes("generateFreshLink: () => generateAdvertiserIdentityLink(phone)"),
   true
 );
+assert.equal(apiSource.includes("secured.trusted ? first"), false);
+assert.equal(
+  apiSource.includes("type: link.verificationType || \"magiclink\""),
+  true
+);
+assert.equal(apiSource.includes("token_hash: link.hashedToken"), true);
 assert.equal(apiSource.includes('authAdmin("/admin/users"'), true);
 assert.equal(apiSource.includes("advertiser_identity_auth_failure"), true);
 assert.equal(apiSource.includes("switch_identity"), true);
