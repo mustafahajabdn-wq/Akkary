@@ -6,8 +6,12 @@ import {
   canToggleListing,
   chooseListingPhone,
   classifyPhoneListings,
+  authAdminDiagnostic,
   canOpenAdvertiserArea,
   decideAccessRequest,
+  ensureAdvertiserIdentityUser,
+  isAuthUserAlreadyExists,
+  isAuthUserNotFound,
   decideIdentityState,
   decideLinkConfirmation,
   findOwnershipRisk,
@@ -430,5 +434,245 @@ const profileSource = readFileSync(
 assert.equal(profileSource.includes("معلن برقم واتساب"), true);
 assert.equal(profileSource.includes("الدخول كمعلن واتساب"), true);
 assert.equal(profileSource.includes("حذف رقمي نهائياً"), true);
+
+// هوية Supabase الداخلية: magiclink لا ينشئ مستخدماً جديداً، فيجب
+// إنشاء الهوية عبر Auth Admin عند 404 user_not_found ثم توليد الرابط.
+const identityPhone = "491701234567";
+const identityEmail = "wa-test@advertisers.blabladar.com";
+const notFound = {
+  ok: false,
+  status: 404,
+  data: { code: "user_not_found", msg: "User not found" },
+};
+assert.equal(isAuthUserNotFound(notFound), true);
+assert.equal(
+  isAuthUserAlreadyExists({
+    ok: false,
+    status: 422,
+    data: { code: "email_exists", msg: "Email already registered" },
+  }),
+  true
+);
+assert.deepEqual(authAdminDiagnostic("generate_link", notFound), {
+  stage: "generate_link",
+  status: 404,
+  code: "user_not_found",
+});
+assert.deepEqual(
+  authAdminDiagnostic("generate_link", {
+    ok: false,
+    status: 500,
+    data: { code: "bad code with spaces" },
+  }),
+  { stage: "generate_link", status: 500, code: "unknown" }
+);
+
+// أول مرة: إنشاء بعلامة الرقم وكلمة مرور عشوائية، ثم رابط.
+{
+  const calls = [];
+  let createPayload = null;
+  const result = await ensureAdvertiserIdentityUser({
+    phone: identityPhone,
+    email: identityEmail,
+    generateLink: async email => {
+      calls.push(["generate", email]);
+      return calls.length === 1
+        ? notFound
+        : {
+            ok: true,
+            status: 200,
+            data: {
+              user: {
+                id: "new-user",
+                app_metadata: { advertiser_whatsapp_phone: identityPhone },
+              },
+              hashed_token: "hashed-new",
+            },
+          };
+    },
+    createUser: async payload => {
+      calls.push(["create", payload.email]);
+      createPayload = payload;
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          id: "new-user",
+          app_metadata: { advertiser_whatsapp_phone: identityPhone },
+        },
+      };
+    },
+    randomPassword: () => "random-password-for-test",
+  });
+  assert.equal(result.created, true);
+  assert.equal(result.user.id, "new-user");
+  assert.equal(result.hashedToken, "hashed-new");
+  assert.deepEqual(calls.map(call => call[0]), ["generate", "create", "generate"]);
+  assert.equal(createPayload.email_confirm, true);
+  assert.equal(createPayload.role, "authenticated");
+  assert.equal(createPayload.password, "random-password-for-test");
+  assert.equal(createPayload.app_metadata.advertiser_whatsapp_phone, identityPhone);
+  assert.equal(createPayload.app_metadata.provider, "whatsapp");
+}
+
+// موجود موثوق: لا إنشاء جديد.
+{
+  let creates = 0;
+  const result = await ensureAdvertiserIdentityUser({
+    phone: identityPhone,
+    email: identityEmail,
+    generateLink: async () => ({
+      ok: true,
+      status: 200,
+      data: {
+        user: {
+          id: "trusted-user",
+          app_metadata: { advertiser_whatsapp_phone: identityPhone },
+        },
+        properties: { hashed_token: "hashed-trusted" },
+      },
+    }),
+    createUser: async () => {
+      creates += 1;
+      throw new Error("must not create");
+    },
+    randomPassword: () => "unused",
+  });
+  assert.equal(result.created, false);
+  assert.equal(result.user.id, "trusted-user");
+  assert.equal(creates, 0);
+}
+
+// موجود غير موثوق (إنشاء مسبق بلا علامة الخادم): يعاد كما هو لمسار
+// التأمين الذي يدور كلمة المرور ويلغي الجلسات قبل المطالبة.
+{
+  const result = await ensureAdvertiserIdentityUser({
+    phone: identityPhone,
+    email: identityEmail,
+    generateLink: async () => ({
+      ok: true,
+      status: 200,
+      data: {
+        user: { id: "precreated-user", app_metadata: { provider: "email" } },
+        hashed_token: "hashed-precreated",
+      },
+    }),
+    createUser: async () => {
+      throw new Error("must not create");
+    },
+    randomPassword: () => "unused",
+  });
+  assert.equal(result.created, false);
+  assert.equal(result.user.app_metadata.advertiser_whatsapp_phone, undefined);
+}
+
+// سباق إنشاء متزامن: create يرد email_exists ثم ينجح الرابط.
+{
+  let generates = 0;
+  const result = await ensureAdvertiserIdentityUser({
+    phone: identityPhone,
+    email: identityEmail,
+    generateLink: async () => {
+      generates += 1;
+      return generates === 1
+        ? notFound
+        : {
+            ok: true,
+            status: 200,
+            data: {
+              user: {
+                id: "race-user",
+                app_metadata: { advertiser_whatsapp_phone: identityPhone },
+              },
+              hashed_token: "hashed-race",
+            },
+          };
+    },
+    createUser: async () => ({
+      ok: false,
+      status: 422,
+      data: { code: "email_exists", msg: "Email already registered" },
+    }),
+    randomPassword: () => "random-password-for-test",
+  });
+  assert.equal(result.created, false);
+  assert.equal(result.user.id, "race-user");
+}
+
+// فشل generate_link لسبب غير غياب المستخدم: لا إنشاء، وتشخيص آمن.
+await assert.rejects(
+  ensureAdvertiserIdentityUser({
+    phone: identityPhone,
+    email: identityEmail,
+    generateLink: async () => ({
+      ok: false,
+      status: 403,
+      data: { code: "not_admin", msg: "not admin" },
+    }),
+    createUser: async () => {
+      throw new Error("must not create");
+    },
+    randomPassword: () => "unused",
+  }),
+  error =>
+    error.diagnostic.stage === "generate_link" &&
+    error.diagnostic.status === 403 &&
+    error.diagnostic.code === "not_admin"
+);
+
+// فشل إنشاء المستخدم: تشخيص create_user.
+await assert.rejects(
+  ensureAdvertiserIdentityUser({
+    phone: identityPhone,
+    email: identityEmail,
+    generateLink: async () => notFound,
+    createUser: async () => ({
+      ok: false,
+      status: 500,
+      data: { code: "unexpected_failure", msg: "boom" },
+    }),
+    randomPassword: () => "random-password-for-test",
+  }),
+  error =>
+    error.diagnostic.stage === "create_user" &&
+    error.diagnostic.status === 500 &&
+    error.diagnostic.code === "unexpected_failure"
+);
+
+// فشل الرابط بعد الإنشاء: تشخيص مرحلته الخاصة.
+{
+  let generates = 0;
+  await assert.rejects(
+    ensureAdvertiserIdentityUser({
+      phone: identityPhone,
+      email: identityEmail,
+      generateLink: async () => {
+        generates += 1;
+        return generates === 1
+          ? notFound
+          : {
+              ok: false,
+              status: 503,
+              data: { code: "links_disabled", msg: "links disabled" },
+            };
+      },
+      createUser: async () => ({
+        ok: true,
+        status: 200,
+        data: { id: "created-user", app_metadata: {} },
+      }),
+      randomPassword: () => "random-password-for-test",
+    }),
+    error =>
+      error.diagnostic.stage === "generate_link_after_create" &&
+      error.diagnostic.status === 503 &&
+      error.diagnostic.code === "links_disabled"
+  );
+}
+
+assert.equal(apiSource.includes("ensureAdvertiserIdentityLink"), true);
+assert.equal(apiSource.includes('authAdmin("/admin/users"'), true);
+assert.equal(apiSource.includes("advertiser_identity_auth_failure"), true);
+assert.equal(apiSource.includes("switch_identity"), true);
 
 console.log("advertiser access tests passed");
