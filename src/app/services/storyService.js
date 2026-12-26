@@ -14,6 +14,7 @@
 import { getSupabase } from "../../shared/services/supabaseClient.js";
 import { processImageFile } from "./listingImageUpload.js";
 import { uploadToListingImages } from "./mediaService.js";
+import { insertNotificationRows } from "./notificationService.js";
 
 // حد الإغراق: أقصى حالات للمستخدم الواحد خلال 24 ساعة.
 export const MAX_STORIES_PER_DAY = 10;
@@ -217,33 +218,49 @@ export async function reportStory({ reporterId, ownerId, story, reason }) {
  * إشعار متابِعي صاحب الحالة بحالة جديدة (إشعار داخل الموقع).
  * فشله لا يُفشل نشر الحالة نفسها.
  */
-export async function notifyFollowersOfStory({ authorId, authorName }) {
-  if (!authorId) return;
+export async function notifyFollowersOfStory({ authorId, authorName, storyId = null }) {
+  if (!authorId) return { notified: 0, error: null };
   const sb = getSupabase();
-  const { data: followers, error } = await sb
-    .from("follows")
-    .select("follower_id")
-    .eq("seller_id", authorId)
-    .limit(500);
-  if (error) throw error;
-
-  const ids = [...new Set((followers || []).map((f) => f.follower_id).filter(Boolean))]
-    .filter((id) => id !== authorId);
-  if (!ids.length) return;
+  const followerIds = new Set();
+  const PAGE = 500;
+  for (let offset = 0; offset < 50000; offset += PAGE) {
+    const { data: followers, error } = await sb
+      .from("follows")
+      .select("follower_id")
+      .eq("seller_id", authorId)
+      .order("follower_id", { ascending: true })
+      .range(offset, offset + PAGE - 1);
+    if (error) throw error;
+    (followers || []).forEach(f => {
+      if (f.follower_id && f.follower_id !== authorId) followerIds.add(f.follower_id);
+    });
+    if (!followers || followers.length < PAGE) break;
+  }
+  const ids = [...followerIds];
+  if (!ids.length) return { notified: 0, error: null };
 
   const text = `📸 ${authorName || "مستخدم"} نشر حالة جديدة`;
-  const rows = ids.map((id) => ({
-    user_id: id,
-    type: "story",
-    text,
-    is_read: false,
-    data: { story_author_id: authorId },
-  }));
-  const { error: insertError } = await sb.from("notifications").insert(rows);
-  if (insertError) {
-    // قاعدة قديمة بلا عمود data: أعد الإدراج بدونه حتى لا يضيع الإشعار.
-    const baseRows = rows.map(({ data, ...row }) => row);
-    const { error: retryError } = await sb.from("notifications").insert(baseRows);
-    if (retryError) throw retryError;
+  let notified = 0;
+  let firstError = null;
+  for (let i = 0; i < ids.length; i += 500) {
+    const rows = ids.slice(i, i + 500).map(id => ({
+      user_id: id,
+      type: "story",
+      text,
+      is_read: false,
+      data: {
+        story_author_id: authorId,
+        ...(storyId ? { story_id: storyId } : {}),
+        url: `/?story_author=${encodeURIComponent(authorId)}`,
+      },
+    }));
+    const { error } = await insertNotificationRows(rows, { supabase: sb });
+    if (error) {
+      firstError = firstError || error;
+      console.error("[stories] follower notification batch failed", error);
+    } else {
+      notified += rows.length;
+    }
   }
+  return { notified, error: firstError };
 }

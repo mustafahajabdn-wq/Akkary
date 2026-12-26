@@ -11,14 +11,13 @@ import {
   unsubscribeFromPush,
   getPushStatus
 } from "../services/pushNotifications.js";
-import { fetchProfile, updateProfile } from "../services/profileService.js";
+import { fetchProfile, updateProfileName } from "../services/profileService.js";
 import { fetchProfileMenuCounts } from "../services/dashboardService.js";
 import { fetchFollowingWithProfiles } from "../services/userService.js";
 import {
   uploadProfileImage as uploadProfileImageService,
   deleteProfileImage as deleteProfileImageService
 } from "../services/mediaService.js";
-import { deletePushSubscriptionByEndpoint } from "../services/pushService.js";
 import { signOut } from "../services/authService.js";
 import {
   displayAdvertiserPhone,
@@ -183,6 +182,33 @@ export const PS = {
     boxShadow: "0 4px 12px rgba(0,0,0,0.2)"
   },
   heroName: { fontSize: 20, fontWeight: 900, color: C.white },
+  heroNameRow: { display: "flex", alignItems: "center", justifyContent: "center", gap: 8 },
+  editNameButton: {
+    width: 30,
+    height: 30,
+    borderRadius: "50%",
+    border: "1px solid rgba(255,255,255,0.55)",
+    background: "rgba(0,0,0,0.28)",
+    color: "white",
+    fontSize: 14,
+    cursor: "pointer",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0
+  },
+  modalError: {
+    background: "#FEF2F2",
+    border: "1px solid #FECACA",
+    color: "#991B1B",
+    borderRadius: 10,
+    padding: "9px 11px",
+    fontSize: 12,
+    fontWeight: 700,
+    lineHeight: 1.6,
+    marginBottom: 12,
+    textAlign: "center"
+  },
   heroPhone: { fontSize: 12, color: "rgba(255,255,255,0.5)", marginTop: 3 },
   heroStats: { display: "flex", justifyContent: "center", gap: 28, marginTop: 16 },
   heroStatNum: { fontSize: 17, fontWeight: 900, color: C.gold2 },
@@ -465,15 +491,55 @@ function ProfilePage({
   const [showMenu, setShowMenu] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [newName, setNewName] = useState("");
+  const [savingName, setSavingName] = useState(false);
+  const [nameError, setNameError] = useState("");
+
+  const openNameEditor = () => {
+    setNewName(profileData?.name || user?.name || "");
+    setNameError("");
+    setEditingName(true);
+    setShowMenu(false);
+  };
+
+  const saveName = async () => {
+    const name = newName.trim().replace(/\s+/g, " ");
+    if (!name || savingName) {
+      if (!name) setNameError("أدخل الاسم أولاً.");
+      return;
+    }
+    if (!user?.id) {
+      setNameError("سجّل دخولك أولاً لتغيير الاسم.");
+      return;
+    }
+    setSavingName(true);
+    setNameError("");
+    try {
+      const { data, error } = await updateProfileName(user.id, name);
+      if (error || !data) {
+        setNameError("تعذر حفظ الاسم. لم يتغيّر اسمك؛ حاول مرة أخرى.");
+        return;
+      }
+      setProfileData(prev => ({ ...(prev || {}), ...data, name }));
+      setUser(prev => (prev?.id === user.id ? { ...prev, name } : prev));
+      setEditingName(false);
+    } catch {
+      setNameError("تعذر حفظ الاسم. لم يتغيّر اسمك؛ حاول مرة أخرى.");
+    } finally {
+      setSavingName(false);
+    }
+  };
 
   useEffect(() => {
     if (typeof Notification === "undefined") return;
 
     const check = () => {
       setNotifPerm(Notification.permission);
-      getPushStatus().then(s => {
+      getPushStatus(user?.id || null).then(s => {
         setPushStatus(s);
         setPushSubbed(s === "subscribed");
+      }).catch(() => {
+        setPushStatus("error");
+        setPushSubbed(false);
       });
     };
 
@@ -485,37 +551,34 @@ function ProfilePage({
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("focus", check);
     };
-  }, []);
+  }, [user?.id]);
 
   async function handlePushToggle() {
-    if (pushLoading) return;
-
+    if (pushLoading || !user?.id) return;
     setPushLoading(true);
-
     const willSubscribe = pushStatus !== "subscribed";
-    setPushStatus(willSubscribe ? "subscribed" : "unsubscribed");
-    setPushSubbed(willSubscribe);
-
-    if (willSubscribe) {
-      const res = await subscribeToPush(user?.id);
-
-      if (!res.success) {
-        setPushStatus("unsubscribed");
-        setPushSubbed(false);
-        setNotifPerm(Notification.permission);
-      } else {
-        setNotifPerm("granted");
-      }
-    } else {
-      const res = await unsubscribeFromPush(user?.id);
-
+    try {
+      const res = willSubscribe
+        ? await subscribeToPush(user.id)
+        : await unsubscribeFromPush(user.id);
       if (res.error) {
-        setPushStatus("subscribed");
-        setPushSubbed(true);
+        alert(res.error);
+        const status = await getPushStatus(user.id).catch(() => "error");
+        setPushStatus(status);
+        setPushSubbed(status === "subscribed");
+      } else {
+        setPushStatus(willSubscribe ? "subscribed" : "unsubscribed");
+        setPushSubbed(willSubscribe);
       }
+      if (typeof Notification !== "undefined") setNotifPerm(Notification.permission);
+    } catch (error) {
+      alert(error?.message || "تعذر تحديث إشعارات هذا الجهاز.");
+      const status = await getPushStatus(user.id).catch(() => "error");
+      setPushStatus(status);
+      setPushSubbed(status === "subscribed");
+    } finally {
+      setPushLoading(false);
     }
-
-    setPushLoading(false);
   }
 
   useEffect(() => {
@@ -720,11 +783,7 @@ function ProfilePage({
           {showMenu && (
             <div style={PS.popupMenu} onClick={e => e.stopPropagation()}>
               <button
-                onClick={() => {
-                  setNewName(user?.name || "");
-                  setEditingName(true);
-                  setShowMenu(false);
-                }}
+                onClick={openNameEditor}
                 style={PS.popupMenuItem(true)}
               >
                 ✏️ تعديل الاسم
@@ -788,37 +847,40 @@ function ProfilePage({
         </div>
 
         {editingName && (
-          <div style={PS.fixedBackdrop} onClick={() => setEditingName(false)}>
+          <div style={PS.fixedBackdrop} onClick={() => !savingName && setEditingName(false)}>
             <div style={PS.modalCard} onClick={e => e.stopPropagation()}>
               <div style={PS.modalTitle}>✏️ تعديل الاسم</div>
 
               <input
                 value={newName}
-                onChange={e => setNewName(e.target.value)}
+                onChange={e => { setNewName(e.target.value); setNameError(""); }}
                 style={PS.modalInput}
                 placeholder="أدخل اسمك..."
                 autoFocus
+                disabled={savingName}
+                maxLength={80}
+                onKeyDown={e => {
+                  if (e.key === "Enter") saveName();
+                }}
               />
 
+              {nameError && <div style={PS.modalError}>{nameError}</div>}
+
               <div style={S.gap8}>
-                <button onClick={() => setEditingName(false)} style={PS.modalButton(false)}>
+                <button onClick={() => setEditingName(false)} disabled={savingName} style={PS.modalButton(false)}>
                   إلغاء
                 </button>
 
                 <button
-                  onClick={async () => {
-                    if (!newName.trim()) return;
-
-                    if (user?.id) {
-                      await updateProfile(user.id, { name: newName.trim() });
-                      setUser(prev => ({ ...prev, name: newName.trim() }));
-                    }
-
-                    setEditingName(false);
+                  onClick={saveName}
+                  disabled={savingName || !newName.trim()}
+                  style={{
+                    ...PS.modalButton(true),
+                    opacity: savingName || !newName.trim() ? 0.6 : 1,
+                    cursor: savingName || !newName.trim() ? "not-allowed" : "pointer"
                   }}
-                  style={PS.modalButton(true)}
                 >
-                  حفظ ←
+                  {savingName ? "جارٍ الحفظ..." : "حفظ ←"}
                 </button>
               </div>
             </div>
@@ -838,7 +900,18 @@ function ProfilePage({
             </div>
           </div>
 
-          <div style={PS.heroName}>{user?.name || "مستخدم عقاري"}</div>
+          <div style={PS.heroNameRow}>
+            <div style={PS.heroName}>{profileData?.name || user?.name || "مستخدم عقاري"}</div>
+            <button
+              type="button"
+              onClick={openNameEditor}
+              style={PS.editNameButton}
+              aria-label="تعديل الاسم"
+              title="تعديل الاسم"
+            >
+              ✏️
+            </button>
+          </div>
           <div style={PS.heroPhone} dir="ltr">
             {user?.isAdvertiserWhatsApp
               ? displayAdvertiserPhone(user.advertiserPhone || user.phone)
@@ -986,14 +1059,6 @@ function ProfilePage({
                 key={i}
                 onClick={async () => {
                   if (item.danger) {
-                    if (user?.id) {
-                      try {
-                        const sw = await navigator.serviceWorker?.ready;
-                        const sub = sw ? await sw.pushManager?.getSubscription() : null;
-                        if (sub?.endpoint) await deletePushSubscriptionByEndpoint(user.id, sub.endpoint);
-                      } catch {}
-                    }
-
                     if (user?.isAdvertiserWhatsApp) {
                       await logoutAdvertiserSession({ signOutSupabase: false }).catch(() => {});
                     }

@@ -957,6 +957,29 @@ function HomePage({
     });
   }, [sbStories, followIdsSet, markStoriesViewed]);
 
+  const pendingStoryAuthorRef = useRef(null);
+  useEffect(() => {
+    const remember = authorId => {
+      if (authorId) pendingStoryAuthorRef.current = String(authorId);
+    };
+    try {
+      remember(new URLSearchParams(window.location.search).get("story_author"));
+      remember(sessionStorage.getItem("tabu_open_story_author"));
+    } catch {}
+    const onOpenStory = event => remember(event?.detail?.authorId);
+    window.addEventListener("tabu:open-story", onOpenStory);
+    return () => window.removeEventListener("tabu:open-story", onOpenStory);
+  }, []);
+
+  useEffect(() => {
+    const authorId = pendingStoryAuthorRef.current;
+    if (!authorId || !sbStories.length) return;
+    const author = sbStories.find(u => String(u.id) === String(authorId) && u.stories?.length);
+    pendingStoryAuthorRef.current = null;
+    try { sessionStorage.removeItem("tabu_open_story_author"); } catch {}
+    if (author) handleViewStory(author);
+  }, [sbStories, handleViewStory]);
+
   const handleAddStory = useCallback(() => {
     setTimeout(() => {
       if (window._reloadStories) window._reloadStories();

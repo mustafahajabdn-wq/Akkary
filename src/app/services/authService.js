@@ -285,6 +285,18 @@ export async function verifyPhoneOtp(fullPhone, token) {
 export async function signOut() {
   const sb = getSupabase();
   if (!sb) return;
+  try {
+    const { data } = await sb.auth.getSession();
+    const userId = data?.session?.user?.id || null;
+    if (userId) {
+      const { detachPushForCurrentDevice } = await import("./pushNotifications.js");
+      await detachPushForCurrentDevice(userId);
+    }
+  } catch (error) {
+    // detachPushForCurrentDevice يلغي اشتراك المتصفح إن تعذر فصل
+    // الصف، فلا تصل إشعارات الحساب السابق بعد الخروج.
+    console.error("[auth] push detach before signOut", error);
+  }
   clearCachedSession();
   await sb.auth.signOut({ scope: "local" });
 }

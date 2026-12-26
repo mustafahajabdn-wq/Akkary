@@ -26,6 +26,7 @@ import SupportChatWidget from "../components/SupportChatWidget.jsx";
 import { AdminApp } from "./adminBoundary.jsx";
 import { trackPageView } from "../../shared/services/metaPixel.js";
 import { subscribeConversationsChanged } from "../services/messaging.js";
+import { syncPushSubscriptionForUser } from "../services/pushNotifications.js";
 import {
   ADVERTISER_SESSION_EVENT,
   fetchAdvertiserSessionStatus,
@@ -505,8 +506,10 @@ export default function AppShell() {
 
     let cancelled = false;
 
+    setUnreadNotifs(0);
     const load = () => fetchUnreadNotificationsCount(user.id).then(count => {
-      if (!cancelled) setUnreadNotifs(count || 0);
+      // null تعني فشل الجلب؛ لا نمسح شارة صحيحة ونوهم أنه لا إشعارات.
+      if (!cancelled && count !== null && count !== undefined) setUnreadNotifs(count);
     });
 
     const cancelInitialLoad = runDeferredTask(load, 700);
@@ -534,8 +537,9 @@ export default function AppShell() {
 
     let cancelled = false;
 
+    setUnreadMessages(0);
     const load = () => fetchUnreadMessagesCount(user.id).then(count => {
-      if (!cancelled) setUnreadMessages(count || 0);
+      if (!cancelled && count !== null && count !== undefined) setUnreadMessages(count);
     });
 
     const cancelInitialLoad = runDeferredTask(load, 900);
@@ -556,6 +560,31 @@ export default function AppShell() {
       unsubscribeLocal?.();
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", load);
+    };
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    let cancelled = false;
+    const sync = () => {
+      if (!cancelled) syncPushSubscriptionForUser(user.id).catch(() => {});
+    };
+    const cancelInitial = runDeferredTask(sync, 1200);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") sync();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", sync);
+    const onServiceWorkerMessage = event => {
+      if (event.data?.type === "PUSH_SUBSCRIPTION_CHANGED") sync();
+    };
+    navigator.serviceWorker?.addEventListener?.("message", onServiceWorkerMessage);
+    return () => {
+      cancelled = true;
+      cancelInitial?.();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", sync);
+      navigator.serviceWorker?.removeEventListener?.("message", onServiceWorkerMessage);
     };
   }, [user?.id]);
 

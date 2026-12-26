@@ -6,9 +6,17 @@ import { getAccessToken } from "../services/authService.js";
 // محادثة باسم «طابو أخضر»، منفصلة عن رسائل الزبون وصاحب الإعلان.
 // الزائر والمسجل يرسلان من هنا، والرد يصل من صفحة الدعم في
 // لوحة التحكم. رمز الزائر السري يبقى في هذا المتصفح فقط.
-const TOKEN_KEY = "tabu_support_visitor_token_v1";
-const NAME_KEY = "tabu_support_visitor_name_v1";
-const PHONE_KEY = "tabu_support_visitor_phone_v1";
+const LEGACY_TOKEN_KEY = "tabu_support_visitor_token_v1";
+const TOKEN_KEY_PREFIX = "tabu_support_visitor_token_v2_";
+const NAME_KEY_PREFIX = "tabu_support_visitor_name_v2_";
+const PHONE_KEY_PREFIX = "tabu_support_visitor_phone_v2_";
+
+function supportIdentityKey(user) {
+  return user?.id ? `user_${user.id}` : "guest";
+}
+function tokenKey(user) { return TOKEN_KEY_PREFIX + supportIdentityKey(user); }
+function nameKey(user) { return NAME_KEY_PREFIX + supportIdentityKey(user); }
+function phoneKey(user) { return PHONE_KEY_PREFIX + supportIdentityKey(user); }
 
 function safeStorageGet(key) {
   try {
@@ -21,6 +29,7 @@ function safeStorageGet(key) {
 function safeStorageSet(key, value) {
   try {
     if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
   } catch {}
 }
 
@@ -32,13 +41,27 @@ function createToken() {
   return `support_${random}_${Math.random().toString(36).slice(2, 12)}`;
 }
 
-function getOrCreateToken() {
-  let token = safeStorageGet(TOKEN_KEY);
-  if (!/^[A-Za-z0-9_-]{32,128}$/.test(token)) {
-    token = createToken();
-    safeStorageSet(TOKEN_KEY, token);
-  }
+function validToken(token) {
+  return /^[A-Za-z0-9_-]{32,128}$/.test(token || "") ? token : "";
+}
+function existingToken(user) {
+  return validToken(safeStorageGet(tokenKey(user))) || validToken(safeStorageGet(LEGACY_TOKEN_KEY));
+}
+function rememberToken(user, token) {
+  if (validToken(token)) safeStorageSet(tokenKey(user), token);
+}
+function rotateToken(user) {
+  const token = createToken();
+  safeStorageSet(tokenKey(user), token);
   return token;
+}
+function getOrCreateToken(user) {
+  const token = existingToken(user);
+  if (token) {
+    rememberToken(user, token);
+    return token;
+  }
+  return rotateToken(user);
 }
 
 function createClientId() {
@@ -74,17 +97,15 @@ async function supportRequest(payload, user) {
     return { response, data };
   };
 
-  let result = await send(true);
-  // إن انتهت جلسة الحساب لا نمنع الدعم: نعيد المحاولة كزائر بنفس
-  // رمز المتصفح حتى لا تضيع المحادثة ولا الرسالة.
-  if (result.response.status === 401 && user?.id) {
-    result = await send(false);
-  }
+  // لا نعيد طلب حساب مسجل كزائر: محادثة مرتبطة بحساب يجب ألا
+  // تظهر أو تُرسل من هوية أخرى على الجهاز نفسه.
+  const result = await send(true);
   if (!result.response.ok || result.data?.ok === false) {
     const error = new Error(
       result.data?.message || "تعذر الاتصال بالدعم الفني الآن؛ حاول مرة أخرى."
     );
     error.status = result.response.status;
+    error.code = result.data?.code || null;
     error.ready = result.data?.ready !== false;
     throw error;
   }
@@ -97,8 +118,8 @@ export default function SupportChatWidget({ user, DC = C, bottomOffset = 88 }) {
   const [messages, setMessages] = useState([]);
   const [unread, setUnread] = useState(0);
   const [draft, setDraft] = useState("");
-  const [name, setName] = useState(() => safeStorageGet(NAME_KEY));
-  const [phone, setPhone] = useState(() => safeStorageGet(PHONE_KEY));
+  const [name, setName] = useState(() => safeStorageGet(nameKey(null)));
+  const [phone, setPhone] = useState(() => safeStorageGet(phoneKey(null)));
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -117,9 +138,24 @@ export default function SupportChatWidget({ user, DC = C, bottomOffset = 88 }) {
     identityRef.current = { name, phone, user };
   }, [name, phone, user]);
 
+  const previousIdentityRef = useRef(supportIdentityKey(user));
   useEffect(() => {
-    if (user?.name && !name) setName(user.name);
-    if (user?.phone && !phone) setPhone(user.phone);
+    const identity = supportIdentityKey(user);
+    if (previousIdentityRef.current !== identity) {
+      previousIdentityRef.current = identity;
+      setConversation(null);
+      setMessages([]);
+      setUnread(0);
+      setDraft("");
+      setError("");
+      setName(safeStorageGet(nameKey(user)) || user?.name || "");
+      setPhone(safeStorageGet(phoneKey(user)) || user?.phone || "");
+    } else {
+      if (user?.name && !name) setName(user.name);
+      if (user?.phone && !phone) setPhone(user.phone);
+    }
+    // name/phone مقصودان خارج الاعتماد حتى لا يطغى اسم الحساب على تعديل المستخدم.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, user?.name, user?.phone]);
 
   const mergeMessages = useCallback(nextMessages => {
@@ -138,21 +174,32 @@ export default function SupportChatWidget({ user, DC = C, bottomOffset = 88 }) {
 
   const load = useCallback(
     async ({ silent = false } = {}) => {
-      const existingToken = safeStorageGet(TOKEN_KEY);
-      if (!existingToken && !openRef.current) return;
+      const currentUser = identityRef.current.user;
+      const candidate = existingToken(currentUser);
+      if (!candidate && !openRef.current) return;
       if (loadingRef.current) return;
       loadingRef.current = true;
       if (!silent) setLoading(true);
+      const requestLoad = token => supportRequest(
+        {
+          action: "load",
+          visitor_token: token,
+          name: identityRef.current.name || identityRef.current.user?.name || "",
+          phone: identityRef.current.phone || identityRef.current.user?.phone || "",
+        },
+        identityRef.current.user
+      );
       try {
-        const data = await supportRequest(
-          {
-            action: "load",
-            visitor_token: existingToken || getOrCreateToken(),
-            name: identityRef.current.name || identityRef.current.user?.name || "",
-            phone: identityRef.current.phone || identityRef.current.user?.phone || "",
-          },
-          identityRef.current.user
-        );
+        let token = candidate || getOrCreateToken(currentUser);
+        let data;
+        try {
+          data = await requestLoad(token);
+        } catch (e) {
+          if (e?.code !== "support_identity_mismatch") throw e;
+          token = rotateToken(identityRef.current.user);
+          data = await requestLoad(token);
+        }
+        rememberToken(identityRef.current.user, token);
         setReady(true);
         setError("");
         setConversation(data.conversation || null);
@@ -160,7 +207,7 @@ export default function SupportChatWidget({ user, DC = C, bottomOffset = 88 }) {
         setUnread(Number(data.unread || data.conversation?.unread_for_visitor || 0));
         if (openRef.current && Number(data.unread || 0) > 0) {
           const marked = await supportRequest(
-            { action: "mark_read", visitor_token: getOrCreateToken() },
+            { action: "mark_read", visitor_token: token },
             identityRef.current.user
           );
           setUnread(0);
@@ -185,17 +232,17 @@ export default function SupportChatWidget({ user, DC = C, bottomOffset = 88 }) {
 
   useEffect(() => {
     if (!open) return;
-    getOrCreateToken();
+    getOrCreateToken(user);
     load();
     const timer = window.setTimeout(() => textareaRef.current?.focus(), 120);
     return () => window.clearTimeout(timer);
   }, [open, load]);
 
   useEffect(() => {
-    if (!safeStorageGet(TOKEN_KEY) && !open) return undefined;
+    if (!existingToken(user) && !open) return undefined;
     const interval = window.setInterval(() => load({ silent: true }), open ? 5000 : 30000);
     return () => window.clearInterval(interval);
-  }, [open, load]);
+  }, [open, load, user?.id]);
 
   useEffect(() => {
     if (!open) return;
@@ -208,23 +255,32 @@ export default function SupportChatWidget({ user, DC = C, bottomOffset = 88 }) {
     if (!body || sending) return;
     setSending(true);
     setError("");
-    safeStorageSet(NAME_KEY, name.trim());
-    safeStorageSet(PHONE_KEY, phone.trim());
+    safeStorageSet(nameKey(user), name.trim());
+    safeStorageSet(phoneKey(user), phone.trim());
     try {
-      const data = await supportRequest(
+      const clientId = createClientId();
+      const requestSend = token => supportRequest(
         {
           action: "send",
-          visitor_token: getOrCreateToken(),
+          visitor_token: token,
           message: body,
           name: name.trim() || user?.name || "",
-          // الحقل الفارغ يعني فارغاً فعلاً: لا نرسل رقم الحساب من وراء
-          // المستخدم، فقد يكون غير سوري ويظهر خطأ رغم فراغ الحقل.
           phone: phone.trim(),
           page_url: `${window.location.pathname}${window.location.search}`,
-          client_id: createClientId(),
+          client_id: clientId,
         },
         user
       );
+      let token = getOrCreateToken(user);
+      let data;
+      try {
+        data = await requestSend(token);
+      } catch (e) {
+        if (e?.code !== "support_identity_mismatch") throw e;
+        token = rotateToken(user);
+        data = await requestSend(token);
+      }
+      rememberToken(user, token);
       setReady(true);
       setDraft("");
       setConversation(data.conversation || conversation);

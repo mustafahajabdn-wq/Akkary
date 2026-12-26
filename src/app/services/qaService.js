@@ -4,6 +4,7 @@
  */
 
 import { getSupabase } from "../../shared/services/supabaseClient.js";
+import { insertNotificationRows } from "./notificationService.js";
 
 /**
  * جلب حالة الـ Q&A والأسئلة لإعلان معيّن
@@ -32,7 +33,7 @@ export async function fetchQAData(listingId) {
  */
 export async function setQAEnabled(listingId, val) {
   const sb = getSupabase();
-  await sb.from("listings").update({ qa_enabled: val }).eq("id", listingId);
+  return sb.from("listings").update({ qa_enabled: val }).eq("id", listingId);
 }
 
 /**
@@ -40,24 +41,29 @@ export async function setQAEnabled(listingId, val) {
  */
 export async function insertQuestion(listingId, userId, questionText) {
   const sb = getSupabase();
-  await sb.from("questions").insert({
+  const { data, error } = await sb.from("questions").insert({
     listing_id: listingId,
     user_id: userId,
     question: questionText,
-  });
+  }).select("*").single();
+  return { data, error };
 }
 
 /**
  * إشعار صاحب الإعلان بسؤال جديد
  */
-export async function insertQuestionNotification(ownerId, senderName, listingId) {
-  const sb = getSupabase();
-  await sb.from("notifications").insert({
+export async function insertQuestionNotification(ownerId, senderName, listingId, questionId = null) {
+  if (!ownerId) return { error: null };
+  return insertNotificationRows({
     user_id: ownerId,
     type: "question",
-    title: "سؤال جديد",
-    body: `${senderName} سألك عن إعلانك`,
-    data: { listing_id: listingId },
+    text: `❓ ${senderName || "مستخدم"} سألك عن إعلانك`,
+    is_read: false,
+    data: {
+      listing_id: listingId,
+      ...(questionId ? { question_id: questionId } : {}),
+      url: `/listing/${listingId}`,
+    },
   });
 }
 
@@ -66,23 +72,30 @@ export async function insertQuestionNotification(ownerId, senderName, listingId)
  */
 export async function answerQuestion(questionId, text) {
   const sb = getSupabase();
-  await sb
+  const { data, error } = await sb
     .from("questions")
-    .update({ answer: text.trim(), answered_at: new Date() })
-    .eq("id", questionId);
+    .update({ answer: text.trim(), answered_at: new Date().toISOString() })
+    .eq("id", questionId)
+    .select("*")
+    .single();
+  return { data, error };
 }
 
 /**
  * إشعار السائل بأنه تم الرد عليه
  */
-export async function insertAnswerNotification(askerId, sellerName, listingId) {
-  const sb = getSupabase();
-  await sb.from("notifications").insert({
+export async function insertAnswerNotification(askerId, sellerName, listingId, questionId = null) {
+  if (!askerId) return { error: null };
+  return insertNotificationRows({
     user_id: askerId,
     type: "answer",
-    title: "تم الرد على سؤالك",
-    body: `${sellerName} أجاب على سؤالك`,
-    data: { listing_id: listingId },
+    text: `✅ ${sellerName || "صاحب الإعلان"} أجاب على سؤالك`,
+    is_read: false,
+    data: {
+      listing_id: listingId,
+      ...(questionId ? { question_id: questionId } : {}),
+      url: `/listing/${listingId}`,
+    },
   });
 }
 

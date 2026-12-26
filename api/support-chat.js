@@ -27,10 +27,20 @@ const CONVERSATION_COLUMNS =
 const MESSAGE_COLUMNS =
   "id,conversation_id,sender_type,sender_user_id,body,client_id,is_read_by_admin,is_read_by_visitor,created_at";
 
-function fail(status, message) {
+function fail(status, message, extra = {}) {
   const error = new Error(message);
   error.status = status;
+  Object.assign(error, extra);
   throw error;
+}
+
+function assertConversationIdentity(conversation, authUser) {
+  if (!conversation?.user_id) return;
+  if (conversation.user_id !== (authUser?.id || null)) {
+    fail(409, "محادثة الدعم هذه مرتبطة بحساب آخر على هذا الجهاز.", {
+      code: "support_identity_mismatch",
+    });
+  }
 }
 
 function cleanText(value, max) {
@@ -305,6 +315,7 @@ async function loadPublic(req, body) {
   if (!conversation) {
     return { ok: true, ready: true, conversation: null, messages: [], unread: 0 };
   }
+  assertConversationIdentity(conversation, authUser);
   conversation = await bindRegisteredUser(conversation, authUser, body);
   const messages = await fetchMessages(conversation.id);
   return {
@@ -317,9 +328,10 @@ async function loadPublic(req, body) {
 }
 
 async function markVisitorRead(req, body) {
-  await verifyBearerUser(req);
+  const authUser = await verifyBearerUser(req);
   const conversation = await findConversationByToken(visitorTokenHash(body));
   if (!conversation) return { ok: true, ready: true, unread: 0 };
+  assertConversationIdentity(conversation, authUser);
   const update = await supabase(
     `/rest/v1/support_messages?conversation_id=eq.${encodeURIComponent(conversation.id)}` +
       "&sender_type=eq.admin&is_read_by_visitor=eq.false",
@@ -351,6 +363,7 @@ async function sendPublic(req, body) {
 
   const tokenHash = visitorTokenHash(body);
   let conversation = await findConversationByToken(tokenHash);
+  if (conversation) assertConversationIdentity(conversation, authUser);
   const clientId = validClientId(body?.client_id);
 
   if (conversation && clientId) {
@@ -404,6 +417,7 @@ async function sendPublic(req, body) {
     }
     if (!insert.ok && String(insert.data?.code || "") === "23505") {
       conversation = await findConversationByToken(tokenHash);
+      if (conversation) assertConversationIdentity(conversation, authUser);
     } else {
       const rows = ensureOk(insert);
       conversation = Array.isArray(rows) ? rows[0] : null;
@@ -520,7 +534,7 @@ async function adminLoad(req, body) {
 }
 
 async function notifyRegisteredUser(conversation, messageBody) {
-  if (!conversation?.user_id) return;
+  if (!conversation?.user_id) return { ok: true, skipped: true };
   const baseRow = {
     user_id: conversation.user_id,
     type: "support",
@@ -532,15 +546,33 @@ async function notifyRegisteredUser(conversation, messageBody) {
     headers: { "Content-Type": "application/json", Prefer: "return=minimal" },
     body: JSON.stringify({
       ...baseRow,
-      data: { support_conversation_id: conversation.id },
+      data: {
+        support_conversation_id: conversation.id,
+        url: "/notifications",
+      },
     }),
   });
-  if (withData.ok) return;
-  await supabase("/rest/v1/notifications", {
+  if (withData.ok) return { ok: true };
+  const code = String(withData.data?.code || "");
+  const message = String(withData.data?.message || withData.data?.details || "").toLowerCase();
+  const missingData =
+    code === "PGRST204" || code === "42703" ||
+    ((message.includes("'data'") || message.includes('"data"') || message.includes("notifications.data")) &&
+      (message.includes("column") || message.includes("schema cache") || message.includes("does not exist")));
+  if (!missingData) {
+    console.error("support notification insert failed", withData.status, code, message);
+    return { ok: false, error: withData.data || null };
+  }
+  const retry = await supabase("/rest/v1/notifications", {
     method: "POST",
     headers: { "Content-Type": "application/json", Prefer: "return=minimal" },
     body: JSON.stringify(baseRow),
   });
+  if (!retry.ok) {
+    console.error("support notification retry failed", retry.status, retry.data?.code || "", retry.data?.message || "");
+    return { ok: false, error: retry.data || null };
+  }
+  return { ok: true };
 }
 
 async function adminReply(req, body) {
@@ -650,6 +682,7 @@ export default async function handler(req, res) {
     return sendJson(res, status, {
       ok: false,
       ready: status !== 503,
+      code: error?.code || null,
       message: error?.message || "تعذر تنفيذ طلب الدعم الآن؛ حاول مرة أخرى.",
     });
   }

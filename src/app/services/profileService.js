@@ -172,6 +172,79 @@ export async function updateProfile(userId, patch) {
   return { data, error };
 }
 
+export const PROFILE_NAME_UPDATED_EVENT = "tabu:profile-name-updated";
+
+export function publishProfileName(userId, name, profile = null) {
+  if (profile) setProfileCache(userId, profile);
+  const cachedSeller = sellerProfileCache.get(userId)?.data;
+  if (cachedSeller) {
+    setSellerProfileCache(userId, { ...cachedSeller, name });
+  } else {
+    sellerProfileCache.delete(userId);
+  }
+  sellerProfilePromises.delete(userId);
+  try {
+    window.dispatchEvent(
+      new CustomEvent(PROFILE_NAME_UPDATED_EVENT, { detail: { userId, name } })
+    );
+  } catch {}
+}
+
+/**
+ * مزامنة اسم Auth user_metadata مع الاسم المحفوظ في profiles.
+ * لا نغيّر بيانات حساب آخر مفتوح في المتصفح.
+ */
+export async function syncAuthProfileName(userId, rawName) {
+  const name = String(rawName || "").trim().replace(/\s+/g, " ");
+  if (!userId || !name) return { data: null, error: new Error("Missing userId or name") };
+  const sb = getSupabase();
+  if (!sb) return { data: null, error: new Error("Supabase client unavailable") };
+
+  const { data: sessionData, error: sessionError } = await sb.auth.getSession();
+  if (sessionError) return { data: null, error: sessionError };
+  if (sessionData?.session?.user?.id !== userId) {
+    return { data: null, error: new Error("Current session belongs to another account") };
+  }
+
+  const { data, error } = await sb.auth.updateUser({
+    data: { name, full_name: name },
+  });
+  return { data, error };
+}
+
+/**
+ * تغيير الاسم كعملية واحدة من منظور الواجهة:
+ * profiles أولاً، ثم Auth metadata. إن فشلت المزامنة نعيد الاسم السابق
+ * في profiles حتى لا تعرض الواجهة نجاحاً كاذباً أو اسمين مختلفين.
+ */
+export async function updateProfileName(userId, rawName) {
+  const name = String(rawName || "").trim().replace(/\s+/g, " ").slice(0, 80);
+  if (!userId || !name) {
+    return { data: null, error: new Error("أدخل الاسم أولاً.") };
+  }
+
+  const previousProfile = await fetchProfile(userId, { refresh: true });
+  const previousName = String(previousProfile?.name || "").trim();
+  const { data, error } = await updateProfile(userId, { name });
+  if (error || !data) {
+    return {
+      data: null,
+      error: error || new Error("تعذر حفظ الاسم في الملف الشخصي."),
+    };
+  }
+
+  const authResult = await syncAuthProfileName(userId, name);
+  if (authResult.error) {
+    if (previousName && previousName !== name) {
+      await updateProfile(userId, { name: previousName });
+    }
+    return { data: null, error: authResult.error };
+  }
+
+  publishProfileName(userId, name, data);
+  return { data, error: null };
+}
+
 /**
  * رفع التعليق تلقائياً إذا انتهت المدة
  */
@@ -288,17 +361,17 @@ export async function fetchUnreadNotificationsCount(userId) {
   if (!userId) return 0;
 
   const sb = getSupabase();
-  if (!sb) return 0;
+  if (!sb) return null;
 
   const { count, error } = await sb
     .from("notifications")
-    .select("id", { count: "exact" })
+    .select("id", { count: "exact", head: true })
     .eq("user_id", userId)
     .eq("is_read", false);
 
   if (error) {
     console.error("fetchUnreadNotificationsCount error:", error);
-    return 0;
+    return null;
   }
 
   return count || 0;
@@ -311,7 +384,7 @@ export async function fetchUnreadMessagesCount(userId) {
   if (!userId) return 0;
 
   const sb = getSupabase();
-  if (!sb) return 0;
+  if (!sb) return null;
 
   const { count, error } = await sb
     .from("messages")
@@ -321,7 +394,7 @@ export async function fetchUnreadMessagesCount(userId) {
 
   if (error) {
     console.error("fetchUnreadMessagesCount error:", error);
-    return 0;
+    return null;
   }
 
   return count || 0;
@@ -338,7 +411,7 @@ export function subscribeToNotifications(userId, onChange) {
   if (!sb) return () => {};
 
   const ch = sb
-    .channel("unread-notifs-" + userId)
+    .channel(`unread-notifs-${userId}-${Math.random().toString(36).slice(2, 8)}`)
     .on(
       "postgres_changes",
       {
@@ -353,6 +426,16 @@ export function subscribeToNotifications(userId, onChange) {
       "postgres_changes",
       {
         event: "UPDATE",
+        schema: "public",
+        table: "notifications",
+        filter: "user_id=eq." + userId,
+      },
+      onChange
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "DELETE",
         schema: "public",
         table: "notifications",
         filter: "user_id=eq." + userId,
@@ -375,7 +458,7 @@ export function subscribeToUnreadMessages(userId, onChange) {
   if (!sb) return () => {};
 
   const ch = sb
-    .channel("unread-msgs-" + userId)
+    .channel(`unread-msgs-${userId}-${Math.random().toString(36).slice(2, 8)}`)
     .on(
       "postgres_changes",
       {
@@ -390,6 +473,16 @@ export function subscribeToUnreadMessages(userId, onChange) {
       "postgres_changes",
       {
         event: "UPDATE",
+        schema: "public",
+        table: "messages",
+        filter: "receiver_id=eq." + userId,
+      },
+      onChange
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "DELETE",
         schema: "public",
         table: "messages",
         filter: "receiver_id=eq." + userId,

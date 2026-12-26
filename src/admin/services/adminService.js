@@ -13,9 +13,45 @@ import {
   deleteStoragePathsAdmin
 } from "./adminApi.js";
 import { invalidateAppSettingsCache } from "../../shared/services/appConfigService.js";
+import { isMissingNotificationDataColumnError, safeInternalPath } from "../../shared/utils/notificationUtils.js";
 
 const LISTING_IMAGES_BUCKET = "listing-images";
 const SAFE_STORAGE_PATH = /^[\w./-]+$/;
+
+async function adminGetAll(path, { pageSize = 500, maxRows = 50000 } = {}) {
+  const rows = [];
+  const separator = path.includes("?") ? "&" : "?";
+  for (let offset = 0; offset < maxRows; offset += pageSize) {
+    const page = await adminGet(`${path}${separator}limit=${pageSize}&offset=${offset}`, []);
+    if (!Array.isArray(page)) break;
+    rows.push(...page);
+    if (page.length < pageSize) break;
+  }
+  return rows;
+}
+
+function normalizePushResult(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("رد خدمة Push غير صالح");
+  }
+  if (data.ok === false || data.error) {
+    throw new Error(String(data.error?.message || data.error || data.message || "فشل إرسال Push"));
+  }
+  const sent = Number(data.sent ?? data.success ?? data.delivered ?? 0);
+  const failed = Number(data.failed ?? data.failure ?? data.errors ?? 0);
+  const total = Number(data.total ?? sent + failed);
+  return {
+    ...data,
+    sent: Number.isFinite(sent) ? sent : 0,
+    failed: Number.isFinite(failed) ? failed : 0,
+    total: Number.isFinite(total) ? total : 0,
+  };
+}
+
+async function invokeSendPush(payload) {
+  const data = await adminInvokeFunction("send-push", payload);
+  return normalizePushResult(data);
+}
 
 export function uploadAdImage(file, path) {
   return uploadAdminImage(path, file);
@@ -241,62 +277,38 @@ export async function sendAdminBroadcast({
   url = "/notifications",
   withPush = true
 }) {
-  const users = await adminGet("/rest/v1/profiles?select=id", []);
-
-  if (!Array.isArray(users) || !users.length) {
-    return {
-      totalUsers: 0,
-      pushResult: {
-        sent: 0,
-        failed: 0
-      }
-    };
+  const users = await adminGetAll("/rest/v1/profiles?select=id&order=id.asc");
+  const safeUrl = safeInternalPath(url) || "/notifications";
+  if (!users.length) {
+    return { totalUsers: 0, pushResult: { sent: 0, failed: 0, total: 0 }, pushError: null };
   }
-
   const BATCH = 500;
-
   for (let i = 0; i < users.length; i += BATCH) {
     const batch = users.slice(i, i + BATCH).map(u => ({
       user_id: u.id,
       text: `${title}: ${body}`,
-      type: "broadcast"
+      type: "announcement",
+      is_read: false,
+      data: { url: safeUrl },
     }));
-
-    await adminPost("/rest/v1/notifications", batch);
-  }
-
-  let pushResult = {
-    sent: 0,
-    failed: 0,
-    total: 0
-  };
-
-  if (withPush) {
     try {
-      pushResult = await adminInvokeFunction(
-        "send-push",
-        {
-          title,
-          body,
-          url: url || "/notifications"
-        },
-        {
-          fallback: {}
-        }
-      );
-    } catch {
-      pushResult = {
-        sent: 0,
-        failed: 0,
-        total: 0
-      };
+      await adminPost("/rest/v1/notifications", batch);
+    } catch (error) {
+      if (!isMissingNotificationDataColumnError(error)) throw error;
+      await adminPost("/rest/v1/notifications", batch.map(({ data, ...row }) => row));
     }
   }
-
-  return {
-    totalUsers: users.length,
-    pushResult
-  };
+  let pushResult = { sent: 0, failed: 0, total: 0 };
+  let pushError = null;
+  if (withPush) {
+    try {
+      pushResult = await invokeSendPush({ title, body, url: safeUrl, type: "announcement" });
+    } catch (error) {
+      pushError = error?.message || "فشل إرسال Push";
+      console.error("[admin] broadcast push failed", error);
+    }
+  }
+  return { totalUsers: users.length, pushResult, pushError };
 }
 
 export async function getAdminDashboardStats() {
@@ -566,8 +578,8 @@ function buildListingMatchNotification(search, listing) {
 }
 
 function isAdminMissingColumnError(error) {
-  const msg = String(error?.message || error?.payload?.error || error?.payload?.text || "").toLowerCase();
-  return error?.status === 400 || error?.payload?.status === 400 || msg.includes("column") || msg.includes("schema cache") || msg.includes("pgrst204");
+  return isMissingNotificationDataColumnError(error) ||
+    isMissingNotificationDataColumnError(error?.payload);
 }
 
 async function insertListingMatchNotifications(rows) {
@@ -597,7 +609,7 @@ async function notifySavedSearchMatchesForListing(listing) {
   const adminStatus = listing.admin_status || "approved";
   if (status !== "active" || adminStatus !== "approved") return { matched: 0, inserted: 0 };
 
-  const savedSearches = await adminGet("/rest/v1/saved_searches?notif=eq.true&select=*&limit=5000", []);
+  const savedSearches = await adminGetAll("/rest/v1/saved_searches?notif=eq.true&select=*&order=id.asc");
   const matches = (Array.isArray(savedSearches) ? savedSearches : [])
     .filter(search => savedSearchMatchesListing(search, listing));
 
@@ -605,9 +617,8 @@ async function notifySavedSearchMatchesForListing(listing) {
 
   let existingRows = [];
   try {
-    existingRows = await adminGet(
-      `/rest/v1/notifications?type=eq.listing_match&data->>listing_id=eq.${encodeURIComponent(String(listing.id))}&select=id,user_id,data&limit=5000`,
-      []
+    existingRows = await adminGetAll(
+      `/rest/v1/notifications?type=eq.listing_match&data->>listing_id=eq.${encodeURIComponent(String(listing.id))}&select=id,user_id,data&order=id.asc`
     );
   } catch (error) {
     // فحص التكرار اختياري؛ لا نوقف الإشعار إذا كان عمود data غير موجود في قاعدة قديمة.
@@ -633,20 +644,20 @@ async function notifySavedSearchMatchesForListing(listing) {
 
   const insertResult = await insertListingMatchNotifications(rows);
 
-  await Promise.allSettled(
-    rows.map(row => adminInvokeFunction(
-      "send-push",
-      {
-        user_id: row.user_id,
-        title: "عقار جديد يطابق بحثك",
-        body: row.text.replace(/^🔔\s*/, ""),
-        url: row.data?.url || "/notifications"
-      },
-      { fallback: {} }
-    ))
+  const pushResults = await Promise.allSettled(
+    rows.map(row => invokeSendPush({
+      user_id: row.user_id,
+      title: "عقار جديد يطابق بحثك",
+      body: row.text.replace(/^🔔\s*/, ""),
+      url: row.data?.url || "/notifications",
+      type: "listing_match",
+      data: row.data,
+    }))
   );
+  const pushFailed = pushResults.filter(result => result.status === "rejected").length;
+  if (pushFailed) console.error("[admin] saved-search push failures", pushFailed);
 
-  return { matched: rows.length, inserted: insertResult.inserted || rows.length };
+  return { matched: rows.length, inserted: insertResult.inserted || rows.length, pushFailed };
 }
 
 async function fetchListingForSavedSearchNotification(listingId) {
@@ -1028,29 +1039,22 @@ export function createPropertyField(payload) {
 }
 
 export async function fetchPushSubscriptionsBundle() {
-  const data = await adminGet("/rest/v1/push_subscriptions?order=created_at.desc&select=*", []);
-  const subs = Array.isArray(data) ? data : [];
+  const subs = await adminGetAll(
+    "/rest/v1/push_subscriptions?order=created_at.desc,id.desc&select=*"
+  );
   const profiles = {};
-
-  if (subs.length) {
-    const ids = [...new Set(subs.map(s => s.user_id).filter(Boolean))];
-
-    if (ids.length) {
-      const profileRows = await adminGet(
-        `/rest/v1/profiles?id=in.(${ids.join(",")})&select=id,name,phone`,
-        []
-      );
-
-      (Array.isArray(profileRows) ? profileRows : []).forEach(p => {
-        profiles[p.id] = p;
-      });
-    }
+  const ids = [...new Set(subs.map(s => s.user_id).filter(Boolean))];
+  for (let i = 0; i < ids.length; i += 100) {
+    const batch = ids.slice(i, i + 100);
+    const profileRows = await adminGet(
+      `/rest/v1/profiles?id=in.(${batch.join(",")})&select=id,name,phone`,
+      []
+    );
+    (Array.isArray(profileRows) ? profileRows : []).forEach(p => {
+      profiles[p.id] = p;
+    });
   }
-
-  return {
-    subs,
-    profiles
-  };
+  return { subs, profiles };
 }
 
 export function deletePushSubscription(id) {
@@ -1067,13 +1071,11 @@ export function sendPushToUser({
   body,
   url = "/notifications"
 }) {
-  return adminInvokeFunction("send-push", {
+  return invokeSendPush({
     user_id: userId,
     title,
     body,
-    url
-  }, {
-    fallback: {}
+    url: safeInternalPath(url) || "/notifications"
   });
 }
 
@@ -1082,12 +1084,10 @@ export function sendPushToAll({
   body,
   url = "/notifications"
 }) {
-  return adminInvokeFunction("send-push", {
+  return invokeSendPush({
     title,
     body,
-    url
-  }, {
-    fallback: {}
+    url: safeInternalPath(url) || "/notifications"
   });
 }
 

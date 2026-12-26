@@ -1,8 +1,8 @@
 import { BackButton } from "../../shared/components/common/BackButton.jsx";
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { C } from "../../shared/constants/colors.js";
 import { getCurrentUserId } from "../services/authService.js";
-import { fetchUnreadNotificationsCount, listNotificationsWithContext, subscribeToNotificationChanges, deleteNotification, deleteAllNotifications, markNotificationRead } from "../services/notificationService.js";
+import { fetchUnreadNotificationsCount, listNotificationsWithContext, subscribeToNotificationChanges, deleteNotification, deleteAllNotifications, markNotificationRead, markAllNotificationsRead } from "../services/notificationService.js";
 import { fetchListingDetail } from "../services/listingService.js";
 function NotificationsPage({
   setPage,
@@ -12,14 +12,24 @@ function NotificationsPage({
   setUnreadNotifs,
   openDetail
 }) {
+  const PAGE_SIZE = 50;
   const [notifs, setNotifs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [exactUnreadCount, setExactUnreadCount] = useState(null);
+  const [errorMessage, setErrorMessage] = useState("");
   const [filter, setFilter] = useState("all");
+  const loadedCountRef = useRef(0);
   const syncUnreadCount = useCallback(async uid => {
     const targetUid = uid || user?.id;
-    if (!targetUid || !setUnreadNotifs) return;
+    if (!targetUid) return null;
     const count = await fetchUnreadNotificationsCount(targetUid);
-    setUnreadNotifs(count || 0);
+    if (count !== null && count !== undefined) {
+      setExactUnreadCount(count);
+      if (setUnreadNotifs) setUnreadNotifs(count);
+    }
+    return count;
   }, [setUnreadNotifs, user?.id]);
   const sx = {
     s1: DC => ({
@@ -84,76 +94,150 @@ function NotificationsPage({
     s12: {
       fontSize: 15,
       fontWeight: 700
-    }
+    },
+    error: {
+      margin: "10px 14px 0",
+      padding: "10px 12px",
+      borderRadius: 12,
+      background: "#FEF2F2",
+      border: "1px solid #FECACA",
+      color: "#991B1B",
+      fontSize: 12,
+      fontWeight: 700,
+      lineHeight: 1.7,
+      textAlign: "center"
+    },
+    loadMore: DC => ({
+      display: "block",
+      margin: "16px auto 4px",
+      padding: "10px 22px",
+      borderRadius: 999,
+      border: `1.5px solid ${DC.border}`,
+      background: DC.white,
+      color: DC.text,
+      fontSize: 13,
+      fontWeight: 800,
+      cursor: "pointer",
+      fontFamily: "inherit"
+    })
   };
+  const loadPage = useCallback(async ({ append = false, silent = false } = {}) => {
+    const uid = user?.id || (await getCurrentUserId());
+    if (!uid) {
+      setNotifs([]);
+      loadedCountRef.current = 0;
+      setHasMore(false);
+      setExactUnreadCount(0);
+      setLoading(false);
+      if (setUnreadNotifs) setUnreadNotifs(0);
+      return;
+    }
+    if (append) setLoadingMore(true);
+    else if (!silent) setLoading(true);
+    const offset = append ? loadedCountRef.current : 0;
+    const limit = append ? PAGE_SIZE : Math.max(PAGE_SIZE, loadedCountRef.current || PAGE_SIZE);
+    const result = await listNotificationsWithContext(uid, { limit, offset });
+    if (append) setLoadingMore(false);
+    else setLoading(false);
+    if (result.error && !result.notifications.length) {
+      // لا نمسح قائمة معروضة ولا ندّعي أن الصندوق فارغ عند فشل الجلب.
+      setErrorMessage("تعذر تحميل الإشعارات الآن. إشعاراتك لم تُحذف؛ حاول مرة أخرى.");
+      return;
+    }
+    setErrorMessage(result.error ? "تعذر تحميل بعض تفاصيل المحادثات، لكن الإشعارات ظاهرة." : "");
+    setHasMore(!!result.hasMore);
+    if (append) {
+      setNotifs(prev => {
+        const seen = new Set(prev.map(n => String(n.id)));
+        const next = [...prev, ...result.notifications.filter(n => !seen.has(String(n.id)))];
+        loadedCountRef.current = next.length;
+        return next;
+      });
+    } else {
+      loadedCountRef.current = result.notifications.length;
+      setNotifs(result.notifications);
+    }
+    await syncUnreadCount(uid);
+  }, [setUnreadNotifs, syncUnreadCount, user?.id]);
+
   useEffect(() => {
     let active = true;
-    const load = async () => {
-      setLoading(true);
-      const uid = user?.id || (await getCurrentUserId());
-      if (!uid) {
-        if (!active) return;
-        setNotifs([]);
-        setLoading(false);
-        if (setUnreadNotifs) setUnreadNotifs(0);
-        return;
-      }
-      const mapped = await listNotificationsWithContext(uid, 50);
-      if (!active) return;
-      setNotifs(mapped);
-      setLoading(false);
-      await syncUnreadCount(uid);
-    };
-    load();
+    loadedCountRef.current = 0;
+    setNotifs([]);
+    setExactUnreadCount(null);
+    setErrorMessage("");
+    loadPage();
     const uidPromise = user?.id ? Promise.resolve(user.id) : getCurrentUserId();
     let unsubscribe = () => {};
     uidPromise.then(uid => {
       if (!uid || !active) return;
-      unsubscribe = subscribeToNotificationChanges(uid, load);
+      unsubscribe = subscribeToNotificationChanges(uid, () => {
+        if (active) loadPage({ silent: true });
+      });
     });
     return () => {
       active = false;
       unsubscribe();
     };
-  }, [user?.id, setUnreadNotifs, syncUnreadCount]);
-  const unreadCount = notifs.filter(n => !n.read).length;
-  const filtered = filter === "unread" ? notifs.filter(n => !n.read) : filter === "messages" ? notifs.filter(n => n.type === "message" || n.type === "support") : filter === "question" ? notifs.filter(n => n.type === "question" || n.type === "answer") : filter === "announcement" ? notifs.filter(n => n.type === "announcement") : notifs;
+  }, [user?.id, loadPage]);
+  const unreadCount = exactUnreadCount ?? notifs.filter(n => !n.read).length;
+  const filtered = filter === "unread" ? notifs.filter(n => !n.read) : filter === "messages" ? notifs.filter(n => n.type === "message" || n.type === "support") : filter === "question" ? notifs.filter(n => n.type === "question" || n.type === "answer") : filter === "announcement" ? notifs.filter(n => n.type === "announcement" || n.type === "broadcast") : notifs;
   const deleteNotif = async id => {
-    const prev = notifs;
-    const next = prev.filter(n => n.id !== id);
-    setNotifs(next);
+    const removed = notifs.find(n => n.id === id);
+    const removedIndex = notifs.findIndex(n => n.id === id);
+    setNotifs(prev => prev.filter(n => n.id !== id));
+    loadedCountRef.current = Math.max(0, loadedCountRef.current - 1);
     const uid = user?.id || (await getCurrentUserId());
-    const {
-      error
-    } = await deleteNotification(id);
+    const { error } = await deleteNotification(id, uid);
     if (error) {
-      setNotifs(prev);
+      if (removed) {
+        setNotifs(prev => {
+          if (prev.some(n => n.id === id)) return prev;
+          const next = [...prev];
+          next.splice(Math.min(removedIndex, next.length), 0, removed);
+          loadedCountRef.current = next.length;
+          return next;
+        });
+      }
+      setErrorMessage("تعذر حذف الإشعار؛ لم يُحذف.");
       return;
     }
+    setErrorMessage("");
     await syncUnreadCount(uid);
   };
   const deleteAll = async () => {
-    const prev = notifs;
     const uid = user?.id || (await getCurrentUserId());
-    if (uid) {
-      const {
-        error
-      } = await deleteAllNotifications(uid);
-      if (error) {
-        setNotifs(prev);
-        return;
-      }
-      setNotifs([]);
-      await syncUnreadCount(uid);
+    if (!uid) return;
+    if (!window.confirm("حذف كل الإشعارات نهائياً؟")) return;
+    const { error } = await deleteAllNotifications(uid);
+    if (error) {
+      setErrorMessage("تعذر حذف كل الإشعارات؛ لم تُحذف.");
       return;
     }
     setNotifs([]);
+    loadedCountRef.current = 0;
+    setHasMore(false);
+    setExactUnreadCount(0);
+    setErrorMessage("");
+    if (setUnreadNotifs) setUnreadNotifs(0);
+  };
+  const markAllRead = async () => {
+    const uid = user?.id || (await getCurrentUserId());
+    if (!uid) return;
+    const { error } = await markAllNotificationsRead(uid);
+    if (error) {
+      setErrorMessage("تعذر تعليم كل الإشعارات كمقروءة.");
+      return;
+    }
+    setNotifs(prev => prev.map(n => ({ ...n, read: true })));
+    setExactUnreadCount(0);
+    setErrorMessage("");
     if (setUnreadNotifs) setUnreadNotifs(0);
   };
   const notifIcon = type => {
     if (type === "question") return "❓";
     if (type === "answer") return "✅";
-    if (type === "announcement") return "📣";
+    if (type === "announcement" || type === "broadcast") return "📣";
     if (type === "message") return "💬";
     if (type === "support") return "🎧";
     if (type === "story") return "📸";
@@ -164,21 +248,62 @@ function NotificationsPage({
   };
   const markRead = async id => {
     const target = notifs.find(n => n.id === id);
-    if (!target || target.read) return;
-    const prev = notifs;
-    setNotifs(p => p.map(n => n.id === id ? {
-      ...n,
-      read: true
-    } : n));
+    if (!target || target.read) return true;
+    setNotifs(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
     const uid = user?.id || (await getCurrentUserId());
-    const {
-      error
-    } = await markNotificationRead(id);
+    const { error } = await markNotificationRead(id, uid);
     if (error) {
-      setNotifs(prev);
-      return;
+      setNotifs(prev => prev.map(n => n.id === id ? { ...n, read: false } : n));
+      setErrorMessage("تعذر تعليم الإشعار كمقروء.");
+      await syncUnreadCount(uid);
+      return false;
     }
     await syncUnreadCount(uid);
+    return true;
+  };
+  const openNotification = async n => {
+    await markRead(n.id);
+    const destination = n.destination || {};
+    if (destination.kind === "support" || n.type === "support") {
+      window.dispatchEvent(new CustomEvent("tabu:open-support"));
+      return;
+    }
+    if (destination.kind === "story" || n.type === "story") {
+      const authorId = destination.authorId || n.data?.story_author_id || n.data?.author_id;
+      if (authorId) {
+        try { sessionStorage.setItem("tabu_open_story_author", String(authorId)); } catch {}
+        window.dispatchEvent(new CustomEvent("tabu:open-story", { detail: { authorId } }));
+      }
+      setPage("home");
+      return;
+    }
+    if ((destination.kind === "chat" || n.type === "message") && n.conv && setChat) {
+      setChat({ ...n.conv });
+      setPage("chat");
+      return;
+    }
+    const listingId = destination.listingId || n.listing_id;
+    if (listingId && openDetail) {
+      const data = await fetchListingDetail(listingId).catch(() => null);
+      if (data) {
+        openDetail({
+          ...data,
+          _scrollToQA: !!destination.scrollToQA || n.type === "question" || n.type === "answer"
+        }, "notifications");
+        return;
+      }
+      setErrorMessage("هذا الإعلان لم يعد متاحاً.");
+      return;
+    }
+    if (destination.kind === "seller" && destination.sellerId) {
+      window.location.assign(`/seller/${encodeURIComponent(destination.sellerId)}`);
+      return;
+    }
+    if (destination.kind === "url" && destination.url) {
+      window.location.assign(destination.url);
+      return;
+    }
+    setPage(destination.page || (n.type === "message" ? "messages" : "notifications"));
   };
   return <div style={sx.s1(DC)}>
       <div style={sx.s2(C)}>
@@ -186,7 +311,10 @@ function NotificationsPage({
         <div style={sx.s3}>
           الإشعارات {unreadCount > 0 && <span style={sx.s4}>{unreadCount}</span>}
         </div>
-        {notifs.length > 0 ? <button onClick={deleteAll} style={sx.s5}>حذف الكل</button> : <div style={sx.s6} />}
+        {notifs.length > 0 ? <div style={{ display: "flex", gap: 10 }}>
+          {unreadCount > 0 && <button onClick={markAllRead} style={sx.s5}>تعليم الكل مقروءاً</button>}
+          <button onClick={deleteAll} style={sx.s5}>حذف الكل</button>
+        </div> : <div style={sx.s6} />}
       </div>
 
       <div style={sx.s7}>
@@ -211,11 +339,12 @@ function NotificationsPage({
       })}
       </div>
 
+      {errorMessage && <div style={sx.error}>{errorMessage}</div>}
       <div style={sx.s8}>
         {loading && <div style={sx.s9(DC)}>جاري التحميل...</div>}
         {!loading && filtered.length === 0 && <div style={sx.s10(DC)}>
             <div style={sx.s11}>🔔</div>
-            <div style={sx.s12}>لا توجد إشعارات</div>
+            <div style={sx.s12}>{errorMessage && notifs.length === 0 ? "تعذر تحميل الإشعارات" : hasMore ? "لا نتائج في الجزء المحمّل — حمّل المزيد" : "لا توجد إشعارات"}</div>
           </div>}
         {filtered.map(n => {
         const sx = {
@@ -259,32 +388,7 @@ function NotificationsPage({
             flexShrink: 0
           })
         };
-        return <div key={n.id} onClick={async () => {
-          await markRead(n.id);
-          if (n.type === "story") {
-            setPage("home");
-            return;
-          }
-          if (n.type === "support") {
-            window.dispatchEvent(new CustomEvent("tabu:open-support"));
-            return;
-          }
-          if (n.type === "message" && n.conv && setChat) {
-            setChat({
-              ...n.conv
-            });
-            setPage("chat");
-            return;
-          }
-          if (n.listing_id && openDetail) {
-            fetchListingDetail(n.listing_id).then(data => {
-              if (data) openDetail({
-                ...data,
-                _scrollToQA: n.type === "question" || n.type === "answer"
-              }, "notifications");
-            });
-          }
-        }} style={sx.s1(DC, n)}>
+        return <div key={n.id} onClick={() => openNotification(n)} style={sx.s1(DC, n)}>
             <div style={sx.s2}>{notifIcon(n.type)}</div>
             <div style={sx.s3}>
               <div style={sx.s4(DC, n)}>{n.text}</div>
@@ -296,6 +400,9 @@ function NotificationsPage({
           }} style={sx.s6(DC)}>🗑️</button>
           </div>;
       })}
+        {hasMore && !loading && <button onClick={() => loadPage({ append: true })} disabled={loadingMore} style={sx.loadMore(DC)}>
+            {loadingMore ? "جارٍ التحميل..." : "تحميل المزيد"}
+          </button>}
       </div>
     </div>;
 }

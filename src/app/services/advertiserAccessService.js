@@ -273,7 +273,8 @@ export async function logoutAdvertiserSession({ signOutSupabase = true } = {}) {
     clearAdvertiserSessionCache();
     if (signOutSupabase) {
       try {
-        await getSupabase().auth.signOut({ scope: "local" });
+        const { signOut } = await import("./authService.js");
+        await signOut();
       } catch {}
     }
   }

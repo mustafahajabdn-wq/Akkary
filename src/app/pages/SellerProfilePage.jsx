@@ -128,6 +128,21 @@ function SellerProfilePage({
   const [showBlockConfirm, setShowBlockConfirm] = useState(false);
   const [sellerRatings, setSellerRatings] = useState({ avg: 0, count: 0 });
   const [sellerProfile, setSellerProfile] = useState(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const onNameUpdated = event => {
+      const { userId, name } = event?.detail || {};
+      if (!userId || !name) return;
+      setSellerProfile(prev => (
+        prev?.id === userId || seller?.id === userId || seller?.user_id === userId
+          ? { ...(prev || {}), id: userId, name }
+          : prev
+      ));
+    };
+    window.addEventListener("tabu:profile-name-updated", onNameUpdated);
+    return () => window.removeEventListener("tabu:profile-name-updated", onNameUpdated);
+  }, [seller?.id, seller?.user_id]);
   const [profileLoading, setProfileLoading] = useState(Boolean(sellerId));
   const [profileFailed, setProfileFailed] = useState(false);
   const [showShamcash, setShowShamcash] = useState(false);

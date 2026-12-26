@@ -1,5 +1,6 @@
 import { getSupabase } from "../../shared/services/supabaseClient.js";
 import { shouldStartRealtime } from "../../shared/utils/realtimePolicy.js";
+import { insertNotificationRows } from "./notificationService.js";
 import {
   MAX_MESSAGE_LENGTH,
   MESSAGES_PAGE_SIZE,
@@ -170,20 +171,46 @@ export async function markConversationRead(sb, conversationId, userId) {
 }
 
 async function markConversationNotificationsRead(sb, conversationId, userId) {
+  const PAGE = 500;
   try {
-    const { data, error } = await sb
-      .from('notifications')
-      .select('id, data')
-      .eq('user_id', userId)
-      .eq('type', 'message')
-      .eq('is_read', false)
-      .limit(100);
-    if (error || !data?.length) return;
-    const ids = data
-      .filter((row) => String(row.data?.conversation_id || '') === String(conversationId))
-      .map((row) => row.id);
-    if (!ids.length) return;
-    await sb.from('notifications').update({ is_read: true }).in('id', ids);
+    for (let offset = 0; offset < 20000; offset += PAGE) {
+      const { data, error } = await sb
+        .from('notifications')
+        .select('id, data')
+        .eq('user_id', userId)
+        .eq('type', 'message')
+        .eq('is_read', false)
+        .order('created_at', { ascending: true })
+        .range(offset, offset + PAGE - 1);
+      if (error) {
+        console.error('[messaging] markConversationNotificationsRead load', error);
+        return;
+      }
+      const rows = data || [];
+      const ids = rows
+        .filter((row) => {
+          const data = typeof row.data === 'string'
+            ? (() => { try { return JSON.parse(row.data); } catch { return {}; } })()
+            : (row.data || {});
+          return String(data.conversation_id || data.conversationId || '') === String(conversationId);
+        })
+        .map((row) => row.id);
+      for (let i = 0; i < ids.length; i += 200) {
+        const { error: updateError } = await sb
+          .from('notifications')
+          .update({ is_read: true })
+          .eq('user_id', userId)
+          .in('id', ids.slice(i, i + 200));
+        if (updateError) {
+          console.error('[messaging] markConversationNotificationsRead update', updateError);
+          return;
+        }
+      }
+      if (rows.length < PAGE) break;
+      // الصفوف التي عُلّمت مقروءة تخرج من نتيجة is_read=false؛
+      // إن عُلّم شيء نعيد من البداية حتى لا نتجاوز صفوفاً انزاحت.
+      if (ids.length) offset -= PAGE;
+    }
   } catch (error) {
     console.error('[messaging] markConversationNotificationsRead', error);
   }
@@ -396,23 +423,21 @@ export async function touchConversation(sb, conversationId, content) {
   if (error) throw error;
 }
 
-export async function createMessageNotification(sb, receiverId, senderName, content, conversationId) {
-  if (!receiverId) return;
-  const baseRow = {
+export async function createMessageNotification(sb, receiverId, senderName, content, conversationId, messageId = null) {
+  if (!receiverId) return { error: null };
+  const result = await insertNotificationRows({
     user_id: receiverId,
     type: 'message',
     text: `${senderName || 'مستخدم'}: ${messagePreview(content)}`,
     is_read: false,
-  };
-  // نحاول ربط الإشعار بالمحادثة داخل data؛ إن غاب العمود في قاعدة قديمة
-  // نعيد الإدراج بدونه حتى لا يضيع الإشعار كله بصمت كما كان يحدث.
-  if (conversationId) {
-    const { error } = await sb.from('notifications').insert({ ...baseRow, data: { conversation_id: conversationId } });
-    if (!error) return;
-    console.error('[messaging] notification with data failed, retrying without', error);
-  }
-  const { error } = await sb.from('notifications').insert(baseRow);
-  if (error) console.error('[messaging] createMessageNotification', error);
+    data: {
+      conversation_id: conversationId || null,
+      ...(messageId ? { message_id: messageId } : {}),
+      url: conversationId ? `/chat/${conversationId}` : '/messages',
+    },
+  }, { supabase: sb });
+  if (result.error) console.error('[messaging] createMessageNotification', result.error);
+  return result;
 }
 
 /**
@@ -487,7 +512,7 @@ async function sendMessageInternal({ conversationId, senderId, receiverId, conte
   } catch (error) {
     console.error('[messaging] touchConversation after send', error);
   }
-  await createMessageNotification(sb, receiverId, senderName, msg, conversationId);
+  await createMessageNotification(sb, receiverId, senderName, msg, conversationId, saved?.id || null);
   emitConversationsChanged();
   return saved;
 }

@@ -1375,7 +1375,7 @@ function AddStoryModal({
         imageUrl = await uploadStoryImage(user.id, imageFile);
       }
 
-      const { error: ie } = await insertStory({
+      const { data: insertedStory, error: ie } = await insertStory({
         user_id: user.id,
         type,
         text: text.trim(),
@@ -1392,7 +1392,13 @@ function AddStoryModal({
       }
 
       // إشعار المتابِعين؛ فشله لا يُفشل النشر.
-      notifyFollowersOfStory({ authorId: user.id, authorName: user.name }).catch(() => {});
+      notifyFollowersOfStory({
+        authorId: user.id,
+        authorName: user.name,
+        storyId: insertedStory?.id || null
+      }).then(result => {
+        if (result?.error) console.error("story follower notifications failed", result.error);
+      }).catch(error => console.error("story follower notifications failed", error));
 
       onAdd();
       onClose();

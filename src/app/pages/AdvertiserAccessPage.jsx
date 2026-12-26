@@ -86,6 +86,8 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
   const [confirming, setConfirming] = useState(false);
   const [checkingSession, setCheckingSession] = useState(mode === "landing");
   const [hasSession, setHasSession] = useState(false);
+  const [linkPhone, setLinkPhone] = useState("");
+  const [sessionPhone, setSessionPhone] = useState("");
   const [loading, setLoading] = useState(mode === "dashboard");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -160,29 +162,44 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, listings.length]);
 
-  // فحص الجلسة فقط لتفعيل الزر الواحد عند غياب الرابط؛ فتح الصفحة
-  // أو معاينة واتساب لا يستهلك الرابط.
+  // فحص الرابط/الجلسة لعرض الرقم فقط وتفعيل الزر؛ لا تبادل ولا
+  // إنشاء جلسة هنا، فمعاينة واتساب لا تستهلك الرابط.
   useEffect(() => {
     if (mode !== "landing") return undefined;
     let cancelled = false;
-    advertiserAccessRequest("session_status", { probe_only: true })
+    setCheckingSession(true);
+    setLinkPhone("");
+    setSessionPhone("");
+    const preview = token
+      ? advertiserAccessRequest("link_preview", { token })
+          .then(data => {
+            if (!cancelled && data?.valid && data.phone) setLinkPhone(data.phone);
+          })
+          .catch(e => {
+            if (!cancelled && e?.setupRequired) setSetupRequired(true);
+          })
+      : Promise.resolve();
+    const sessionProbe = advertiserAccessRequest("session_status", { probe_only: true })
       .then(data => {
         if (cancelled) return;
         setHasSession(!!data?.authenticated);
-        if (data?.authenticated && data.phone) rememberAdvertiserAccessPhone(data.phone);
+        if (data?.authenticated && data.phone) {
+          setSessionPhone(data.phone);
+          rememberAdvertiserAccessPhone(data.phone);
+        }
       })
       .catch(e => {
         if (cancelled) return;
         setHasSession(false);
         if (e?.setupRequired) setSetupRequired(true);
-      })
-      .finally(() => {
-        if (!cancelled) setCheckingSession(false);
       });
+    Promise.allSettled([preview, sessionProbe]).finally(() => {
+      if (!cancelled) setCheckingSession(false);
+    });
     return () => {
       cancelled = true;
     };
-  }, [mode]);
+  }, [mode, token]);
 
   async function confirmLink() {
     if ((!token && !hasSession) || confirming || checkingSession) return;
@@ -364,8 +381,8 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
     );
     if (data) {
       clearAdvertiserSessionCache();
-      const { getSupabase } = await import("../../shared/services/supabaseClient.js");
-      await getSupabase().auth.signOut({ scope: "local" }).catch(() => {});
+      const { signOut } = await import("../services/authService.js");
+      await signOut().catch(() => {});
       setListings([]);
       setEditing(null);
       setDeletingPhone(false);
@@ -420,11 +437,15 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
     return shell(
       <div style={{ background: DC.white, border: `1px solid ${DC.border}`, borderRadius: 18, padding: 20, textAlign: "center" }}>
         <div style={{ fontSize: 42, marginBottom: 8 }}>🔑</div>
-        <h1 style={{ fontSize: 19, margin: "0 0 10px" }}>تأكيد ربط إعلاناتك</h1>
+        <h1 style={{ fontSize: 19, margin: "0 0 10px" }}>فتح إعلاناتك</h1>
         <p style={{ color: DC.text2, lineHeight: 1.9, fontSize: 14 }}>
           {!token && hasSession
-            ? "جلستك محفوظة على هذا الهاتف. اضغط الزر لفتح حسابك وإعلاناتك كمسجل دخول برقم واتساب."
-            : "هذا الرابط وصلك إلى واتساب الرقم الموجود في إعلانك. اضغط التأكيد ليفتح الموقع كمسجل دخول برقم واتساب، بحسابك وإعلاناتك ورسائلك، دون إيميل أو كلمة مرور. الرابط صالح طوال مدته ويمكن إعادة فتحه بعد تسجيل الخروج، فلا تشاركه مع أحد."}
+            ? sessionPhone
+              ? `جلستك محفوظة لرقم واتساب +${sessionPhone}. اضغط الزر لفتح حسابك وإعلاناتك.`
+              : "جلستك محفوظة على هذا الهاتف. اضغط الزر لفتح حسابك وإعلاناتك."
+            : linkPhone
+              ? `رابط خاص برقم واتساب +${linkPhone}. اضغط الزر لفتح حسابك وإعلاناتك. لا تشارك الرابط.`
+              : "رابط خاص برقم واتساب الموجود في إعلانك. اضغط الزر لفتح حسابك وإعلاناتك. لا تشارك الرابط."}
         </p>
         {alert}
         {!token && !hasSession && !checkingSession && (

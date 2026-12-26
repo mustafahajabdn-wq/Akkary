@@ -151,42 +151,44 @@ export default function AdminBroadcast({
     getPushSubscriptionsCount().then(setSubsCount).catch(() => {});
   }, []);
   async function send() {
+    if (loading) return;
     if (!title.trim() || !body.trim()) {
-      setResult({
-        ok: false,
-        msg: "يجب إدخال العنوان والنص"
-      });
+      setResult({ ok: false, msg: "يجب إدخال العنوان والنص" });
       return;
     }
     setLoading(true);
     setResult(null);
-    const {
-      totalUsers,
-      pushResult
-    } = await sendAdminBroadcast({
-      title,
-      body,
-      url,
-      withPush
-    });
-    if (!totalUsers) {
+    try {
+      const { totalUsers, pushResult, pushError } = await sendAdminBroadcast({
+        title,
+        body,
+        url,
+        withPush
+      });
+      if (!totalUsers) {
+        setResult({ ok: false, msg: "لا يوجد مستخدمون" });
+        return;
+      }
+      const pushLine = withPush
+        ? pushError
+          ? `\n📲 Push فشل: ${pushError}`
+          : `\n📲 Push: ${pushResult?.sent || 0} وصل · ${pushResult?.failed || 0} فشل`
+        : "";
+      setResult({
+        ok: !pushError,
+        msg: `✅ أُرسل الإشعار الداخلي لـ ${totalUsers} مستخدم${pushLine}`
+      });
+      setTitle("");
+      setBody("");
+      setUrl("/notifications");
+    } catch (e) {
       setResult({
         ok: false,
-        msg: "لا يوجد مستخدمون"
+        msg: "❌ فشل الإرسال: " + (e?.message || "خطأ غير معروف")
       });
+    } finally {
       setLoading(false);
-      return;
     }
-    const pushLine = withPush ? `
-📲 Push: ${pushResult.sent || 0} وصل · ${pushResult.failed || 0} فشل` : "";
-    setResult({
-      ok: true,
-      msg: `✅ أُرسل لـ ${totalUsers} مستخدم${pushLine}`
-    });
-    setTitle("");
-    setBody("");
-    setUrl("/notifications");
-    setLoading(false);
   }
   const inp = {
     width: "100%",

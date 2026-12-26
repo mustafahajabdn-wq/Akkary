@@ -60,8 +60,10 @@ export function shouldStartListingRealtime() {
 }
 
 export function shouldStartUserBadgeRealtime() {
-  // عدّاد الرسائل/الإشعارات يُحمّل بطلب مؤجل، أما Realtime فيعمل داخل الصفحات المختصة فقط.
-  return shouldStartRealtime({ requireRealtimePage: true });
+  // شارة المستخدم المسجل يجب أن تتحدث أينما كان في الموقع، لا في
+  // صفحات الرسائل والإشعارات فقط. البوتات وفحوصات الأداء مستثناة.
+  if (typeof window === "undefined") return false;
+  return !isAuditOrBotUserAgent();
 }
 
 export function shouldStartVisitorPresence() {

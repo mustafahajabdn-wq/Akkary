@@ -829,10 +829,12 @@ function failAdvertiserIdentity(stage, result, message) {
 async function requestAdvertiserIdentityLink(email) {
   return authAdmin("/admin/generate_link", {
     method: "POST",
+    // لا نرسل name/full_name هنا: generate_link يُستدعى عند كل دخول،
+    // وإرسال الاسم الافتراضي قد يعيد كتابته فوق اسم عدّله المعلن.
+    // الاسم الافتراضي يُكتب عند إنشاء الهوية فقط.
     body: JSON.stringify({
       type: "magiclink",
       email,
-      data: { name: "معلن واتساب", full_name: "معلن واتساب" },
     }),
   });
 }
@@ -1320,6 +1322,40 @@ async function advertiserSwitchIdentity(req, res) {
   assertSameOrigin(req);
   const session = await requireAdvertiserSession(req, res);
   return identityResultForSession(session);
+}
+
+
+async function linkPreview(req, body) {
+  assertSameOrigin(req);
+  await ensureReady();
+  const token = cleanText(body?.token, 120);
+  if (!/^[A-Za-z0-9_-]{32,80}$/.test(token)) {
+    return { ok: true, ready: true, valid: false, phone: "", phone_local: "" };
+  }
+  const tokenRow = await fetchOne(
+    "/rest/v1/advertiser_access_tokens?select=id,request_id,phone,expires_at,used_at,revoked_at" +
+      `&token_hash=eq.${encodeURIComponent(sha256(token))}&limit=1`,
+    "تعذر التحقق من رابط التعديل."
+  );
+  if (!isActiveLinkToken(tokenRow)) {
+    return { ok: true, ready: true, valid: false, phone: "", phone_local: "" };
+  }
+  const request = await getRequestById(tokenRow.request_id).catch(() => null);
+  if (
+    !request ||
+    ["blocked", "ignored", "frozen", "expired"].includes(request.status) ||
+    request.phone !== tokenRow.phone
+  ) {
+    return { ok: true, ready: true, valid: false, phone: "", phone_local: "" };
+  }
+  return {
+    ok: true,
+    ready: true,
+    valid: true,
+    phone: request.phone,
+    phone_local: displayAdvertiserPhone(request.phone),
+    expires_at: tokenRow.expires_at,
+  };
 }
 
 async function exchangeToken(req, res, body) {
@@ -2165,6 +2201,98 @@ async function advertiserLogout(req, res) {
   return { ok: true, ready: true, authenticated: false };
 }
 
+
+function validPushEndpoint(value) {
+  const endpoint = cleanText(value, 2048);
+  try {
+    const url = new URL(endpoint);
+    return url.protocol === "https:" && endpoint.length >= 30 ? endpoint : "";
+  } catch {
+    return "";
+  }
+}
+
+function validPushSubscription(value) {
+  let subscription = value;
+  if (typeof subscription === "string") {
+    try { subscription = JSON.parse(subscription); } catch { return null; }
+  }
+  if (!subscription || typeof subscription !== "object" || Array.isArray(subscription)) return null;
+  const endpoint = validPushEndpoint(subscription.endpoint);
+  const keys = subscription.keys;
+  if (!endpoint || !keys || typeof keys !== "object") return null;
+  const p256dh = cleanText(keys.p256dh, 512);
+  const auth = cleanText(keys.auth, 512);
+  if (!/^[A-Za-z0-9_-]{40,}$/.test(p256dh) || !/^[A-Za-z0-9_-]{10,}$/.test(auth)) return null;
+  const expirationTime = subscription.expirationTime;
+  if (expirationTime !== null && expirationTime !== undefined &&
+      (!Number.isFinite(Number(expirationTime)) || Number(expirationTime) <= Date.now())) return null;
+  return {
+    endpoint,
+    expirationTime: expirationTime ?? null,
+    keys: { p256dh, auth },
+  };
+}
+
+async function pushClaim(req, body) {
+  assertSameOrigin(req);
+  const user = await verifyBearerUser(req);
+  const subscription = validPushSubscription(body?.subscription);
+  if (!subscription) fail(400, "اشتراك إشعارات الجهاز غير صالح أو منتهٍ.");
+  const endpoint = subscription.endpoint;
+  // endpoint واحد = حساب واحد على هذا الجهاز. الحذف بمفتاح الخدمة
+  // يزيل ربط الحساب السابق حتى لو منعت RLS المتصفح من حذفه.
+  await deleteRows(
+    `/rest/v1/push_subscriptions?endpoint=eq.${encodeURIComponent(endpoint)}&user_id=neq.${encodeURIComponent(user.id)}`,
+    "تعذر نقل إشعارات هذا الجهاز إلى حسابك الحالي."
+  );
+  const result = await supabase("/rest/v1/push_subscriptions?on_conflict=user_id,endpoint", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Prefer: "resolution=merge-duplicates,return=representation",
+    },
+    body: JSON.stringify({
+      user_id: user.id,
+      endpoint,
+      subscription: JSON.stringify(subscription),
+      device: cleanText(body?.device, 200) || null,
+      updated_at: new Date().toISOString(),
+    }),
+  });
+  const rows = ensureOk(result, "تعذر حفظ اشتراك إشعارات هذا الجهاز.");
+  if (!Array.isArray(rows) || !rows.length) {
+    fail(500, "تعذر حفظ اشتراك إشعارات هذا الجهاز.");
+  }
+  return { ok: true, ready: true, user_id: user.id, endpoint };
+}
+
+async function pushDetach(req, body) {
+  assertSameOrigin(req);
+  const user = await verifyBearerUser(req);
+  const endpoint = validPushEndpoint(body?.endpoint);
+  if (!endpoint) fail(400, "اشتراك إشعارات الجهاز غير صالح.");
+  // عند الخروج/الإيقاف نفصل endpoint الجهاز كله، لا صف الحساب الحالي
+  // فقط، حتى لا يبقى صف قديم لحساب آخر يرسل لهذا الجهاز.
+  await deleteRows(
+    `/rest/v1/push_subscriptions?endpoint=eq.${encodeURIComponent(endpoint)}`,
+    "تعذر فصل إشعارات هذا الجهاز عن الحساب."
+  );
+  return { ok: true, ready: true, user_id: user.id, endpoint };
+}
+
+async function pushStatus(req, body) {
+  assertSameOrigin(req);
+  const user = await verifyBearerUser(req);
+  const endpoint = validPushEndpoint(body?.endpoint);
+  if (!endpoint) return { ok: true, ready: true, subscribed: false };
+  const row = await fetchOne(
+    `/rest/v1/push_subscriptions?select=id,user_id,endpoint&endpoint=eq.${encodeURIComponent(endpoint)}&user_id=eq.${encodeURIComponent(user.id)}&limit=1`,
+    "تعذر التحقق من اشتراك إشعارات هذا الجهاز."
+  );
+  return { ok: true, ready: true, subscribed: !!row };
+}
+
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Robots-Tag", "noindex, nofollow");
@@ -2176,6 +2304,7 @@ export default async function handler(req, res) {
     const action = cleanText(body?.action, 60);
     let result;
     if (action === "request") result = await publicRequest(req, body);
+    else if (action === "link_preview") result = await linkPreview(req, body);
     else if (action === "exchange") result = await exchangeToken(req, res, body);
     else if (action === "session_status") result = await advertiserSessionStatus(req, res, body);
     else if (action === "switch_identity") result = await advertiserSwitchIdentity(req, res);
@@ -2190,6 +2319,9 @@ export default async function handler(req, res) {
     else if (action === "set_main_image") result = await advertiserSetMainImage(req, res, body);
     else if (action === "delete_image") result = await advertiserDeleteImage(req, res, body);
     else if (action === "logout") result = await advertiserLogout(req, res);
+    else if (action === "push_claim") result = await pushClaim(req, body);
+    else if (action === "push_detach") result = await pushDetach(req, body);
+    else if (action === "push_status") result = await pushStatus(req, body);
     else if (action === "admin_list") result = await adminList(req);
     else if (action === "admin_pending_count") result = await adminPendingCount(req);
     else if (action === "admin_generate_link") result = await adminGenerateLink(req, body);

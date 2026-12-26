@@ -942,6 +942,20 @@ function DetailPage({
 
   const mapMeta = resolveListingMapMeta(item, geoCoords);
   const sellerDisplay = resolveSellerDisplay(item);
+  const sellerIdForName = item?.user_id || item?.seller_id || item?.profiles?.id || item?.seller?.id || null;
+  const [sellerNameOverride, setSellerNameOverride] = useState("");
+  useEffect(() => {
+    setSellerNameOverride("");
+    if (!sellerIdForName || typeof window === "undefined") return undefined;
+    const onNameUpdated = event => {
+      if (event?.detail?.userId === sellerIdForName && event.detail.name) {
+        setSellerNameOverride(event.detail.name);
+      }
+    };
+    window.addEventListener("tabu:profile-name-updated", onNameUpdated);
+    return () => window.removeEventListener("tabu:profile-name-updated", onNameUpdated);
+  }, [sellerIdForName, item?.id]);
+  const sellerName = sellerNameOverride || sellerDisplay.name;
 
   return (
     <div style={DS.pageShell(DC)}>
@@ -1007,7 +1021,7 @@ function DetailPage({
               </div>
 
               <div style={S.textRight}>
-                <div style={DS.sellerName}>{sellerDisplay.name}</div>
+                <div style={DS.sellerName}>{sellerName}</div>
                 <div style={DS.sellerLink}>عرض الملف</div>
               </div>
             </button>
@@ -1531,7 +1545,7 @@ function DetailPage({
 
       {showRating && (
         <RatingModal
-          sellerName={sellerDisplay.name}
+          sellerName={sellerName}
           sellerId={item.sellerId}
           onClose={() => setShowRating(false)}
           DC={DC}

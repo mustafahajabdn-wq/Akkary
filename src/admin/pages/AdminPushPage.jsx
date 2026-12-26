@@ -236,6 +236,8 @@ export default function AdminPushPage({
     }
   }
   async function sendTest(userId) {
+    if (busy) return;
+    setBusy(true);
     setResult({
       ok: true,
       msg: "⏳ جارٍ الإرسال..."
@@ -249,14 +251,16 @@ export default function AdminPushPage({
         url: "/notifications"
       });
       setResult({
-        ok: data.sent > 0,
-        msg: data.sent > 0 ? `✅ وصل للجهاز` : `❌ فشل — sent:${data.sent} failed:${data.failed}`
+        ok: (data.sent || 0) > 0,
+        msg: (data.sent || 0) > 0 ? `✅ وصل للجهاز` : `❌ فشل — sent:${data.sent || 0} failed:${data.failed || 0}`
       });
     } catch (e) {
       setResult({
         ok: false,
         msg: "❌ خطأ: " + (e?.message || "خطأ غير معروف")
       });
+    } finally {
+      setBusy(false);
     }
   }
   async function sendAll() {
@@ -273,8 +277,8 @@ export default function AdminPushPage({
         url: "/notifications"
       });
       setResult({
-        ok: data.sent > 0,
-        msg: `📲 ${data.sent} وصل · ${data.failed} فشل · ${data.total} إجمالي`
+        ok: (data.sent || 0) > 0,
+        msg: `📲 ${data.sent || 0} وصل · ${data.failed || 0} فشل · ${data.total || 0} إجمالي`
       });
     } catch (e) {
       setResult({

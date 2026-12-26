@@ -4,6 +4,7 @@ import { registerRoute } from 'workbox-routing';
 import { CacheFirst, NetworkFirst } from 'workbox-strategies';
 import { ExpirationPlugin } from 'workbox-expiration';
 import { CacheableResponsePlugin } from 'workbox-cacheable-response';
+import { normalizePushPayload, safeInternalPath } from '../shared/utils/notificationUtils.js';
 
 // أثناء تثبيت نسخة جديدة تكون registration.active هي النسخة السابقة.
 const IS_SERVICE_WORKER_UPDATE = Boolean(self.registration?.active);
@@ -166,47 +167,87 @@ registerRoute(
 
 // ── Push Notifications ──────────────────────────────────────────
 self.addEventListener('push', event => {
-  let data = { title: 'طابو أخضر', body: '', icon: '/icons/icon-192.png', url: '/' };
-
+  let payload = {};
   if (event.data) {
     try {
-      data = { ...data, ...event.data.json() };
+      payload = event.data.json();
     } catch {
-      data.body = event.data.text() || '';
+      payload = { body: event.data.text() || '' };
     }
   }
-
-  event.waitUntil(
-    self.registration.showNotification(data.title, {
+  const data = normalizePushPayload(payload, self.location.origin);
+  event.waitUntil((async () => {
+    if (data.unreadCount !== null && 'setAppBadge' in navigator) {
+      if (data.unreadCount > 0) await navigator.setAppBadge(data.unreadCount).catch(() => {});
+      else await navigator.clearAppBadge?.().catch(() => {});
+    }
+    await self.registration.showNotification(data.title, {
       body: data.body,
-      icon: data.icon || '/icons/icon-192.png',
-      badge: '/icons/icon-192.png',
-      data: { url: data.url || '/' },
+      icon: data.icon,
+      badge: data.badge,
+      data: {
+        url: data.url,
+        type: data.type,
+        notification_id: data.notificationId,
+        unread_count: data.unreadCount,
+      },
       dir: 'rtl',
       lang: 'ar',
       vibrate: [200, 100, 200],
-      tag: 'tabu-push',
+      // وسم فريد لكل إشعار/محادثة؛ لا يستبدل كل Push السابق.
+      tag: data.tag,
       renotify: true,
-    })
-  );
+    });
+  })());
 });
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  navigator.clearAppBadge && navigator.clearAppBadge().catch(() => {});
-
-  const url = event.notification.data?.url || '/';
-
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(windows => {
-      const client = windows.find(item => item.url.includes(self.location.origin));
-
-      if (client) {
-        client.focus();
-        client.navigate(url);
-      } else {
-        self.clients.openWindow(url);
+  const url = safeInternalPath(event.notification.data?.url, self.location.origin) || '/notifications';
+  const target = new URL(url, self.location.origin).href;
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const sameOrigin = windows.filter(client => {
+      try { return new URL(client.url).origin === self.location.origin; } catch { return false; }
+    });
+    const exact = sameOrigin.find(client => client.url === target);
+    const client = exact || sameOrigin[0];
+    if (client) {
+      try {
+        const focused = await client.focus();
+        const active = focused || client;
+        if (active.url !== target && typeof active.navigate === 'function') {
+          await active.navigate(target);
+        }
+        return;
+      } catch {
+        // نافذة أُغلقت أثناء النقر: نفتح نافذة جديدة أدناه.
       }
-    })
-  );
+    }
+    await self.clients.openWindow(target);
+  })());
+});
+
+// المتصفح قد يبدّل الاشتراك أو ينهيه. نعيد الاشتراك بنفس مفتاح
+// التطبيق إن أعطانا الحدث الخيارات، ونخبر الصفحات المفتوحة لتعيد
+// ربط endpoint الجديد بالحساب الحالي. إن لم توجد صفحة مفتوحة،
+// مزامنة فتح التطبيق التالية تربطه قبل الاعتماد عليه.
+self.addEventListener('pushsubscriptionchange', event => {
+  event.waitUntil((async () => {
+    let subscription = event.newSubscription || null;
+    if (!subscription) {
+      const options = event.oldSubscription?.options;
+      if (options?.applicationServerKey) {
+        subscription = await self.registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: options.applicationServerKey,
+        }).catch(() => null);
+      }
+    }
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    windows.forEach(client => client.postMessage({
+      type: 'PUSH_SUBSCRIPTION_CHANGED',
+      endpoint: subscription?.endpoint || null,
+    }));
+  })());
 });

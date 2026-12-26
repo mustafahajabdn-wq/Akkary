@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { C } from "../../shared/constants/colors.js";
 import { UPDATE_TYPES } from "../../shared/utils/listing.js";
 import { AddUpdateModal } from "./modals.jsx";
-import { fetchQAData, setQAEnabled, insertQuestion, answerQuestion, deleteQuestion } from "../services/qaService.js";
+import { fetchQAData, setQAEnabled, insertQuestion, insertQuestionNotification, answerQuestion, insertAnswerNotification, deleteQuestion } from "../services/qaService.js";
 import { S, mergeStyles } from "../../shared/styles/primitives.js";
 function QASection({
   listingId,
@@ -112,19 +112,51 @@ function QASection({
   }, [listingId]);
   const toggleQA = async () => {
     const val = !qaEnabled;
-    await setQAEnabled(listingId, val);
+    const { error } = await setQAEnabled(listingId, val);
+    if (error) {
+      alert("تعذر تغيير حالة الأسئلة؛ حاول مرة أخرى.");
+      return;
+    }
     setQaEnabled(val);
   };
   const submitQ = async () => {
     if (!newQ.trim() || !qaEnabled || !user?.id) return;
-    await insertQuestion(listingId, user.id, newQ.trim());
+    const { data, error } = await insertQuestion(listingId, user.id, newQ.trim());
+    if (error) {
+      alert("تعذر نشر سؤالك؛ حاول مرة أخرى.");
+      return;
+    }
+    if (sellerId && sellerId !== user.id) {
+      const { error: notificationError } = await insertQuestionNotification(
+        sellerId,
+        user.name || "مستخدم",
+        listingId,
+        data?.id || null
+      );
+      if (notificationError) console.error("question notification failed", notificationError);
+    }
     setNewQ("");
     loadQA();
   };
   const answerQ = async qId => {
     const text = answerTexts[qId];
     if (!text?.trim()) return;
-    await answerQuestion(qId, text);
+    const question = questions.find(q => String(q.id) === String(qId));
+    const { data, error } = await answerQuestion(qId, text);
+    if (error) {
+      alert("تعذر نشر الإجابة؛ حاول مرة أخرى.");
+      return;
+    }
+    const askerId = data?.user_id || question?.user_id;
+    if (askerId && askerId !== user?.id) {
+      const { error: notificationError } = await insertAnswerNotification(
+        askerId,
+        user?.name || "صاحب الإعلان",
+        listingId,
+        qId
+      );
+      if (notificationError) console.error("answer notification failed", notificationError);
+    }
     setAnswerTexts(p => ({
       ...p,
       [qId]: ""

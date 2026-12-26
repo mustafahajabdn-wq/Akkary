@@ -179,6 +179,20 @@ const advertiserPageSource = readFileSync(
 );
 assert.equal(advertiserPageSource.includes("إعلاناتي مفتوحة أصلاً على هذا الهاتف"), false);
 assert.equal(advertiserPageSource.includes("تأكيد الربط وفتح إعلاناتي"), true);
+// صفحة الرابط: زر يبقى، لا فتح تلقائي، والرقم يظهر للرابط الصالح فقط بنص قصير.
+assert.equal(advertiserPageSource.includes('advertiserAccessRequest("link_preview", { token })'), true);
+assert.equal(advertiserPageSource.includes("رابط خاص برقم واتساب +${linkPhone}"), true);
+assert.equal(advertiserPageSource.includes("رابط خاص برقم واتساب الموجود في إعلانك"), true);
+assert.equal(advertiserPageSource.includes("فتح إعلاناتك"), true);
+assert.equal(advertiserPageSource.includes("دون إيميل أو كلمة مرور"), false);
+assert.equal(advertiserApiSource.includes('action === "link_preview"'), true);
+assert.equal(advertiserApiSource.includes("valid: false, phone: \"\", phone_local: \"\""), true);
+const linkPreviewSource = advertiserApiSource.slice(
+  advertiserApiSource.indexOf("async function linkPreview"),
+  advertiserApiSource.indexOf("async function exchangeToken")
+);
+assert.equal(linkPreviewSource.includes("used_at:"), false);
+assert.equal(linkPreviewSource.includes("setSessionCookie"), false);
 
 // الرابط قابل لإعادة الاستعمال طوال مدته: المستعمل غير المنتهي
 // يعمل بعد تسجيل الخروج، والمنتهي أو الملغى يرفض.
@@ -1083,7 +1097,7 @@ assert.equal(
 assert.equal(advertiserPageSource.includes("يُستعمل مرة واحدة"), false);
 assert.equal(
   advertiserPageSource.includes("يمكن إعادة فتحه بعد تسجيل الخروج"),
-  true
+  false
 );
 
 console.log("advertiser access tests passed");

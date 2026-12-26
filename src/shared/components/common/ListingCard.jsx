@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { C, getListingTypeStyle } from "../../constants/colors.js";
 import { IslamicPattern } from "../icons.jsx";
 import { LISTING_MAX_DAYS } from "../../utils/listing.js";
@@ -213,7 +213,20 @@ function ListingCard({
   const salonsValue = item.salle ?? null;
   const ownershipText = item.ownership ?? "";
   const sellerDisplay = resolveSellerDisplay(item);
-  const sellerName = sellerDisplay.name;
+  const sellerId = item?.user_id || item?.seller_id || item?.profiles?.id || item?.seller?.id || null;
+  const [sellerNameOverride, setSellerNameOverride] = useState("");
+  useEffect(() => {
+    setSellerNameOverride("");
+    if (!sellerId || typeof window === "undefined") return undefined;
+    const onNameUpdated = event => {
+      if (event?.detail?.userId === sellerId && event.detail.name) {
+        setSellerNameOverride(event.detail.name);
+      }
+    };
+    window.addEventListener("tabu:profile-name-updated", onNameUpdated);
+    return () => window.removeEventListener("tabu:profile-name-updated", onNameUpdated);
+  }, [sellerId, item?.id]);
+  const sellerName = sellerNameOverride || sellerDisplay.name;
   const sellerInit = sellerDisplay.initial;
   const isNew = (item.daysOld || 0) <= 3;
   const roomsSalonsLine = [roomCount ? roomCount === 1 ? "غرفة" : roomCount === 2 ? "غرفتان" : `${roomCount} غرف` : null, salonsValue ? salonsValue === 1 ? "صالون" : salonsValue === 2 ? "صالونان" : `${salonsValue} صالونات` : null].filter(Boolean).join(" و");

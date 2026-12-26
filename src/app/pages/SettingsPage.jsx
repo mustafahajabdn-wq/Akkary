@@ -5,7 +5,7 @@ import React, { useState, useEffect } from "react";
 import { C } from "../../shared/constants/colors.js";
 import { T } from "../../shared/utils/i18n.js";
 import { IslamicPattern, Wave, SyriaFlag } from "../../shared/components/icons.jsx";
-import { fetchProfile, updateProfile } from "../services/profileService.js";
+import { fetchProfile, publishProfileName, syncAuthProfileName, updateProfile } from "../services/profileService.js";
 import { S } from "../../shared/styles/primitives.js";
 import { fetchMyLatestUpgradeRequest, createAccountUpgradeRequest } from "../services/accountUpgradeService.js";
 
@@ -515,34 +515,62 @@ function SettingsPage({
       return;
     }
 
-    if (user?.id) {
-      await updateProfile(user.id, {
-        name: profileName || user.name,
-        phone: lockedAdvertiserPhoneDisplay || profilePhone || user.phone,
-        phone2: profilePhone2 || null,
-        whatsapp: lockedAdvertiserPhone || profileWhatsapp || null,
-        whatsapp2: profileWhatsapp2 || null,
-        messenger_id: parsedMessenger.value || null,
-        shamcash_code: localCode || null,
-        shamcash_visible: localShow || false,
-      });
-
-      setUser &&
-        setUser(prev => ({
-          ...prev,
-          name: profileName || prev.name,
-          phone: lockedAdvertiserPhoneDisplay || profilePhone || prev.phone,
-          messenger_id: parsedMessenger.value || "",
-        }));
-
-      setProfileMessengerId(parsedMessenger.value || "");
-
-      setShamcash &&
-        setShamcash({
-          code: localCode,
-          show: localShow,
-        });
+    if (!user?.id) {
+      alert("سجّل دخولك أولاً لحفظ الإعدادات.");
+      return;
     }
+
+    const nextName = String(profileName || user.name || "").trim().replace(/\s+/g, " ").slice(0, 80);
+    if (!nextName) {
+      alert("أدخل الاسم أولاً.");
+      return;
+    }
+
+    const { data: savedProfile, error: profileError } = await updateProfile(user.id, {
+      name: nextName,
+      phone: lockedAdvertiserPhoneDisplay || profilePhone || user.phone,
+      phone2: profilePhone2 || null,
+      whatsapp: lockedAdvertiserPhone || profileWhatsapp || null,
+      whatsapp2: profileWhatsapp2 || null,
+      messenger_id: parsedMessenger.value || null,
+      shamcash_code: localCode || null,
+      shamcash_visible: localShow || false,
+    });
+
+    if (profileError || !savedProfile) {
+      setSaved(false);
+      alert("تعذر حفظ الإعدادات والاسم. لم تُحفظ التغييرات؛ حاول مرة أخرى.");
+      return;
+    }
+
+    const { error: authNameError } = await syncAuthProfileName(user.id, nextName);
+    if (authNameError) {
+      const previousName = String(user.name || "").trim();
+      if (previousName && previousName !== nextName) {
+        await updateProfile(user.id, { name: previousName });
+      }
+      setSaved(false);
+      alert("تعذر تحديث اسم الحساب. لم يتغيّر الاسم؛ حاول مرة أخرى.");
+      return;
+    }
+
+    publishProfileName(user.id, nextName, savedProfile);
+    setProfileName(nextName);
+    setUser &&
+      setUser(prev => prev?.id === user.id ? {
+        ...prev,
+        name: nextName,
+        phone: lockedAdvertiserPhoneDisplay || profilePhone || prev.phone,
+        messenger_id: parsedMessenger.value || "",
+      } : prev);
+
+    setProfileMessengerId(parsedMessenger.value || "");
+
+    setShamcash &&
+      setShamcash({
+        code: localCode,
+        show: localShow,
+      });
 
     setSaved(true);
     setTimeout(() => setSaved(false), 1500);
