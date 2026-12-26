@@ -131,15 +131,19 @@ export function buildOptimisticUser(authUser, fallback = {}) {
     };
   }
 
+  const advertiserPhone = authUser.app_metadata?.advertiser_whatsapp_phone || fallback.advertiserPhone || "";
+  const isAdvertiserWhatsApp = !!advertiserPhone;
   return {
     id: authUser.id,
-    email: authUser.email || fallback.email || "",
+    email: isAdvertiserWhatsApp ? "" : authUser.email || fallback.email || "",
     phone: fallback.phone || authUser.phone || "",
+    advertiserPhone,
+    isAdvertiserWhatsApp,
     name:
       fallback.name ||
       authUser.user_metadata?.name ||
       authUser.user_metadata?.full_name ||
-      authUser.email?.split("@")[0] ||
+      (isAdvertiserWhatsApp ? "معلن واتساب" : authUser.email?.split("@")[0]) ||
       "مستخدم",
     accountType: fallback.accountType || authUser.user_metadata?.account_type || "individual",
     role: fallback.role || "user",
@@ -282,7 +286,7 @@ export async function signOut() {
   const sb = getSupabase();
   if (!sb) return;
   clearCachedSession();
-  await sb.auth.signOut();
+  await sb.auth.signOut({ scope: "local" });
 }
 
 
