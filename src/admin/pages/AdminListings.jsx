@@ -123,7 +123,7 @@ export default function AdminListings({
   }
 
   const [listings, setListings] = useState([]);
-  const [whatsappSellers, setWhatsappSellers] = useState({});
+  const [ownerStates, setOwnerStates] = useState({});
   const [visibleCount, setVisibleCount] = useState(PAGE_STEP);
   const [loading, setLoading] = useState(true);
   const initialSearch = cleanListingSearch(
@@ -165,25 +165,26 @@ export default function AdminListings({
       const enriched = await enrichAdminListingsEngagement(data);
       setListings(enriched);
 
-      // الرقم الأخضر وزر إرسال الجلسة للمدير الكامل فقط، وفقط لمن
-      // يثبت الخادم أن مالكه الحالي معلن واتساب مرتبط برقمه الأساسي.
+      // للمدير الكامل فقط، وبتصنيف خادمي: واتساب = رقم أخضر و«جلسة
+      // نشطة»، حساب الإدارة = رقم أخضر و«إرسال جلسة»، وGoogle/إيميل
+      // أو مجهول النوع لا يظهر له شيء أبداً.
       if (user?.role === "admin" && enriched.length) {
         try {
           const verified = await adminFetchJson("/api/advertiser-access", {
-            action: "admin_listing_whatsapp_sellers",
+            action: "admin_listing_owner_states",
             listing_ids: enriched.map(listing => listing.id),
           });
-          setWhatsappSellers(verified.sellers || {});
+          setOwnerStates(verified.states || {});
         } catch {
-          setWhatsappSellers({});
+          setOwnerStates({});
         }
       } else {
-        setWhatsappSellers({});
+        setOwnerStates({});
       }
     } catch (error) {
       console.error("Failed to load admin listings:", error);
       setListings([]);
-      setWhatsappSellers({});
+      setOwnerStates({});
     } finally {
       setLoading(false);
     }
@@ -486,10 +487,11 @@ export default function AdminListings({
                       window.open(`/admin/edit-listing/${listing.id}`, "_blank")
                     }
                     adminAdvertiserAccess={
-                      user?.role === "admin" && whatsappSellers[String(listing.id)] ? (
+                      user?.role === "admin" && ownerStates[String(listing.id)] ? (
                         <AdminAdvertiserLinkButton
                           listingId={listing.id}
-                          phone={whatsappSellers[String(listing.id)]}
+                          kind={ownerStates[String(listing.id)].kind}
+                          phone={ownerStates[String(listing.id)].phone}
                           DC={DC}
                           onOpenRequests={() => setPage("adminAdvertiserAccess")}
                         />
