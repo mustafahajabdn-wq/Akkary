@@ -20,6 +20,11 @@ import {
 } from "../services/mediaService.js";
 import { deletePushSubscriptionByEndpoint } from "../services/pushService.js";
 import { signOut } from "../services/authService.js";
+import {
+  displayAdvertiserPhone,
+  logoutAdvertiserSession,
+  switchToAdvertiserIdentity,
+} from "../services/advertiserAccessService.js";
 import { S, mergeStyles } from "../../shared/styles/primitives.js";
 
 export const PS = {
@@ -428,6 +433,7 @@ function ProfilePage({
   myListings = [],
   favs = [],
   onSignOut,
+  advertiserSession = null,
   onShowDeniedNotif,
   renderAdminMenu = null
 }) {
@@ -833,7 +839,18 @@ function ProfilePage({
           </div>
 
           <div style={PS.heroName}>{user?.name || "مستخدم عقاري"}</div>
-          <div style={PS.heroPhone}>{user?.phone ? "+963 " + user.phone : "رقم الهاتف"}</div>
+          <div style={PS.heroPhone} dir="ltr">
+            {user?.isAdvertiserWhatsApp
+              ? displayAdvertiserPhone(user.advertiserPhone || user.phone)
+              : user?.phone
+                ? "+963 " + user.phone
+                : "رقم الهاتف"}
+          </div>
+          {user?.isAdvertiserWhatsApp && (
+            <div style={{ color: "rgba(255,255,255,0.75)", fontSize: 12, marginTop: 4 }}>
+              معلن برقم واتساب
+            </div>
+          )}
 
           <div style={PS.heroStats}>
             {[
@@ -853,6 +870,69 @@ function ProfilePage({
       </div>
 
       <div style={PS.contentPadTop}>
+        {advertiserSession?.phone && !user?.isAdvertiserWhatsApp && (
+          <div style={mergeStyles(PS.sectionCard(DC, 14), { marginBottom: 12, padding: 16 })}>
+            <div style={{ fontWeight: 900, color: DC.text, marginBottom: 6 }}>
+              🔑 إعلاناتي برقم واتساب
+            </div>
+            <div style={{ color: DC.text2, fontSize: 13, lineHeight: 1.8 }}>
+              رقم واتساب موثق على هذا الهاتف:{" "}
+              <span dir="ltr">{advertiserSession.phone_local}</span>
+              {advertiserSession.listings_count !== null &&
+              advertiserSession.listings_count !== undefined
+                ? ` · ${advertiserSession.listings_count} إعلان`
+                : ""}
+              <br />
+              حسابك الحالي مفتوح كما هو؛ لا دمج تلقائياً بين الحسابين.
+            </div>
+            <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                style={PS.primaryCta}
+                onClick={async () => {
+                  try {
+                    await switchToAdvertiserIdentity();
+                    setPage("profile");
+                  } catch (e) {
+                    alert(e?.message || "تعذر التبديل إلى حساب واتساب.");
+                  }
+                }}
+              >
+                الدخول كمعلن واتساب
+              </button>
+              <button
+                type="button"
+                style={{ ...PS.primaryCta, background: DC.neutralSoft, color: DC.text }}
+                onClick={async () => {
+                  await logoutAdvertiserSession({ signOutSupabase: false });
+                }}
+              >
+                تسجيل خروج المعلن
+              </button>
+            </div>
+          </div>
+        )}
+        {user?.isAdvertiserWhatsApp && (
+          <div style={mergeStyles(PS.sectionCard(DC, 14), { marginBottom: 12, padding: 16 })}>
+            <div style={{ fontWeight: 900, color: DC.text, marginBottom: 6 }}>
+              🔑 حساب واتساب
+            </div>
+            <div style={{ color: DC.text2, fontSize: 13, lineHeight: 1.8 }}>
+              أنت مسجل دخول برقم واتساب{" "}
+              <span dir="ltr">{displayAdvertiserPhone(user.advertiserPhone)}</span>،
+              وإعلانات الرقم الأساسي في «إعلاناتي» نفسها.
+            </div>
+            <button
+              type="button"
+              style={{ ...PS.primaryCta, background: DC.dangerSoft, color: DC.danger, marginTop: 12 }}
+              onClick={() => {
+                window.location.href = "/my-advertiser-listings#delete-phone";
+              }}
+            >
+              حذف رقمي نهائياً
+            </button>
+          </div>
+        )}
         {(shamcash?.code || true) && (
           <div style={mergeStyles(PS.sectionCard(DC, 14), { marginBottom: 12 })}>
             <button onClick={() => setShowBarcode(!showBarcode)} style={PS.shamcashToggle}>
@@ -914,6 +994,9 @@ function ProfilePage({
                       } catch {}
                     }
 
+                    if (user?.isAdvertiserWhatsApp) {
+                      await logoutAdvertiserSession({ signOutSupabase: false }).catch(() => {});
+                    }
                     await signOut();
 
                     try {
