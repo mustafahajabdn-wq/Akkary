@@ -1,10 +1,14 @@
 import { getAnonymousDeviceId } from "../../shared/utils/deviceId.js";
+import { getSupabase } from "../../shared/services/supabaseClient.js";
 
-// خدمة تعديل المعلن إعلاناته دون حساب.
-// الجلسة الحقيقية cookie HttpOnly يديرها الخادم؛ العلامة المحلية هنا
-// أرقام فقط لعرض زر «إعلاناتي» بدل طلب جديد، وليست سراً ولا صلاحية.
+// خدمة معلن واتساب دون نموذج تسجيل.
+// الخادم يتحقق من رابط واتساب ثم يصدر جلسة Supabase حقيقية لهوية
+// داخلية مرتبطة بالرقم، مع cookie HttpOnly لعمليات الرقم الحساسة.
+// العلامة/اللقطة المحلية هنا عرض فقط، ليست سراً ولا صلاحية.
 
 const MARKER_KEY = "tabu_advertiser_access_phones";
+const SESSION_SNAPSHOT_KEY = "tabu_advertiser_session_snapshot";
+export const ADVERTISER_SESSION_EVENT = "tabu-advertiser-session-changed";
 
 export function normalizeAdvertiserPhone(value) {
   const text = String(value || "")
@@ -68,7 +72,7 @@ export function forgetAdvertiserAccessPhone(phone) {
   } catch {}
 }
 
-export async function advertiserAccessRequest(action, payload = {}) {
+export async function advertiserAccessRequest(action, payload = {}, options = {}) {
   let response;
   try {
     response = await fetch("/api/advertiser-access", {
@@ -77,6 +81,9 @@ export async function advertiserAccessRequest(action, payload = {}) {
       headers: {
         "Content-Type": "application/json",
         "x-advertiser-access": "1",
+        ...(options.accessToken
+          ? { Authorization: `Bearer ${options.accessToken}` }
+          : {}),
       },
       body: JSON.stringify({ action, ...payload }),
     });
@@ -108,4 +115,143 @@ export function exchangeAdvertiserAccessToken(token) {
     token,
     device_id: getAnonymousDeviceId(),
   });
+}
+
+export function displayAdvertiserPhone(value) {
+  const phone = normalizeAdvertiserPhone(value);
+  if (!phone) return "";
+  return phone.startsWith("9639") && phone.length === 12
+    ? "0" + phone.slice(3)
+    : "+" + phone;
+}
+
+function emitAdvertiserSessionChanged(session) {
+  try {
+    window.dispatchEvent(
+      new CustomEvent(ADVERTISER_SESSION_EVENT, { detail: session || null })
+    );
+  } catch {}
+}
+
+// لقطة عرض غير سرية فقط حتى لا يومض «زائر» قبل رد الخادم.
+// لا تحمل رمز الجلسة، والخادم وحده يقرر الصلاحية.
+export function getCachedAdvertiserSession() {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(SESSION_SNAPSHOT_KEY) || "null");
+    const phone = normalizeAdvertiserPhone(parsed?.phone);
+    if (!phone) return null;
+    return {
+      authenticated: true,
+      phone,
+      phone_local: parsed.phone_local || displayAdvertiserPhone(phone),
+      listings_count:
+        Number.isFinite(Number(parsed.listings_count)) && parsed.listings_count !== null
+          ? Number(parsed.listings_count)
+          : null,
+      expires_at: parsed.expires_at || "",
+      user_id: parsed.user_id || "",
+      other_account_open: !!parsed.other_account_open,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function cacheAdvertiserSession(data) {
+  const phone = normalizeAdvertiserPhone(data?.phone);
+  if (!phone) return null;
+  const previous = getCachedAdvertiserSession();
+  const session = {
+    authenticated: true,
+    phone,
+    phone_local: data.phone_local || displayAdvertiserPhone(phone),
+    listings_count:
+      data.listings_count !== undefined && data.listings_count !== null
+        ? Number(data.listings_count)
+        : Array.isArray(data.listings)
+          ? data.listings.length
+          : previous?.phone === phone
+            ? previous.listings_count
+            : null,
+    expires_at: data.expires_at || previous?.expires_at || "",
+    user_id: data.user_id || data.supabase_session?.user_id || previous?.user_id || "",
+    other_account_open: !!data.other_account_open,
+  };
+  try {
+    window.localStorage.setItem(SESSION_SNAPSHOT_KEY, JSON.stringify(session));
+  } catch {}
+  rememberAdvertiserAccessPhone(phone);
+  emitAdvertiserSessionChanged(session);
+  return session;
+}
+
+export function clearAdvertiserSessionCache() {
+  try {
+    window.localStorage.removeItem(SESSION_SNAPSHOT_KEY);
+  } catch {}
+  forgetAdvertiserAccessPhone();
+  emitAdvertiserSessionChanged(null);
+}
+
+export async function applyAdvertiserSupabaseSession(data) {
+  const session = data?.supabase_session;
+  if (!session?.access_token || !session?.refresh_token) return false;
+  const sb = getSupabase();
+  const { error } = await sb.auth.setSession({
+    access_token: session.access_token,
+    refresh_token: session.refresh_token,
+  });
+  if (error) throw error;
+  return true;
+}
+
+async function currentSupabaseSession() {
+  try {
+    const { data } = await getSupabase().auth.getSession();
+    return data?.session || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchAdvertiserSessionStatus() {
+  const current = await currentSupabaseSession();
+  const data = await advertiserAccessRequest(
+    "session_status",
+    {},
+    { accessToken: current?.access_token || "" }
+  );
+  if (data?.authenticated && data.phone) {
+    await applyAdvertiserSupabaseSession(data);
+    return cacheAdvertiserSession(data);
+  }
+  clearAdvertiserSessionCache();
+  return null;
+}
+
+export async function exchangeAndOpenAdvertiserSession(token) {
+  const data = await exchangeAdvertiserAccessToken(token);
+  await applyAdvertiserSupabaseSession(data);
+  cacheAdvertiserSession(data);
+  return data;
+}
+
+export async function switchToAdvertiserIdentity() {
+  const data = await advertiserAccessRequest("switch_identity");
+  await applyAdvertiserSupabaseSession(data);
+  cacheAdvertiserSession(data);
+  return data;
+}
+
+export async function logoutAdvertiserSession({ signOutSupabase = true } = {}) {
+  try {
+    await advertiserAccessRequest("logout");
+  } finally {
+    clearAdvertiserSessionCache();
+    if (signOutSupabase) {
+      try {
+        await getSupabase().auth.signOut({ scope: "local" });
+      } catch {}
+    }
+  }
 }
