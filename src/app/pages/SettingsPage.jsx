@@ -68,6 +68,12 @@ function SettingsPage({
   const t = T[lang] || T.ar || {};
   const [saved, setSaved] = useState(false);
   const [profileName, setProfileName] = useState(user?.name || "");
+  const lockedAdvertiserPhone = user?.isAdvertiserWhatsApp
+    ? String(user.advertiserPhone || "").replace(/\D/g, "")
+    : "";
+  const lockedAdvertiserPhoneDisplay = lockedAdvertiserPhone.startsWith("9639")
+    ? "0" + lockedAdvertiserPhone.slice(3)
+    : lockedAdvertiserPhone;
   const [profilePhone, setProfilePhone] = useState(user?.phone || "");
   const [profilePhone2, setProfilePhone2] = useState("");
   const [profileWhatsapp, setProfileWhatsapp] = useState("");
@@ -512,9 +518,9 @@ function SettingsPage({
     if (user?.id) {
       await updateProfile(user.id, {
         name: profileName || user.name,
-        phone: profilePhone || user.phone,
+        phone: lockedAdvertiserPhoneDisplay || profilePhone || user.phone,
         phone2: profilePhone2 || null,
-        whatsapp: profileWhatsapp || null,
+        whatsapp: lockedAdvertiserPhone || profileWhatsapp || null,
         whatsapp2: profileWhatsapp2 || null,
         messenger_id: parsedMessenger.value || null,
         shamcash_code: localCode || null,
@@ -525,7 +531,7 @@ function SettingsPage({
         setUser(prev => ({
           ...prev,
           name: profileName || prev.name,
-          phone: profilePhone || prev.phone,
+          phone: lockedAdvertiserPhoneDisplay || profilePhone || prev.phone,
           messenger_id: parsedMessenger.value || "",
         }));
 
@@ -774,12 +780,12 @@ function SettingsPage({
         <div style={S.sectionEyebrow(DC)}>أرقام التواصل</div>
         <div style={sx.card14}>
           {[
-            ["📞", "هاتف 1", profilePhone, setProfilePhone, "09XXXXXXXX"],
+            ["📞", "هاتف 1", lockedAdvertiserPhoneDisplay || profilePhone, setProfilePhone, "09XXXXXXXX", !!lockedAdvertiserPhone],
             ["📞", "هاتف 2 (اختياري)", profilePhone2, setProfilePhone2, "09XXXXXXXX"],
-            ["💬", "واتساب 1", profileWhatsapp, setProfileWhatsapp, "963XXXXXXXXX"],
+            ["💬", "واتساب 1", lockedAdvertiserPhone || profileWhatsapp, setProfileWhatsapp, "963XXXXXXXXX", !!lockedAdvertiserPhone],
             ["💬", "واتساب 2 (اختياري)", profileWhatsapp2, setProfileWhatsapp2, "963XXXXXXXXX"],
             ["📘", "Facebook / Messenger", profileMessengerId, setProfileMessengerId, "facebook.com/username أو username"],
-          ].map(([icon, label, val, setter, ph], i, arr) => {
+          ].map(([icon, label, val, setter, ph, locked], i, arr) => {
             const rowSx = {
               s1: (i, arr, DC) => ({
                 padding: "12px 16px",
@@ -794,6 +800,8 @@ function SettingsPage({
                 </div>
                 <input
                   value={val}
+                  readOnly={!!locked}
+                  title={locked ? "رقم واتساب الموثق مقفل" : undefined}
                   onChange={e => setter(e.target.value)}
                   onBlur={
                     label.includes("Facebook")
