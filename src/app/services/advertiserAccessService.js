@@ -72,10 +72,22 @@ export function forgetAdvertiserAccessPhone(phone) {
   } catch {}
 }
 
+export function advertiserAccessTimeoutMs(action, options = {}) {
+  const requested = Number(options.timeoutMs);
+  if (Number.isFinite(requested) && requested > 0) return requested;
+  return action === "upload_image" ? 60000 : 12000;
+}
+
 export async function advertiserAccessRequest(action, payload = {}, options = {}) {
-  let response;
+  const controller =
+    typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timeoutMs = advertiserAccessTimeoutMs(action, options);
+  const timer = controller
+    ? setTimeout(() => controller.abort(), timeoutMs)
+    : null;
+
   try {
-    response = await fetch("/api/advertiser-access", {
+    const response = await fetch("/api/advertiser-access", {
       method: "POST",
       credentials: "same-origin",
       headers: {
@@ -86,21 +98,32 @@ export async function advertiserAccessRequest(action, payload = {}, options = {}
           : {}),
       },
       body: JSON.stringify({ action, ...payload }),
+      ...(controller ? { signal: controller.signal } : {}),
     });
-  } catch {
-    const error = new Error("تعذر الاتصال بالخادم؛ تحقق من الإنترنت وحاول مجدداً.");
+    const data = await response.json().catch(() => null);
+    if (!response.ok || data?.ok === false) {
+      const error = new Error(data?.message || "تعذر تنفيذ الطلب الآن؛ حاول مرة أخرى.");
+      error.status = response.status;
+      error.setupRequired = !!data?.setup_required;
+      error.payload = data;
+      throw error;
+    }
+    return data;
+  } catch (cause) {
+    if (cause?.status !== undefined) throw cause;
+    const timedOut =
+      cause?.name === "AbortError" || controller?.signal?.aborted;
+    const error = new Error(
+      timedOut
+        ? "انتهت مهلة الاتصال بالخادم؛ تحقق من الإنترنت واضغط الزر مجدداً."
+        : "تعذر الاتصال بالخادم؛ تحقق من الإنترنت وحاول مجدداً."
+    );
     error.status = 0;
+    error.timeout = !!timedOut;
     throw error;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  const data = await response.json().catch(() => null);
-  if (!response.ok || data?.ok === false) {
-    const error = new Error(data?.message || "تعذر تنفيذ الطلب الآن؛ حاول مرة أخرى.");
-    error.status = response.status;
-    error.setupRequired = !!data?.setup_required;
-    error.payload = data;
-    throw error;
-  }
-  return data;
 }
 
 export function requestAdvertiserAccess(listingId) {
