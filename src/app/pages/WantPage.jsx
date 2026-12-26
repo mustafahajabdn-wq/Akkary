@@ -188,7 +188,13 @@ function WantPage({
   const [totalArea, setTotalArea] = React.useState("");
   const [beds, setBeds] = React.useState("");
   const [floor, setFloor] = React.useState("");
-  const [phone, setPhone] = React.useState(user?.phone || "");
+  const lockedAdvertiserPhone = user?.isAdvertiserWhatsApp
+    ? String(user.advertiserPhone || "").replace(/\D/g, "")
+    : "";
+  const lockedAdvertiserPhoneDisplay = lockedAdvertiserPhone.startsWith("9639")
+    ? "0" + lockedAdvertiserPhone.slice(3)
+    : lockedAdvertiserPhone;
+  const [phone, setPhone] = React.useState(lockedAdvertiserPhoneDisplay || user?.phone || "");
   const [notes, setNotes] = React.useState("");
   const [ownershipType, setOwnershipType] = React.useState("");
   const [loading, setLoading] = React.useState(false);
@@ -307,7 +313,7 @@ function WantPage({
 
         {/* رقم الهاتف (اختياري) */}
          <label style={lbl}>رقم الهاتف (اختياري)</label>
-         <input style={mergeStyles(inp, S.ltrRight)} type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+963xxxxxxxxx" />
+         <input style={mergeStyles(inp, S.ltrRight)} type="tel" value={lockedAdvertiserPhoneDisplay || phone} readOnly={!!lockedAdvertiserPhoneDisplay} onChange={e => setPhone(e.target.value)} placeholder="+963xxxxxxxxx" />
          {/* ملاحظات */}
         <label style={lbl}>ملاحظات إضافية (اختياري)</label>
         <textarea style={sx.s20(inp)} value={notes} onChange={e => setNotes(e.target.value)} placeholder="أي تفاصيل إضافية تساعد في إيجاد العقار المناسب..." />
@@ -356,7 +362,7 @@ function WantPage({
           currency: maxPrice ? currency : "USD",
           total_area: totalArea ? parseFloat(totalArea) : null,
           beds: beds ? parseInt(beds) : null,
-          phone: phone || "",
+          phone: lockedAdvertiserPhoneDisplay || phone || "",
           description: notes || null,
           title: titleStr,
           status: "active",
