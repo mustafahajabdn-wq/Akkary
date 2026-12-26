@@ -5,6 +5,7 @@ import { removeListingMediaUrls } from "./mediaService.js";
 import { formatListingTimeAgo } from "../../shared/utils/time.js";
 import { getAnonymousDeviceId } from "../../shared/utils/deviceId.js";
 import { expandCategoryFilterValues } from "../../shared/utils/categoryGroups.js";
+import { resolveSellerDisplay } from "../../shared/utils/sellerDisplay.js";
 
 function handleError(error, context) {
   if (error) {
@@ -16,18 +17,20 @@ function handleError(error, context) {
 
 function mapListingDetail(l) {
   if (!l) return null;
+  const sellerDisplay = resolveSellerDisplay(l);
 
   return {
     ...l,
-    seller: l.profiles?.name || l.seller || "مستخدم",
+    seller: sellerDisplay.name,
     verified: l.profiles?.verified || l.verified || false,
     daysOld: l.created_at ? Math.floor((Date.now() - new Date(l.created_at)) / 86400000) : l.daysOld,
     timeAgo: formatListingTimeAgo(l.created_at),
     sellerId: l.user_id,
-    sellerName: l.profiles?.name || l.sellerName || "",
+    sellerName: sellerDisplay.name,
+    sellerAvatar: sellerDisplay.avatarUrl,
     sellerAccountType: l.profiles?.account_type || l.sellerAccountType || "individual",
     sellerPhone: l.profiles?.phone || l.sellerPhone || "",
-    sellerInit: (l.profiles?.name || l.seller || "م")[0],
+    sellerInit: sellerDisplay.initial,
     accountType: l.profiles?.account_type || l.accountType || "individual",
     photo: l.listing_images?.find(i => i.is_main)?.url || l.listing_images?.[0]?.url || l.photo || null,
     images: (l.listing_images || [])
@@ -277,7 +280,7 @@ export async function fetchListingDetail(listingId, options = {}) {
 
   let query = sb
     .from("listings")
-    .select("*, profiles(id,name,verified,account_type,phone), listing_images(url,is_main)")
+    .select("*, profiles(id,name,avatar_url,verified,account_type,phone), listing_images(url,is_main)")
     .eq("id", listingId);
 
   if (publicOnly) {
@@ -548,7 +551,7 @@ export async function fetchActiveListingsByPhone(phone, { limit = 50, offset = 0
   const { data, count, error } = await sb
     .from("listings")
     .select(
-      "id,title,price,currency,type,category,city,district,rooms,salle,net_area,total_area,land_area,ownership,created_at,expires_at,status,admin_status,video_url,profiles(name,verified,account_type),listing_images(url,is_main)",
+      "id,title,price,currency,type,category,city,district,rooms,salle,net_area,total_area,land_area,ownership,created_at,expires_at,status,admin_status,video_url,profiles(name,avatar_url,verified,account_type),listing_images(url,is_main)",
       { count: "exact" }
     )
     .eq("status", "active")
@@ -660,7 +663,7 @@ export async function fetchListingsByDay(year, month, day, { limit = 50, offset 
   const { data, count, error } = await sb
     .from("listings")
     .select(
-      "id,title,price,currency,type,category,city,district,rooms,salle,net_area,total_area,land_area,ownership,created_at,expires_at,status,admin_status,video_url,profiles(name,verified,account_type),listing_images(url,is_main)",
+      "id,title,price,currency,type,category,city,district,rooms,salle,net_area,total_area,land_area,ownership,created_at,expires_at,status,admin_status,video_url,profiles(name,avatar_url,verified,account_type),listing_images(url,is_main)",
       { count: "exact" }
     )
     .eq("status", "active")
@@ -729,18 +732,20 @@ export async function fetchListingViewsFallback(listingId) {
 
 export function mapListingSummary(l) {
   if (!l) return null;
+  const sellerDisplay = resolveSellerDisplay(l);
 
   return {
     ...l,
-    seller: l.profiles?.name || "مستخدم",
+    seller: sellerDisplay.name,
     verified: l.profiles?.verified || false,
     daysOld: l.created_at ? Math.floor((Date.now() - new Date(l.created_at)) / 86400000) : 0,
     timeAgo: formatListingTimeAgo(l.created_at),
     sellerId: l.user_id,
-    sellerName: l.profiles?.name || "",
+    sellerName: sellerDisplay.name,
+    sellerAvatar: sellerDisplay.avatarUrl,
     sellerAccountType: l.profiles?.account_type || "individual",
     sellerPhone: l.profiles?.phone || "",
-    sellerInit: (l.profiles?.name || "م")[0],
+    sellerInit: sellerDisplay.initial,
     accountType: l.profiles?.account_type || "individual",
     photo: l.listing_images?.find(i => i.is_main)?.url || l.listing_images?.[0]?.url || null,
     images: (l.listing_images || [])
@@ -967,7 +972,7 @@ export async function fetchApprovedListingsPage({
 
   let query = sb
     .from("listings")
-    .select("*, profiles(id,name,verified,account_type,phone), listing_images(url,is_main)")
+    .select("*, profiles(id,name,avatar_url,verified,account_type,phone), listing_images(url,is_main)")
     .eq("status", "active")
     .eq("admin_status", "approved")
     .lte("created_at", new Date().toISOString())
