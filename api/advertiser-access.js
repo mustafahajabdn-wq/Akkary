@@ -30,7 +30,9 @@ import {
   validateListingPatch,
 } from "./_lib/advertiserAccessLogic.js";
 
-// تعديل المعلن إعلاناته برقم واتساب دون حساب.
+// تعديل المعلن إعلاناته برقم واتساب دون نموذج تسجيل.
+// بعد تأكيد الرابط ينشئ الخادم هوية Supabase داخلية تلقائية مرتبطة
+// بالرقم الموثق ويصدر جلسة حقيقية، فتعمل صفحات المستخدم العادي نفسها.
 // - زر الإعلان ينشئ طلباً عند الإدارة فقط؛ لا رسالة ترسل تلقائياً.
 // - المدير الكامل وحده يولّد الرابط ويؤكد أنه أرسله يدوياً من واتسابه.
 // - الرابط أحادي الاستعمال، ولا يستهلكه فتح الصفحة أو معاينة واتساب؛
@@ -635,10 +637,10 @@ async function adminGenerateLink(req, body) {
 
   const accessUrl = `${SITE_ORIGIN}/advertiser-access?token=${encodeURIComponent(token)}`;
   const message =
-    "السلام عليكم، هذا رابط خاص من طابو أخضر لفتح إعلانات رقمك وتعديلها دون حساب:\n" +
+    "السلام عليكم، هذا رابط خاص من طابو أخضر لفتح حسابك وإعلانات رقمك دون تسجيل:\n" +
     `${accessUrl}\n` +
     "الرابط صالح 7 أيام ويُستعمل مرة واحدة، فلا تشاركه مع أحد. " +
-    "بعد فتحه اضغط زر تأكيد الربط، وستبقى إعلاناتك مفتوحة على هذا الهاتف.";
+    "بعد فتحه اضغط الزر الواحد «تأكيد الربط وفتح إعلاناتي»، وسيفتح الموقع كمسجل دخول برقم واتساب على هذا الهاتف.";
   const whatsappUrl = `https://wa.me/${request.phone}?text=${encodeURIComponent(message)}`;
 
   await logEvent({
@@ -696,6 +698,280 @@ async function adminConfirmSent(req, body) {
   return { ok: true, ready: true, request: rows[0] || request };
 }
 
+
+// ── هوية المعلن الداخلية ─────────────────────────────────────────────
+// لا يملأ المعلن إيميلاً ولا كلمة مرور. الخادم وحده، بعد تأكيد رابط
+// واتساب أو بجلسة cookie صالحة، يفتح حساب Supabase داخلياً عنوانه
+// الاصطناعي مشتق من تجزئة الرقم، ويصدر جلسة حقيقية عبر magiclink
+// إداري لا يرسل إيميلاً. إن وُجد الحساب الاصطناعي مسبقاً دون علامة
+// الخادم في app_metadata (احتمال إنشاء مسبق من غيره) تُدوَّر كلمة
+// مروره العشوائية وتُلغى جلساته قبل أي مطالبة بالإعلانات.
+function advertiserIdentityEmail(phone) {
+  return `wa-${sha256(`advertiser-identity:${phone}`).slice(0, 40)}@advertisers.blabladar.com`;
+}
+
+async function authAdmin(path, options = {}) {
+  const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = ensureAdminEnv();
+  const response = await fetch(`${SUPABASE_URL}/auth/v1${path}`, {
+    ...options,
+    headers: {
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      "Content-Type": "application/json",
+      ...(options.headers || {}),
+    },
+  }).catch(() => null);
+  const data = response ? await response.json().catch(() => null) : null;
+  return { ok: !!response?.ok, status: response?.status || 0, data };
+}
+
+async function generateAdvertiserIdentityLink(phone) {
+  const result = await authAdmin("/admin/generate_link", {
+    method: "POST",
+    body: JSON.stringify({
+      type: "magiclink",
+      email: advertiserIdentityEmail(phone),
+      data: { name: "معلن واتساب", full_name: "معلن واتساب" },
+    }),
+  });
+  const user = result.data?.user || null;
+  const hashedToken = result.data?.hashed_token || result.data?.properties?.hashed_token || "";
+  if (!result.ok || !user?.id || !hashedToken) {
+    fail(500, "تعذر فتح حساب المعلن الداخلي الآن؛ حاول مرة أخرى.");
+  }
+  return { user, hashedToken };
+}
+
+async function secureAdvertiserIdentity(phone, user) {
+  const marker = user?.app_metadata?.advertiser_whatsapp_phone || "";
+  const trusted = marker === phone;
+  const patch = {
+    email_confirm: true,
+    app_metadata: {
+      ...(user.app_metadata || {}),
+      provider: "whatsapp",
+      providers: ["whatsapp"],
+      advertiser_whatsapp_phone: phone,
+      advertiser_identity_version: 1,
+    },
+  };
+  if (!trusted) {
+    // كلمة مرور عشوائية لا تُحفظ ولا تُعرض؛ الدخول بالرابط فقط.
+    patch.password = randomBytes(48).toString("base64url");
+    patch.user_metadata = {
+      ...(user.user_metadata || {}),
+      name: "معلن واتساب",
+      full_name: "معلن واتساب",
+    };
+  }
+  const updated = await authAdmin(`/admin/users/${encodeURIComponent(user.id)}`, {
+    method: "PUT",
+    body: JSON.stringify(patch),
+  });
+  if (!updated.ok) fail(500, "تعذر تأمين حساب المعلن الداخلي الآن؛ حاول مرة أخرى.");
+  if (!trusted) {
+    await authAdmin(`/admin/users/${encodeURIComponent(user.id)}/logout`, {
+      method: "POST",
+      body: JSON.stringify({ scope: "global" }),
+    }).catch(() => null);
+  }
+  return { user: updated.data || user, trusted };
+}
+
+async function ensureAdvertiserProfile(phone, userId, trusted) {
+  const existing = await fetchOne(
+    `/rest/v1/profiles?select=id,name,phone,whatsapp,account_type,role&id=eq.${encodeURIComponent(userId)}&limit=1`,
+    "تعذر تحميل ملف المعلن."
+  );
+  const displayPhone = displayAdvertiserPhone(phone);
+  if (!existing) {
+    await insertRow(
+      "profiles",
+      {
+        id: userId,
+        name: "معلن واتساب",
+        phone: displayPhone,
+        whatsapp: phone,
+        account_type: "individual",
+        role: "user",
+        terms_accepted_at: new Date().toISOString(),
+      },
+      "تعذر إنشاء ملف المعلن."
+    );
+    return;
+  }
+  const patch = {};
+  if (!trusted) {
+    patch.name = "معلن واتساب";
+    patch.role = "user";
+    patch.is_suspended = false;
+    patch.suspended_until = null;
+  }
+  if (!existing.phone) patch.phone = displayPhone;
+  if (!existing.whatsapp) patch.whatsapp = phone;
+  if (Object.keys(patch).length) {
+    await patchRows(
+      `/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`,
+      patch,
+      "تعذر تحديث ملف المعلن."
+    );
+  }
+}
+
+async function rememberAdvertiserIdentity(phone, userId) {
+  // جدول الربط اختياري للتدقيق؛ إن لم يُشغَّل SQL بعد لا يتعطل الدخول،
+  // لأن العنوان الاصطناعي المشتق من الرقم هو الربط الاحتياطي.
+  try {
+    await supabase("/rest/v1/advertiser_identities?on_conflict=phone", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Prefer: "resolution=merge-duplicates,return=minimal",
+      },
+      body: JSON.stringify({
+        phone,
+        user_id: userId,
+        updated_at: new Date().toISOString(),
+      }),
+    });
+  } catch {}
+}
+
+async function claimPrimaryPhoneListings(phone, userId) {
+  const primary = [];
+  let secondaryCount = 0;
+  const pageSize = 1000;
+  for (let offset = 0; offset < 20000; offset += pageSize) {
+    const page = await fetchRows(
+      "/rest/v1/listings?select=id,user_id,phone,phone2,extra_fields" +
+        `&order=id.asc&limit=${pageSize}&offset=${offset}`,
+      "تعذر مطالبة إعلانات الرقم."
+    );
+    for (const listing of page) {
+      if (normalizeAdvertiserPhone(listing.phone) === phone) primary.push(listing);
+      else if (normalizeAdvertiserPhone(listing.phone2) === phone) secondaryCount += 1;
+    }
+    if (page.length < pageSize) break;
+  }
+  let claimed = 0;
+  let alreadyOwned = 0;
+  const now = new Date().toISOString();
+  for (let i = 0; i < primary.length; i += 10) {
+    await Promise.all(
+      primary.slice(i, i + 10).map(async listing => {
+        if (listing.user_id === userId) {
+          alreadyOwned += 1;
+          return;
+        }
+        const extra = listing.extra_fields && typeof listing.extra_fields === "object"
+          ? { ...listing.extra_fields }
+          : {};
+        const visibility = extra.visibility && typeof extra.visibility === "object"
+          ? { ...extra.visibility }
+          : {};
+        if (!extra.claimed_original_user_id && listing.user_id) {
+          extra.claimed_original_user_id = listing.user_id;
+        }
+        extra.claimed_via_whatsapp_at = now;
+        visibility.claimed_original_user_id = "admin";
+        visibility.claimed_via_whatsapp_at = "admin";
+        extra.visibility = visibility;
+        const rows = await patchRows(
+          `/rest/v1/listings?id=eq.${encodeURIComponent(listing.id)}`,
+          { user_id: userId, extra_fields: extra },
+          "تعذر مطالبة إعلان من إعلانات الرقم."
+        );
+        if (rows.length) claimed += 1;
+      })
+    );
+  }
+  return {
+    primary_count: primary.length,
+    claimed_count: claimed,
+    already_owned_count: alreadyOwned,
+    secondary_count: secondaryCount,
+  };
+}
+
+async function mintAdvertiserSupabaseSession(phone) {
+  const first = await generateAdvertiserIdentityLink(phone);
+  const secured = await secureAdvertiserIdentity(phone, first.user);
+  await ensureAdvertiserProfile(phone, secured.user.id, secured.trusted);
+  await rememberAdvertiserIdentity(phone, secured.user.id);
+  const claim = await claimPrimaryPhoneListings(phone, secured.user.id);
+  // رابط جديد بعد التأمين حتى لا يبقى أي رمز سابق صالحاً.
+  const link = secured.trusted ? first : await generateAdvertiserIdentityLink(phone);
+  const { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY } =
+    ensureAdminEnv();
+  const verifyKey = SUPABASE_ANON_KEY || SUPABASE_SERVICE_ROLE_KEY;
+  const response = await fetch(`${SUPABASE_URL}/auth/v1/verify`, {
+    method: "POST",
+    headers: {
+      apikey: verifyKey,
+      Authorization: `Bearer ${verifyKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ type: "magiclink", token_hash: link.hashedToken }),
+  }).catch(() => null);
+  const session = response?.ok ? await response.json().catch(() => null) : null;
+  if (!session?.access_token || !session?.refresh_token) {
+    fail(500, "تعذر إصدار جلسة المعلن الآن؛ حاول مرة أخرى.");
+  }
+  return {
+    user_id: secured.user.id,
+    claim,
+    supabase_session: {
+      access_token: session.access_token,
+      refresh_token: session.refresh_token,
+      expires_at: session.expires_at || null,
+      expires_in: session.expires_in || null,
+      token_type: session.token_type || "bearer",
+      user_id: secured.user.id,
+    },
+  };
+}
+
+async function optionalBearerUser(req) {
+  const token = getBearerToken(req);
+  if (!token) return null;
+  const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = ensureAdminEnv();
+  const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    headers: {
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${token}`,
+    },
+  }).catch(() => null);
+  if (!response?.ok) return null;
+  const user = await response.json().catch(() => null);
+  return user?.id ? user : null;
+}
+
+async function advertiserIdentityForPhone(phone, { create = false } = {}) {
+  // للبحث فقط عند الحذف/الإلغاء: جدول الربط إن وُجد، وإلا توليد رابط
+  // يعيد المستخدم الاصطناعي نفسه (وقد ينشئه فارغاً إن لم يوجد، ثم
+  // يحذفه مسار حذف الرقم مباشرة).
+  try {
+    const row = await fetchOne(
+      `/rest/v1/advertiser_identities?select=user_id&phone=eq.${encodeURIComponent(phone)}&limit=1`,
+      "تعذر تحميل هوية المعلن."
+    );
+    if (row?.user_id) return row.user_id;
+  } catch {}
+  if (!create) return null;
+  const { user } = await generateAdvertiserIdentityLink(phone);
+  return user.id;
+}
+
+async function revokeAdvertiserIdentitySessions(phone) {
+  const userId = await advertiserIdentityForPhone(phone, { create: false });
+  if (!userId) return false;
+  const result = await authAdmin(`/admin/users/${encodeURIComponent(userId)}/logout`, {
+    method: "POST",
+    body: JSON.stringify({ scope: "global" }),
+  });
+  return result.ok;
+}
+
 async function adminChangeRequest(req, body, action) {
   const { user } = await requireFullAdmin(req);
   await ensureReady();
@@ -710,6 +986,7 @@ async function adminChangeRequest(req, body, action) {
   } else if (action === "block") {
     await revokeTokensForRequest(request.id);
     revokedSessions = await revokeSessionsForPhone(request.phone);
+    await revokeAdvertiserIdentitySessions(request.phone).catch(() => false);
     patch = { ...patch, status: "blocked", blocked_until: null };
   } else if (action === "unblock") {
     patch = { ...patch, status: "expired", blocked_until: null };
@@ -717,6 +994,7 @@ async function adminChangeRequest(req, body, action) {
     patch = { ...patch, status: "pending", frozen_at: null, frozen_reason: null };
   } else if (action === "revoke_sessions") {
     revokedSessions = await revokeSessionsForPhone(request.phone);
+    await revokeAdvertiserIdentitySessions(request.phone).catch(() => false);
   } else {
     fail(400, "إجراء إدارة غير معروف.");
   }
@@ -751,7 +1029,7 @@ async function optionalAdvertiserSession(req, res) {
   }
 }
 
-function existingSessionResult(session) {
+function existingSessionResult(session, extra = {}) {
   return {
     ok: true,
     ready: true,
@@ -760,8 +1038,18 @@ function existingSessionResult(session) {
     phone: session.phone,
     phone_local: displayAdvertiserPhone(session.phone),
     expires_at: session.expires_at,
-    redirect_to: "/my-advertiser-listings",
+    redirect_to: "/profile",
+    ...extra,
   };
+}
+
+async function identityResultForSession(session) {
+  const identity = await mintAdvertiserSupabaseSession(session.phone);
+  return existingSessionResult(session, {
+    user_id: identity.user_id,
+    claim: identity.claim,
+    supabase_session: identity.supabase_session,
+  });
 }
 
 async function openExistingSessionIfAny(req, res) {
@@ -770,17 +1058,39 @@ async function openExistingSessionIfAny(req, res) {
     tokenStatus: "invalid",
     hasSession: !!session,
   }) === "open_session"
-    ? existingSessionResult(session)
+    ? identityResultForSession(session)
     : null;
 }
 
-async function advertiserSessionStatus(req, res) {
+async function advertiserSessionStatus(req, res, body = {}) {
   assertSameOrigin(req);
   const session = await optionalAdvertiserSession(req, res);
   if (!session) {
     return { ok: true, ready: true, authenticated: false, phone: "", phone_local: "" };
   }
-  return existingSessionResult(session);
+  if (body?.probe_only === true) return existingSessionResult(session);
+  const currentUser = await optionalBearerUser(req);
+  if (!currentUser) {
+    // جلسة cookie قديمة أو متصفح بلا جلسة Supabase: رقّها إلى جلسة
+    // مستخدم حقيقية وطالِب بإعلانات الرقم الأساسي.
+    return identityResultForSession(session);
+  }
+  const currentPhone = currentUser.app_metadata?.advertiser_whatsapp_phone || "";
+  if (currentPhone === session.phone) {
+    return existingSessionResult(session, { user_id: currentUser.id, current_identity: true });
+  }
+  // حساب غوغل/إيميل آخر مفتوح: لا ندمج ولا نستبدله تلقائياً؛ الواجهة
+  // تعرض التبديل الصريح إلى هوية واتساب من صفحة الحساب.
+  return existingSessionResult(session, {
+    current_identity: false,
+    other_account_open: true,
+  });
+}
+
+async function advertiserSwitchIdentity(req, res) {
+  assertSameOrigin(req);
+  const session = await requireAdvertiserSession(req, res);
+  return identityResultForSession(session);
 }
 
 async function exchangeToken(req, res, body) {
@@ -875,13 +1185,18 @@ async function exchangeToken(req, res, body) {
   });
 
   setSessionCookie(res, sessionToken, expiresAt);
+  const identity = await mintAdvertiserSupabaseSession(request.phone);
   return {
     ok: true,
     ready: true,
+    authenticated: true,
     phone: request.phone,
     phone_local: displayAdvertiserPhone(request.phone),
     expires_at: expiresAt.toISOString(),
-    redirect_to: "/my-advertiser-listings",
+    user_id: identity.user_id,
+    claim: identity.claim,
+    supabase_session: identity.supabase_session,
+    redirect_to: "/profile",
   };
 }
 
@@ -1435,6 +1750,20 @@ async function advertiserDeletePhone(req, res, body) {
     `/rest/v1/advertiser_access_sessions?phone=eq.${encodeURIComponent(session.phone)}`,
     "تعذر حذف جلسات الرقم."
   );
+  // حذف الهوية الداخلية وملفها وربطها؛ الإعلانات الأساسية حُذفت أعلاه
+  // والثانوية أُزيل الرقم منها، فلا يبقى حساب قابل للدخول بهذا الرقم.
+  const identityUserId = await advertiserIdentityForPhone(session.phone, { create: true })
+    .catch(() => null);
+  if (identityUserId) {
+    await optionalDeleteRows(`/rest/v1/profiles?id=eq.${encodeURIComponent(identityUserId)}`);
+    await authAdmin(`/admin/users/${encodeURIComponent(identityUserId)}`, {
+      method: "DELETE",
+      body: JSON.stringify({ should_soft_delete: false }),
+    }).catch(() => null);
+  }
+  await optionalDeleteRows(
+    `/rest/v1/advertiser_identities?phone=eq.${encodeURIComponent(session.phone)}`
+  );
   clearSessionCookie(res);
 
   // حدث تدقيق أخير واحد فقط، مع سجل الحظر الإداري.
@@ -1574,14 +1903,26 @@ async function advertiserDeleteImage(req, res, body) {
 
 async function advertiserLogout(req, res) {
   assertSameOrigin(req);
-  const session = await requireAdvertiserSession(req, res);
-  await patchRows(
-    `/rest/v1/advertiser_access_sessions?id=eq.${encodeURIComponent(session.id)}`,
-    { revoked_at: new Date().toISOString() },
-    "تعذر إغلاق جلسة تعديل المعلن."
-  );
+  // خروج هذا المتصفح فقط: يلغي جلسة cookie الحالية إن وجدت ويمسحها،
+  // دون حذف الرقم أو إلغاء جلسات أجهزة أخرى. الواجهة تسجل خروج جلسة
+  // Supabase المحلية أيضاً. يعمل حتى إن انتهت الجلسة أصلاً.
+  const session = await optionalAdvertiserSession(req, res).catch(() => null);
+  if (session?.id) {
+    await patchRows(
+      `/rest/v1/advertiser_access_sessions?id=eq.${encodeURIComponent(session.id)}&revoked_at=is.null`,
+      { revoked_at: new Date().toISOString() },
+      "تعذر إنهاء جلسة المعلن."
+    ).catch(() => []);
+    await logEvent({
+      phone: session.phone,
+      requestId: session.request_id,
+      actorType: "advertiser",
+      action: "session_logout",
+      metadata: { session_id: session.id },
+    });
+  }
   clearSessionCookie(res);
-  return { ok: true, ready: true };
+  return { ok: true, ready: true, authenticated: false };
 }
 
 export default async function handler(req, res) {
@@ -1596,7 +1937,8 @@ export default async function handler(req, res) {
     let result;
     if (action === "request") result = await publicRequest(req, body);
     else if (action === "exchange") result = await exchangeToken(req, res, body);
-    else if (action === "session_status") result = await advertiserSessionStatus(req, res);
+    else if (action === "session_status") result = await advertiserSessionStatus(req, res, body);
+    else if (action === "switch_identity") result = await advertiserSwitchIdentity(req, res);
     else if (action === "dashboard") result = await advertiserDashboard(req, res);
     else if (action === "options") result = await advertiserOptions(req, res);
     else if (action === "update_listing") result = await advertiserUpdateListing(req, res, body);
