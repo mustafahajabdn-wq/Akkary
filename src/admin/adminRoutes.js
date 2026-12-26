@@ -4,6 +4,7 @@ export const adminPageRoutes = [
   { path: "dashboard", pageName: "adminDashboard", component: "AdminDashboard" },
   { path: "users", pageName: "adminUsers", component: "AdminUsers" },
   { path: "advertiser-phones", pageName: "adminAdvertiserPhones", component: "AdminAdvertiserPhonesPage" },
+  { path: "advertiser-access", pageName: "adminAdvertiserAccess", component: "AdminAdvertiserAccessPage" },
   { path: "listings", pageName: "adminListings", component: "AdminListings" },
   { path: "delete-today", pageName: "adminDeleteToday", component: "DeleteTodayListingsPage" },
   { path: "investment-opportunities", pageName: "adminInvestmentOpportunities", component: "InvestmentOpportunitiesPage" },

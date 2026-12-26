@@ -20,6 +20,8 @@ export const publicRoutePaths = {
   chat: "/chat",
   sellerProfile: "/seller",
   phoneListings: "/phone-listings",
+  advertiserAccess: "/advertiser-access",
+  myAdvertiserListings: "/my-advertiser-listings",
   profile: "/profile",
   following: "/following",
   myListings: "/my-listings",

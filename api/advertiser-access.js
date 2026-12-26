@@ -1,0 +1,1369 @@
+import { createHash, randomBytes } from "node:crypto";
+import {
+  buildAdminHeaders,
+  buildSupabaseUrl,
+  ensureAdminEnv,
+  getBearerToken,
+  getHeader,
+  readJsonBody,
+  sendJson,
+} from "./_lib/adminUtils.js";
+import {
+  ADVERTISER_ACCESS_LIMITS,
+  addDays,
+  canRenewListing,
+  canToggleListing,
+  chooseListingPhone,
+  decideAccessRequest,
+  findBannedWord,
+  isExpiredAt,
+  linkTokenExpiresAt,
+  listingBelongsToPhone,
+  localSyrianPhone,
+  normalizeArabicForRisk,
+  normalizeSyrianPhone,
+  phoneVariants,
+  renewedExpiry,
+  sessionExpiresAt,
+  stripJpegMetadata,
+  validateListingPatch,
+} from "./_lib/advertiserAccessLogic.js";
+
+// تعديل المعلن إعلاناته برقم واتساب دون حساب.
+// - زر الإعلان ينشئ طلباً عند الإدارة فقط؛ لا رسالة ترسل تلقائياً.
+// - المدير الكامل وحده يولّد الرابط ويؤكد أنه أرسله يدوياً من واتسابه.
+// - الرابط أحادي الاستعمال، ولا يستهلكه فتح الصفحة أو معاينة واتساب؛
+//   التأكيد POST صريح يستبدله بجلسة cookie HttpOnly خاصة بالرقم.
+// - كل عملية على إعلان تتحقق خادمياً أن phone أو phone2 يطابق جلسة الرقم.
+// إن لم يُشغَّل supabase/advertiser_access.sql بعد ترد الواجهة 503
+// بحالة setup_required واضحة ولا ينكسر الموقع.
+
+const SITE_ORIGIN = "https://www.blabladar.com";
+const SESSION_COOKIE = "tabu_advertiser_session";
+const SETUP_MESSAGE =
+  "خدمة تعديل المعلن إعلاناته غير مفعّلة بعد. يلزم تشغيل ملف supabase/advertiser_access.sql في Supabase.";
+const GENERIC_REQUEST_MESSAGE =
+  "تم استلام الطلب. إذا كان هذا إعلانك، سيصل رابط التعديل إلى واتساب الرقم الموجود في الإعلان بعد مراجعة الإدارة. لا حاجة لإدخال رقمك أو إنشاء حساب.";
+const REQUEST_COLUMNS =
+  "id,phone,source_listing_id,source_listing_title,status,attempt_count,first_requested_at,last_requested_at,link_generated_at,sent_at,cooldown_until,linked_at,ignored_at,blocked_until,frozen_at,frozen_reason,handled_by,created_at,updated_at";
+const LISTING_COLUMNS =
+  "id,title,description,price,currency,type,category,city,district,village,location_detail,phone,phone2,ownership,rooms,salle,baths,floor,total_area,net_area,land_area,build_area,status,admin_status,expires_at,created_at,bumped_at,views,whatsapp_clicks,phone_clicks,video_url,lat,lng,map_lat,map_lng,location_accuracy,geo_source,rejection_reason,listing_images(id,url,is_main)";
+
+function fail(status, message, extra = {}) {
+  const error = new Error(message);
+  error.status = status;
+  Object.assign(error, extra);
+  throw error;
+}
+
+function cleanText(value, max) {
+  return String(value ?? "")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+    .trim()
+    .slice(0, max);
+}
+
+function sha256(value) {
+  return createHash("sha256").update(String(value)).digest("hex");
+}
+
+function hashIdentifier(kind, value) {
+  return value ? sha256(`advertiser-access:${kind}:${value}`) : null;
+}
+
+function randomToken() {
+  return randomBytes(32).toString("base64url");
+}
+
+async function supabase(path, options = {}) {
+  const response = await fetch(buildSupabaseUrl(path), {
+    ...options,
+    headers: buildAdminHeaders(options.headers || {}),
+  });
+  const text = await response.text().catch(() => "");
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  return { ok: response.ok, status: response.status, data, headers: response.headers };
+}
+
+function tableMissing(result) {
+  const code = String(result?.data?.code || "");
+  const message = String(result?.data?.message || "");
+  return (
+    code === "42P01" ||
+    code === "PGRST205" ||
+    (/advertiser_access_(requests|tokens|sessions|attempts|events)/.test(message) &&
+      /not find|does not exist|schema cache/i.test(message))
+  );
+}
+
+function ensureOk(result, fallback = "تعذر تنفيذ الطلب الآن؛ حاول مرة أخرى.") {
+  if (result.ok) return result.data;
+  if (tableMissing(result)) {
+    fail(503, SETUP_MESSAGE, { setup_required: true });
+  }
+  const detail = [result?.data?.code, result?.data?.message].filter(Boolean).join(": ");
+  fail(500, detail ? `${fallback} (${detail})` : fallback);
+}
+
+async function ensureReady() {
+  const result = await supabase("/rest/v1/advertiser_access_requests?select=id&limit=1");
+  ensureOk(result, SETUP_MESSAGE);
+}
+
+async function fetchRows(path, fallback) {
+  const rows = ensureOk(await supabase(path), fallback);
+  return Array.isArray(rows) ? rows : [];
+}
+
+async function fetchOne(path, fallback) {
+  const rows = await fetchRows(path, fallback);
+  return rows[0] || null;
+}
+
+async function insertRow(table, row, fallback) {
+  const result = await supabase(`/rest/v1/${table}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Prefer: "return=representation" },
+    body: JSON.stringify(row),
+  });
+  const rows = ensureOk(result, fallback);
+  return Array.isArray(rows) ? rows[0] || null : null;
+}
+
+async function patchRows(path, patch, fallback) {
+  const result = await supabase(path, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Prefer: "return=representation" },
+    body: JSON.stringify(patch),
+  });
+  const rows = ensureOk(result, fallback);
+  return Array.isArray(rows) ? rows : [];
+}
+
+async function deleteRows(path, fallback) {
+  const result = await supabase(path, {
+    method: "DELETE",
+    headers: { Prefer: "return=representation" },
+  });
+  const rows = ensureOk(result, fallback);
+  return Array.isArray(rows) ? rows : [];
+}
+
+async function logEvent({ phone, requestId, listingId, actorType, actorUserId, action, metadata }) {
+  try {
+    await supabase("/rest/v1/advertiser_access_events", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Prefer: "return=minimal" },
+      body: JSON.stringify({
+        phone: phone || null,
+        request_id: requestId || null,
+        listing_id: listingId || null,
+        actor_type: actorType,
+        actor_user_id: actorUserId || null,
+        action,
+        metadata: metadata || {},
+      }),
+    });
+  } catch {
+    // سجل التدقيق لا يوقف العملية الأساسية.
+  }
+}
+
+async function verifyBearerUser(req) {
+  const token = getBearerToken(req);
+  if (!token) fail(401, "سجّل دخولك بحساب الإدارة أولاً.");
+  const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = ensureAdminEnv();
+  // التحقق الحقيقي عند Supabase Auth، لا فك JWT محلياً.
+  const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    headers: {
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${token}`,
+    },
+  }).catch(() => null);
+  const user = response?.ok ? await response.json().catch(() => null) : null;
+  if (!user?.id) fail(401, "انتهت جلسة تسجيل الدخول؛ سجّل دخولك مجدداً ثم حاول.");
+  return user;
+}
+
+async function requireFullAdmin(req) {
+  const user = await verifyBearerUser(req);
+  const profile = await fetchOne(
+    `/rest/v1/profiles?select=id,name,role,is_suspended,suspended_until&id=eq.${encodeURIComponent(user.id)}&limit=1`,
+    "تعذر التحقق من صلاحية الإدارة."
+  );
+  const suspended =
+    !!profile?.is_suspended &&
+    !(profile?.suspended_until && new Date(profile.suspended_until) < new Date());
+  if (!profile || profile.role !== "admin" || suspended) {
+    fail(403, "طلبات تعديل المعلنين للمدير الكامل فقط.");
+  }
+  return { user, profile };
+}
+
+function assertSameOrigin(req) {
+  const marker = String(getHeader(req, "x-advertiser-access") || "");
+  const origin = String(getHeader(req, "origin") || "");
+  const host = String(getHeader(req, "host") || "");
+  if (origin) {
+    try {
+      const originHost = new URL(origin).host;
+      const allowed = new Set([host, "www.blabladar.com", "blabladar.com"]);
+      if (!allowed.has(originHost) && !/^localhost(?::\d+)?$/.test(originHost)) {
+        fail(403, "طلب غير مسموح من هذا المصدر.");
+      }
+      return;
+    } catch (error) {
+      if (error?.status) throw error;
+      fail(403, "طلب غير مسموح من هذا المصدر.");
+    }
+  }
+  if (marker !== "1") fail(403, "طلب غير مسموح من هذا المصدر.");
+}
+
+function parseCookies(req) {
+  const header = String(getHeader(req, "cookie") || "");
+  const cookies = {};
+  for (const part of header.split(";")) {
+    const index = part.indexOf("=");
+    if (index <= 0) continue;
+    const name = part.slice(0, index).trim();
+    const value = part.slice(index + 1).trim();
+    try {
+      cookies[name] = decodeURIComponent(value);
+    } catch {
+      cookies[name] = value;
+    }
+  }
+  return cookies;
+}
+
+function setSessionCookie(res, token, expiresAt) {
+  const maxAge = Math.max(0, Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000));
+  res.setHeader(
+    "Set-Cookie",
+    `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`
+  );
+}
+
+function clearSessionCookie(res) {
+  res.setHeader(
+    "Set-Cookie",
+    `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`
+  );
+}
+
+function requestHashes(req, body) {
+  const forwarded = String(getHeader(req, "x-forwarded-for") || "");
+  const ip = forwarded.split(",")[0].trim() || String(getHeader(req, "x-real-ip") || "");
+  const agent = String(getHeader(req, "user-agent") || "");
+  const deviceId = cleanText(body?.device_id, 80);
+  const validDevice = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(deviceId);
+  return {
+    deviceHash: hashIdentifier("device", validDevice ? deviceId : `${ip}|${agent}`),
+    networkHash: hashIdentifier("network", ip ? `${ip}|${agent}` : agent),
+  };
+}
+
+async function fetchListingById(listingId) {
+  const id = Number(listingId);
+  if (!Number.isSafeInteger(id) || id <= 0) fail(400, "رقم الإعلان غير صحيح.");
+  return fetchOne(
+    `/rest/v1/listings?select=${encodeURIComponent(LISTING_COLUMNS)}&id=eq.${id}&limit=1`,
+    "تعذر قراءة الإعلان."
+  );
+}
+
+async function latestRequestForPhone(phone) {
+  // الحظر للرقم كله، لا لطلب واحد: أي صف محظور يمنع طلباً جديداً
+  // حتى لو وُجد صف أحدث بحالة أخرى.
+  const blocked = await fetchOne(
+    `/rest/v1/advertiser_access_requests?select=${REQUEST_COLUMNS}` +
+      `&phone=eq.${encodeURIComponent(phone)}&status=eq.blocked` +
+      "&order=created_at.desc&limit=1",
+    "تعذر قراءة طلبات الربط."
+  );
+  if (blocked) return blocked;
+  const open = await fetchOne(
+    `/rest/v1/advertiser_access_requests?select=${REQUEST_COLUMNS}` +
+      `&phone=eq.${encodeURIComponent(phone)}&status=in.(pending,link_ready,frozen)` +
+      "&order=created_at.desc&limit=1",
+    "تعذر قراءة طلبات الربط."
+  );
+  if (open) return open;
+  return fetchOne(
+    `/rest/v1/advertiser_access_requests?select=${REQUEST_COLUMNS}` +
+      `&phone=eq.${encodeURIComponent(phone)}&order=created_at.desc&limit=1`,
+    "تعذر قراءة طلبات الربط."
+  );
+}
+
+async function attemptStats({ phone, deviceHash, networkHash, now }) {
+  const since = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+  const filters = [];
+  if (deviceHash) filters.push(`device_hash.eq.${deviceHash}`);
+  if (networkHash) filters.push(`network_hash.eq.${networkHash}`);
+  if (!filters.length) {
+    return {
+      deviceDistinctPhones: 0,
+      networkDistinctPhones: 0,
+      deviceAttempts: 0,
+      networkAttempts: 0,
+      frozenCreatedByNetwork: 0,
+      recentSameDevice: false,
+    };
+  }
+  const params = new URLSearchParams({
+    select: "phone,device_hash,network_hash,outcome,created_at",
+    or: `(${filters.join(",")})`,
+    created_at: `gte.${since}`,
+    order: "created_at.desc",
+    limit: "1000",
+  });
+  const rows = await fetchRows(
+    `/rest/v1/advertiser_access_attempts?${params.toString()}`,
+    "تعذر فحص حد الطلبات."
+  );
+  const devicePhones = new Set();
+  const networkPhones = new Set();
+  let deviceAttempts = 0;
+  let networkAttempts = 0;
+  let frozenCreatedByNetwork = 0;
+  let recentSameDevice = false;
+  const recentCutoff = now.getTime() - 10 * 60 * 1000;
+
+  for (const row of rows) {
+    if (deviceHash && row.device_hash === deviceHash) {
+      deviceAttempts += 1;
+      if (row.phone !== phone) devicePhones.add(row.phone);
+      if (row.phone === phone && new Date(row.created_at).getTime() >= recentCutoff) {
+        recentSameDevice = true;
+      }
+    }
+    if (networkHash && row.network_hash === networkHash) {
+      networkAttempts += 1;
+      if (row.phone !== phone) networkPhones.add(row.phone);
+      if (row.outcome === "frozen") frozenCreatedByNetwork += 1;
+    }
+  }
+
+  return {
+    deviceDistinctPhones: devicePhones.size,
+    networkDistinctPhones: networkPhones.size,
+    deviceAttempts,
+    networkAttempts,
+    frozenCreatedByNetwork,
+    recentSameDevice,
+  };
+}
+
+async function recordAttempt({ phone, listingId, deviceHash, networkHash, outcome }) {
+  await insertRow(
+    "advertiser_access_attempts",
+    {
+      phone,
+      listing_id: listingId || null,
+      device_hash: deviceHash,
+      network_hash: networkHash,
+      outcome,
+    },
+    "تعذر تسجيل محاولة الطلب."
+  );
+}
+
+async function publicRequest(req, body) {
+  await ensureReady();
+  const listing = await fetchListingById(body?.listing_id);
+  if (!listing) fail(404, "الإعلان غير موجود.");
+  const phone = chooseListingPhone(listing);
+  if (!phone) {
+    fail(422, "لا يوجد رقم واتساب سوري صالح في هذا الإعلان، لذلك لا يمكن إنشاء رابط تعديل له.");
+  }
+
+  const now = new Date();
+  const { deviceHash, networkHash } = requestHashes(req, body);
+  const [existing, stats] = await Promise.all([
+    latestRequestForPhone(phone),
+    attemptStats({ phone, deviceHash, networkHash, now }),
+  ]);
+  const decision = decideAccessRequest({ existing, ...stats, now });
+
+  let outcome = decision.decision;
+  let request = existing;
+
+  if (decision.decision === "create" || decision.decision === "freeze") {
+    if (existing?.status === "frozen") {
+      await patchRows(
+        `/rest/v1/advertiser_access_requests?id=eq.${encodeURIComponent(existing.id)}`,
+        { status: "expired" },
+        "تعذر تحديث الطلب السابق."
+      );
+    }
+    const frozen = decision.decision === "freeze";
+    const result = await supabase("/rest/v1/advertiser_access_requests", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Prefer: "return=representation" },
+      body: JSON.stringify({
+        phone,
+        source_listing_id: listing.id,
+        source_listing_title: cleanText(listing.title, 240),
+        status: frozen ? "frozen" : "pending",
+        attempt_count: 1,
+        first_requested_at: now.toISOString(),
+        last_requested_at: now.toISOString(),
+        frozen_at: frozen ? now.toISOString() : null,
+        frozen_reason: frozen ? decision.reason : null,
+      }),
+    });
+    if (!result.ok && String(result.data?.code || "") === "23505") {
+      request = await latestRequestForPhone(phone);
+      outcome = "existing";
+    } else {
+      const rows = ensureOk(result, "تعذر إنشاء طلب الربط.");
+      request = Array.isArray(rows) ? rows[0] || null : null;
+      outcome = frozen ? "frozen" : "created";
+      await logEvent({
+        phone,
+        requestId: request?.id,
+        listingId: listing.id,
+        actorType: "public",
+        action: frozen ? "request_frozen" : "request_created",
+        metadata: { reason: decision.reason },
+      });
+    }
+  } else if (decision.decision === "existing" && existing && !stats.recentSameDevice) {
+    const rows = await patchRows(
+      `/rest/v1/advertiser_access_requests?id=eq.${encodeURIComponent(existing.id)}`,
+      {
+        attempt_count: Number(existing.attempt_count || 0) + 1,
+        last_requested_at: now.toISOString(),
+      },
+      "تعذر تحديث طلب الربط."
+    );
+    request = rows[0] || existing;
+  }
+
+  if (!stats.recentSameDevice) {
+    await recordAttempt({
+      phone,
+      listingId: listing.id,
+      deviceHash,
+      networkHash,
+      outcome,
+    });
+  }
+
+  return {
+    ok: true,
+    ready: true,
+    message: GENERIC_REQUEST_MESSAGE,
+  };
+}
+
+async function fetchAllListingPhoneCounts() {
+  const counts = new Map();
+  const pageSize = 1000;
+  for (let offset = 0; offset < 20000; offset += pageSize) {
+    const rows = await fetchRows(
+      "/rest/v1/listings?select=id,phone,phone2,status,admin_status,expires_at" +
+        `&order=id.asc&limit=${pageSize}&offset=${offset}`,
+      "تعذر عدّ إعلانات الأرقام."
+    );
+    for (const listing of rows) {
+      const phones = new Set(
+        [normalizeSyrianPhone(listing.phone), normalizeSyrianPhone(listing.phone2)].filter(Boolean)
+      );
+      for (const phone of phones) {
+        const current = counts.get(phone) || { total: 0, visible: 0, expired: 0, hidden: 0 };
+        current.total += 1;
+        const expired = listing.expires_at && String(listing.expires_at).slice(0, 10) < new Date().toISOString().slice(0, 10);
+        if (expired) current.expired += 1;
+        if (listing.status === "hidden") current.hidden += 1;
+        if (listing.status === "active" && listing.admin_status === "approved" && !expired) {
+          current.visible += 1;
+        }
+        counts.set(phone, current);
+      }
+    }
+    if (rows.length < pageSize) break;
+  }
+  return counts;
+}
+
+function publicAdminRequest(row, counts, sessionsByPhone, tokenByRequest) {
+  const token = tokenByRequest.get(row.id);
+  return {
+    ...row,
+    phone_local: localSyrianPhone(row.phone),
+    listings_count: counts.get(row.phone)?.total || 0,
+    visible_listings_count: counts.get(row.phone)?.visible || 0,
+    expired_listings_count: counts.get(row.phone)?.expired || 0,
+    hidden_listings_count: counts.get(row.phone)?.hidden || 0,
+    active_sessions: sessionsByPhone.get(row.phone) || 0,
+    active_link_expires_at: token?.expires_at || null,
+  };
+}
+
+async function adminList(req) {
+  await requireFullAdmin(req);
+  await ensureReady();
+  const [requests, counts, sessions, tokens] = await Promise.all([
+    fetchRows(
+      `/rest/v1/advertiser_access_requests?select=${REQUEST_COLUMNS}&order=created_at.desc&limit=300`,
+      "تعذر تحميل طلبات تعديل المعلنين."
+    ),
+    fetchAllListingPhoneCounts(),
+    fetchRows(
+      "/rest/v1/advertiser_access_sessions?select=phone,expires_at" +
+        `&revoked_at=is.null&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&limit=5000`,
+      "تعذر تحميل جلسات المعلنين."
+    ),
+    fetchRows(
+      "/rest/v1/advertiser_access_tokens?select=request_id,expires_at" +
+        `&used_at=is.null&revoked_at=is.null&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&limit=1000`,
+      "تعذر تحميل روابط المعلنين."
+    ),
+  ]);
+  const sessionsByPhone = new Map();
+  for (const session of sessions) {
+    sessionsByPhone.set(session.phone, (sessionsByPhone.get(session.phone) || 0) + 1);
+  }
+  const tokenByRequest = new Map(tokens.map(token => [token.request_id, token]));
+  const enriched = requests.map(row => publicAdminRequest(row, counts, sessionsByPhone, tokenByRequest));
+  const countStatus = status => enriched.filter(row => row.status === status).length;
+  return {
+    ok: true,
+    ready: true,
+    requests: enriched,
+    counts: {
+      total: enriched.length,
+      pending: countStatus("pending"),
+      link_ready: countStatus("link_ready"),
+      sent: countStatus("sent"),
+      linked: countStatus("linked"),
+      frozen: countStatus("frozen"),
+      ignored: countStatus("ignored"),
+      blocked: countStatus("blocked"),
+    },
+  };
+}
+
+async function adminPendingCount(req) {
+  await requireFullAdmin(req);
+  await ensureReady();
+  const rows = await fetchRows(
+    "/rest/v1/advertiser_access_requests?select=id,status&status=in.(pending,link_ready)&limit=1000",
+    "تعذر عدّ طلبات تعديل المعلنين."
+  );
+  return {
+    ok: true,
+    ready: true,
+    pending: rows.filter(row => row.status === "pending").length,
+    link_ready: rows.filter(row => row.status === "link_ready").length,
+  };
+}
+
+async function getRequestById(requestId) {
+  const id = cleanText(requestId, 80);
+  if (!/^[0-9a-f-]{36}$/i.test(id)) fail(400, "اختر طلباً صحيحاً.");
+  const request = await fetchOne(
+    `/rest/v1/advertiser_access_requests?select=${REQUEST_COLUMNS}&id=eq.${encodeURIComponent(id)}&limit=1`,
+    "تعذر قراءة الطلب."
+  );
+  if (!request) fail(404, "طلب تعديل المعلن غير موجود.");
+  return request;
+}
+
+async function revokeTokensForRequest(requestId) {
+  await patchRows(
+    `/rest/v1/advertiser_access_tokens?request_id=eq.${encodeURIComponent(requestId)}` +
+      "&used_at=is.null&revoked_at=is.null",
+    { revoked_at: new Date().toISOString() },
+    "تعذر إلغاء الرابط السابق."
+  );
+}
+
+async function revokeSessionsForPhone(phone) {
+  const rows = await patchRows(
+    `/rest/v1/advertiser_access_sessions?phone=eq.${encodeURIComponent(phone)}&revoked_at=is.null`,
+    { revoked_at: new Date().toISOString() },
+    "تعذر إلغاء جلسات الرقم."
+  );
+  return rows.length;
+}
+
+async function adminGenerateLink(req, body) {
+  const { user } = await requireFullAdmin(req);
+  await ensureReady();
+  const request = await getRequestById(body?.request_id);
+  if (request.status === "blocked") {
+    fail(409, "هذا الرقم محظور من طلبات التعديل؛ ألغِ الحظر أولاً إن أردت إرسال رابط.");
+  }
+
+  await revokeTokensForRequest(request.id);
+  const token = randomToken();
+  const expiresAt = linkTokenExpiresAt(new Date());
+  await insertRow(
+    "advertiser_access_tokens",
+    {
+      request_id: request.id,
+      phone: request.phone,
+      token_hash: sha256(token),
+      expires_at: expiresAt.toISOString(),
+      created_by: user.id,
+    },
+    "تعذر توليد رابط التعديل."
+  );
+
+  const rows = await patchRows(
+    `/rest/v1/advertiser_access_requests?id=eq.${encodeURIComponent(request.id)}`,
+    {
+      status: "link_ready",
+      link_generated_at: new Date().toISOString(),
+      handled_by: user.id,
+      frozen_at: null,
+      frozen_reason: null,
+      ignored_at: null,
+    },
+    "تعذر تحديث حالة الطلب."
+  );
+
+  const accessUrl = `${SITE_ORIGIN}/advertiser-access?token=${encodeURIComponent(token)}`;
+  const message =
+    "السلام عليكم، هذا رابط خاص من طابو أخضر لفتح إعلانات رقمك وتعديلها دون حساب:\n" +
+    `${accessUrl}\n` +
+    "الرابط صالح 7 أيام ويُستعمل مرة واحدة، فلا تشاركه مع أحد. " +
+    "بعد فتحه اضغط زر تأكيد الربط، وستبقى إعلاناتك مفتوحة على هذا الهاتف.";
+  const whatsappUrl = `https://wa.me/${request.phone}?text=${encodeURIComponent(message)}`;
+
+  await logEvent({
+    phone: request.phone,
+    requestId: request.id,
+    listingId: request.source_listing_id,
+    actorType: "admin",
+    actorUserId: user.id,
+    action: "link_generated",
+    metadata: { expires_at: expiresAt.toISOString() },
+  });
+
+  return {
+    ok: true,
+    ready: true,
+    request: { ...(rows[0] || request), phone_local: localSyrianPhone(request.phone) },
+    access_url: accessUrl,
+    whatsapp_url: whatsappUrl,
+    message,
+    expires_at: expiresAt.toISOString(),
+  };
+}
+
+async function adminConfirmSent(req, body) {
+  const { user } = await requireFullAdmin(req);
+  await ensureReady();
+  const request = await getRequestById(body?.request_id);
+  const token = await fetchOne(
+    "/rest/v1/advertiser_access_tokens?select=id,expires_at" +
+      `&request_id=eq.${encodeURIComponent(request.id)}&used_at=is.null&revoked_at=is.null` +
+      `&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&limit=1`,
+    "تعذر التحقق من رابط التعديل."
+  );
+  if (!token) fail(409, "لا يوجد رابط فعّال لهذا الطلب؛ ولّد رابطاً جديداً أولاً.");
+  const now = new Date();
+  const rows = await patchRows(
+    `/rest/v1/advertiser_access_requests?id=eq.${encodeURIComponent(request.id)}`,
+    {
+      status: "sent",
+      sent_at: now.toISOString(),
+      cooldown_until: addDays(now, ADVERTISER_ACCESS_LIMITS.cooldownDays).toISOString(),
+      handled_by: user.id,
+    },
+    "تعذر تأكيد إرسال الرسالة."
+  );
+  await logEvent({
+    phone: request.phone,
+    requestId: request.id,
+    listingId: request.source_listing_id,
+    actorType: "admin",
+    actorUserId: user.id,
+    action: "link_sent_confirmed",
+    metadata: { cooldown_days: ADVERTISER_ACCESS_LIMITS.cooldownDays },
+  });
+  return { ok: true, ready: true, request: rows[0] || request };
+}
+
+async function adminChangeRequest(req, body, action) {
+  const { user } = await requireFullAdmin(req);
+  await ensureReady();
+  const request = await getRequestById(body?.request_id);
+  const now = new Date();
+  let patch = { handled_by: user.id };
+  let revokedSessions = 0;
+
+  if (action === "ignore") {
+    await revokeTokensForRequest(request.id);
+    patch = { ...patch, status: "ignored", ignored_at: now.toISOString() };
+  } else if (action === "block") {
+    await revokeTokensForRequest(request.id);
+    revokedSessions = await revokeSessionsForPhone(request.phone);
+    patch = { ...patch, status: "blocked", blocked_until: null };
+  } else if (action === "unblock") {
+    patch = { ...patch, status: "expired", blocked_until: null };
+  } else if (action === "unfreeze") {
+    patch = { ...patch, status: "pending", frozen_at: null, frozen_reason: null };
+  } else if (action === "revoke_sessions") {
+    revokedSessions = await revokeSessionsForPhone(request.phone);
+  } else {
+    fail(400, "إجراء إدارة غير معروف.");
+  }
+
+  let updated = request;
+  if (action !== "revoke_sessions") {
+    const rows = await patchRows(
+      `/rest/v1/advertiser_access_requests?id=eq.${encodeURIComponent(request.id)}`,
+      patch,
+      "تعذر تحديث الطلب."
+    );
+    updated = rows[0] || request;
+  }
+  await logEvent({
+    phone: request.phone,
+    requestId: request.id,
+    listingId: request.source_listing_id,
+    actorType: "admin",
+    actorUserId: user.id,
+    action: `request_${action}`,
+    metadata: { revoked_sessions: revokedSessions },
+  });
+  return { ok: true, ready: true, request: updated, revoked_sessions: revokedSessions };
+}
+
+async function exchangeToken(req, res, body) {
+  assertSameOrigin(req);
+  await ensureReady();
+  const token = cleanText(body?.token, 120);
+  if (!/^[A-Za-z0-9_-]{32,80}$/.test(token)) {
+    fail(400, "رابط التعديل غير صحيح أو منتهٍ. اطلب رابطاً جديداً من صفحة إعلانك.");
+  }
+  const tokenRow = await fetchOne(
+    "/rest/v1/advertiser_access_tokens?select=id,request_id,phone,expires_at,used_at,revoked_at" +
+      `&token_hash=eq.${encodeURIComponent(sha256(token))}&limit=1`,
+    "تعذر التحقق من رابط التعديل."
+  );
+  if (!tokenRow || tokenRow.used_at || tokenRow.revoked_at || isExpiredAt(tokenRow.expires_at)) {
+    fail(410, "رابط التعديل مستعمل أو منتهٍ. اطلب رابطاً جديداً من صفحة إعلانك.");
+  }
+  const request = await getRequestById(tokenRow.request_id);
+  if (request.status === "blocked" || request.phone !== tokenRow.phone) {
+    fail(403, "هذا الرابط لم يعد صالحاً. تواصل مع إدارة طابو أخضر.");
+  }
+
+  const now = new Date();
+  const usedRows = await patchRows(
+    `/rest/v1/advertiser_access_tokens?id=eq.${encodeURIComponent(tokenRow.id)}` +
+      `&used_at=is.null&revoked_at=is.null&expires_at=gt.${encodeURIComponent(now.toISOString())}`,
+    { used_at: now.toISOString() },
+    "تعذر تفعيل رابط التعديل."
+  );
+  if (!usedRows.length) {
+    fail(410, "رابط التعديل مستعمل أو منتهٍ. اطلب رابطاً جديداً من صفحة إعلانك.");
+  }
+
+  const sessionToken = randomToken();
+  const expiresAt = sessionExpiresAt(now);
+  const { deviceHash, networkHash } = requestHashes(req, body);
+  let session;
+  try {
+    session = await insertRow(
+      "advertiser_access_sessions",
+      {
+        request_id: request.id,
+        phone: request.phone,
+        token_hash: sha256(sessionToken),
+        device_hash: deviceHash,
+        network_hash: networkHash,
+        expires_at: expiresAt.toISOString(),
+        last_seen_at: now.toISOString(),
+      },
+      "تعذر إنشاء جلسة تعديل المعلن."
+    );
+  } catch (error) {
+    await patchRows(
+      `/rest/v1/advertiser_access_tokens?id=eq.${encodeURIComponent(tokenRow.id)}`,
+      { used_at: null },
+      "تعذر إعادة تفعيل الرابط."
+    ).catch(() => []);
+    throw error;
+  }
+
+  await revokeTokensForRequest(request.id);
+  const existingCooldown = request.cooldown_until
+    ? new Date(request.cooldown_until).getTime()
+    : 0;
+  const cooldownUntil = new Date(
+    Math.max(existingCooldown, addDays(now, ADVERTISER_ACCESS_LIMITS.cooldownDays).getTime())
+  );
+  await patchRows(
+    `/rest/v1/advertiser_access_requests?id=eq.${encodeURIComponent(request.id)}`,
+    {
+      status: "linked",
+      linked_at: now.toISOString(),
+      cooldown_until: cooldownUntil.toISOString(),
+    },
+    "تعذر تحديث حالة الربط."
+  );
+  await logEvent({
+    phone: request.phone,
+    requestId: request.id,
+    listingId: request.source_listing_id,
+    actorType: "advertiser",
+    action: "session_created",
+    metadata: { session_id: session?.id || null },
+  });
+
+  setSessionCookie(res, sessionToken, expiresAt);
+  return {
+    ok: true,
+    ready: true,
+    phone: request.phone,
+    phone_local: localSyrianPhone(request.phone),
+    expires_at: expiresAt.toISOString(),
+    redirect_to: "/my-advertiser-listings",
+  };
+}
+
+async function requireAdvertiserSession(req, res) {
+  await ensureReady();
+  const token = parseCookies(req)[SESSION_COOKIE] || "";
+  if (!/^[A-Za-z0-9_-]{32,80}$/.test(token)) {
+    fail(401, "جلسة تعديل المعلن غير موجودة على هذا الهاتف.");
+  }
+  const session = await fetchOne(
+    "/rest/v1/advertiser_access_sessions?select=id,request_id,phone,expires_at,last_seen_at,revoked_at" +
+      `&token_hash=eq.${encodeURIComponent(sha256(token))}&limit=1`,
+    "تعذر التحقق من جلسة تعديل المعلن."
+  );
+  if (!session || session.revoked_at || isExpiredAt(session.expires_at)) {
+    clearSessionCookie(res);
+    fail(401, "انتهت جلسة تعديل المعلن على هذا الهاتف؛ اطلب رابطاً جديداً من صفحة إعلانك.");
+  }
+
+  const now = new Date();
+  const lastSeen = new Date(session.last_seen_at || 0).getTime();
+  const expires = new Date(session.expires_at).getTime();
+  if (now.getTime() - lastSeen > 60 * 60 * 1000 || expires - now.getTime() < 45 * 24 * 60 * 60 * 1000) {
+    const renewed = sessionExpiresAt(now);
+    await patchRows(
+      `/rest/v1/advertiser_access_sessions?id=eq.${encodeURIComponent(session.id)}&revoked_at=is.null`,
+      { last_seen_at: now.toISOString(), expires_at: renewed.toISOString() },
+      "تعذر تجديد جلسة تعديل المعلن."
+    );
+    session.expires_at = renewed.toISOString();
+    session.last_seen_at = now.toISOString();
+    setSessionCookie(res, token, renewed);
+  }
+  return session;
+}
+
+function publicAdvertiserListing(listing) {
+  const images = [...(listing.listing_images || [])].sort(
+    (a, b) => Number(b.is_main) - Number(a.is_main)
+  );
+  return {
+    ...listing,
+    listing_images: images,
+    photo: images.find(image => image.is_main)?.url || images[0]?.url || null,
+    phone_local: localSyrianPhone(listing.phone),
+    phone2_local: localSyrianPhone(listing.phone2),
+    expired:
+      !!listing.expires_at &&
+      String(listing.expires_at).slice(0, 10) < new Date().toISOString().slice(0, 10),
+  };
+}
+
+async function fetchAdvertiserListings(phone) {
+  const variants = phoneVariants(phone);
+  const lastNine = phone.slice(3);
+  const or = [
+    `phone.in.(${variants.join(",")})`,
+    `phone2.in.(${variants.join(",")})`,
+    `phone.ilike.*${lastNine}*`,
+    `phone2.ilike.*${lastNine}*`,
+  ].join(",");
+  const rows = [];
+  const pageSize = 500;
+  for (let offset = 0; offset < 5000; offset += pageSize) {
+    const params = new URLSearchParams({
+      select: LISTING_COLUMNS,
+      or: `(${or})`,
+      order: "created_at.desc,id.desc",
+      limit: String(pageSize),
+      offset: String(offset),
+    });
+    const page = await fetchRows(
+      `/rest/v1/listings?${params.toString()}`,
+      "تعذر تحميل إعلانات الرقم."
+    );
+    rows.push(...page.filter(listing => listingBelongsToPhone(listing, phone)));
+    if (page.length < pageSize) break;
+  }
+  return rows.map(publicAdvertiserListing);
+}
+
+async function advertiserDashboard(req, res) {
+  const session = await requireAdvertiserSession(req, res);
+  const listings = await fetchAdvertiserListings(session.phone);
+  return {
+    ok: true,
+    ready: true,
+    phone: session.phone,
+    phone_local: localSyrianPhone(session.phone),
+    expires_at: session.expires_at,
+    listings,
+  };
+}
+
+async function advertiserOptions(req, res) {
+  await requireAdvertiserSession(req, res);
+  const [categories, cities, districts, villages] = await Promise.all([
+    fetchRows(
+      "/rest/v1/property_types?select=id,name,icon,sort_order&active=eq.true&order=sort_order.asc,name.asc&limit=200",
+      "تعذر تحميل فئات العقارات."
+    ),
+    fetchRows(
+      "/rest/v1/cities?select=id,name,lat,lng,sort_order&order=sort_order.asc,name.asc&limit=100",
+      "تعذر تحميل المدن."
+    ),
+    fetchRows(
+      "/rest/v1/districts?select=id,name,city_id,lat,lng,is_restricted,sort_order&order=sort_order.asc,name.asc&limit=1000",
+      "تعذر تحميل الأحياء والمناطق."
+    ),
+    fetchRows(
+      "/rest/v1/villages?select=id,name,district_id,lat,lng,is_restricted,sort_order&order=sort_order.asc,name.asc&limit=2000",
+      "تعذر تحميل القرى."
+    ),
+  ]);
+  return { ok: true, ready: true, categories, cities, districts, villages };
+}
+
+async function requireOwnedListing(session, listingId) {
+  const listing = await fetchListingById(listingId);
+  if (!listing || !listingBelongsToPhone(listing, session.phone)) {
+    fail(404, "الإعلان غير موجود ضمن إعلانات هذا الرقم.");
+  }
+  return listing;
+}
+
+async function assertAdvertiserActionLimit(phone, action, limit) {
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const rows = await fetchRows(
+    "/rest/v1/advertiser_access_events?select=id" +
+      `&phone=eq.${encodeURIComponent(phone)}&actor_type=eq.advertiser&action=eq.${encodeURIComponent(action)}` +
+      `&created_at=gte.${encodeURIComponent(since)}&limit=${limit + 1}`,
+    "تعذر فحص حد التعديلات."
+  );
+  if (rows.length >= limit) {
+    fail(429, "وصلت إلى حد هذه العملية اليوم؛ حاول غداً أو تواصل مع الإدارة.");
+  }
+}
+
+async function validateCategoryAndLocation(patch, current) {
+  if (patch.category) {
+    if (patch.category === "شقة/بيت") patch.category = "شقة";
+    const category = await fetchOne(
+      `/rest/v1/property_types?select=id,name&name=eq.${encodeURIComponent(patch.category)}&active=eq.true&limit=1`,
+      "تعذر التحقق من فئة العقار."
+    );
+    if (!category) fail(400, "فئة العقار غير موجودة في قائمة الفئات.");
+  }
+
+  const locationChanged = ["city", "district", "village", "location_detail"].some(field =>
+    Object.prototype.hasOwnProperty.call(patch, field)
+  );
+  if (!locationChanged) return;
+
+  const final = { ...current, ...patch };
+  const [cities, districts, villages] = await Promise.all([
+    fetchRows("/rest/v1/cities?select=id,name,lat,lng&limit=100", "تعذر التحقق من المدينة."),
+    fetchRows(
+      "/rest/v1/districts?select=id,name,city_id,lat,lng,is_restricted&limit=1000",
+      "تعذر التحقق من الحي أو المنطقة."
+    ),
+    fetchRows(
+      "/rest/v1/villages?select=id,name,district_id,lat,lng,is_restricted&limit=2000",
+      "تعذر التحقق من القرية."
+    ),
+  ]);
+
+  const city = cities.find(row => row.name === final.city);
+  if (!city && patch.city) fail(400, "المدينة غير موجودة في قائمة المدن.");
+  const district = final.district
+    ? districts.find(row => row.name === final.district && (!city || String(row.city_id) === String(city.id)))
+    : null;
+  if (final.district && !district && (patch.city || patch.district)) {
+    fail(400, "الحي أو المنطقة لا يتبع المدينة المختارة.");
+  }
+  if (district?.is_restricted) {
+    fail(400, "لا يمكن نقل الإعلان إلى منطقة محظورة في طابو أخضر.");
+  }
+  const village = final.village
+    ? villages.find(
+        row => row.name === final.village && (!district || String(row.district_id) === String(district.id))
+      )
+    : null;
+  if (final.village && !village && (patch.city || patch.district || patch.village)) {
+    fail(400, "القرية لا تتبع الحي أو المنطقة المختارة.");
+  }
+  if (village?.is_restricted) {
+    fail(400, "لا يمكن نقل الإعلان إلى قرية محظورة في طابو أخضر.");
+  }
+
+  const detail = normalizeArabicForRisk(final.location_detail || "");
+  if (detail) {
+    const restrictedNames = [
+      ...districts.filter(row => row.is_restricted).map(row => row.name),
+      ...villages.filter(row => row.is_restricted).map(row => row.name),
+    ];
+    const padded = ` ${detail} `;
+    for (const name of restrictedNames) {
+      const normalizedName = normalizeArabicForRisk(name);
+      if (normalizedName && padded.includes(` ${normalizedName} `)) {
+        fail(400, "تفاصيل الموقع تشير إلى منطقة محظورة في طابو أخضر.");
+      }
+    }
+  }
+
+  const coords = village || district || city;
+  const lat = coords?.lat === null || coords?.lat === undefined ? null : Number(coords.lat);
+  const lng = coords?.lng === null || coords?.lng === undefined ? null : Number(coords.lng);
+  patch.lat = Number.isFinite(lat) ? lat : null;
+  patch.lng = Number.isFinite(lng) ? lng : null;
+  patch.map_lat = patch.lat;
+  patch.map_lng = patch.lng;
+  patch.location_accuracy = "approx";
+  patch.geo_source = "estimated";
+}
+
+async function advertiserUpdateListing(req, res, body) {
+  assertSameOrigin(req);
+  const session = await requireAdvertiserSession(req, res);
+  const current = await requireOwnedListing(session, body?.listing_id);
+  await assertAdvertiserActionLimit(session.phone, "listing_updated", 100);
+
+  const { patch, errors } = validateListingPatch(body?.patch || {}, current);
+  if (errors.length) fail(400, errors.join(" "));
+  if (!Object.keys(patch).length) {
+    return { ok: true, ready: true, listing: publicAdvertiserListing(current), unchanged: true };
+  }
+
+  await validateCategoryAndLocation(patch, current);
+
+  const changedText = ["title", "description", "location_detail"]
+    .map(field => patch[field])
+    .filter(Boolean)
+    .join(" ");
+  if (changedText) {
+    const bannedRows = await fetchRows(
+      "/rest/v1/banned_words?select=word&limit=1000",
+      "تعذر فحص نص الإعلان."
+    ).catch(() => []);
+    if (findBannedWord(changedText, bannedRows.map(row => row.word))) {
+      fail(400, "النص الجديد يحمل كلمة محظورة في الموقع؛ عدّله ثم حاول مجدداً.");
+    }
+  }
+
+  const rows = await patchRows(
+    `/rest/v1/listings?id=eq.${encodeURIComponent(current.id)}&select=${encodeURIComponent(LISTING_COLUMNS)}`,
+    patch,
+    "تعذر حفظ تعديل الإعلان."
+  );
+  const updated = rows[0];
+  if (!updated || !listingBelongsToPhone(updated, session.phone)) {
+    fail(500, "تعذر التأكد من حفظ تعديل الإعلان.");
+  }
+  await logEvent({
+    phone: session.phone,
+    requestId: session.request_id,
+    listingId: current.id,
+    actorType: "advertiser",
+    action: "listing_updated",
+    metadata: { fields: Object.keys(patch) },
+  });
+  return { ok: true, ready: true, listing: publicAdvertiserListing(updated) };
+}
+
+async function advertiserToggleListing(req, res, body) {
+  assertSameOrigin(req);
+  const session = await requireAdvertiserSession(req, res);
+  const current = await requireOwnedListing(session, body?.listing_id);
+  if (!canToggleListing(current)) {
+    fail(409, "لا يمكن إخفاء هذا الإعلان أو إظهاره من هنا بسبب حالته الإدارية.");
+  }
+  const status = current.status === "active" ? "hidden" : "active";
+  const rows = await patchRows(
+    `/rest/v1/listings?id=eq.${encodeURIComponent(current.id)}&select=${encodeURIComponent(LISTING_COLUMNS)}`,
+    { status },
+    "تعذر تغيير ظهور الإعلان."
+  );
+  await logEvent({
+    phone: session.phone,
+    requestId: session.request_id,
+    listingId: current.id,
+    actorType: "advertiser",
+    action: status === "hidden" ? "listing_hidden" : "listing_shown",
+  });
+  return { ok: true, ready: true, listing: publicAdvertiserListing(rows[0] || { ...current, status }) };
+}
+
+async function advertiserRenewListing(req, res, body) {
+  assertSameOrigin(req);
+  const session = await requireAdvertiserSession(req, res);
+  const current = await requireOwnedListing(session, body?.listing_id);
+  if (!canRenewListing(current)) {
+    fail(409, "لا يمكن تجديد هذا الإعلان من هنا بسبب حالته الإدارية.");
+  }
+  await assertAdvertiserActionLimit(session.phone, "listing_renewed", 50);
+  const patch = {
+    expires_at: renewedExpiry(current.expires_at, current.type, new Date()),
+    bumped_at: new Date().toISOString(),
+  };
+  const rows = await patchRows(
+    `/rest/v1/listings?id=eq.${encodeURIComponent(current.id)}&select=${encodeURIComponent(LISTING_COLUMNS)}`,
+    patch,
+    "تعذر تجديد الإعلان."
+  );
+  await logEvent({
+    phone: session.phone,
+    requestId: session.request_id,
+    listingId: current.id,
+    actorType: "advertiser",
+    action: "listing_renewed",
+    metadata: { expires_at: patch.expires_at },
+  });
+  return { ok: true, ready: true, listing: publicAdvertiserListing(rows[0] || { ...current, ...patch }) };
+}
+
+function storagePathFromUrl(value) {
+  const raw = String(value || "").trim();
+  const marker = "/storage/v1/object/public/listing-images/";
+  const index = raw.indexOf(marker);
+  if (index < 0) return "";
+  const path = decodeURIComponent(raw.slice(index + marker.length).split(/[?#]/)[0]).replace(/^\/+/, "");
+  return path && !path.includes("..") && /^[\w./-]+$/.test(path) ? path : "";
+}
+
+async function deleteStoragePaths(paths) {
+  const clean = [...new Set((paths || []).filter(Boolean))];
+  if (!clean.length) return 0;
+  const response = await fetch(buildSupabaseUrl("/storage/v1/object/listing-images"), {
+    method: "DELETE",
+    headers: buildAdminHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ prefixes: clean }),
+  }).catch(() => null);
+  return response?.ok ? clean.length : 0;
+}
+
+async function advertiserDeleteListing(req, res, body) {
+  assertSameOrigin(req);
+  const session = await requireAdvertiserSession(req, res);
+  const current = await requireOwnedListing(session, body?.listing_id);
+  if (body?.confirm !== true) fail(400, "يلزم تأكيد حذف الإعلان.");
+
+  const paths = [
+    ...(current.listing_images || []).map(image => storagePathFromUrl(image.url)),
+    storagePathFromUrl(current.video_url),
+  ];
+  await deleteStoragePaths(paths);
+  await deleteRows(`/rest/v1/favorites?listing_id=eq.${encodeURIComponent(current.id)}`, "تعذر حذف الإعلان.").catch(() => []);
+  await deleteRows(`/rest/v1/reports?listing_id=eq.${encodeURIComponent(current.id)}`, "تعذر حذف الإعلان.").catch(() => []);
+  await deleteRows(`/rest/v1/listing_images?listing_id=eq.${encodeURIComponent(current.id)}`, "تعذر حذف صور الإعلان.");
+  const deleted = await deleteRows(
+    `/rest/v1/listings?id=eq.${encodeURIComponent(current.id)}`,
+    "تعذر حذف الإعلان."
+  );
+  if (!deleted.length) fail(404, "الإعلان غير موجود ضمن إعلانات هذا الرقم.");
+  await logEvent({
+    phone: session.phone,
+    requestId: session.request_id,
+    listingId: null,
+    actorType: "advertiser",
+    action: "listing_deleted",
+    metadata: { listing_id: current.id, title: cleanText(current.title, 180) },
+  });
+  return { ok: true, ready: true, deleted_listing_id: current.id };
+}
+
+async function advertiserUploadImage(req, res, body) {
+  assertSameOrigin(req);
+  const session = await requireAdvertiserSession(req, res);
+  const current = await requireOwnedListing(session, body?.listing_id);
+  await assertAdvertiserActionLimit(session.phone, "listing_image_uploaded", 30);
+  const images = current.listing_images || [];
+  if (images.length >= ADVERTISER_ACCESS_LIMITS.maxImages) {
+    fail(409, `الحد الأقصى ${ADVERTISER_ACCESS_LIMITS.maxImages} صور لكل إعلان.`);
+  }
+
+  const base64 = String(body?.image_base64 || "").replace(/^data:image\/jpeg;base64,/, "");
+  if (!base64 || base64.length > 3600000 || !/^[A-Za-z0-9+/=]+$/.test(base64)) {
+    fail(400, "الصورة غير صالحة أو أكبر من الحد المسموح.");
+  }
+  const uploadedBytes = Buffer.from(base64, "base64");
+  if (uploadedBytes.length > 2600000) {
+    fail(400, "الصورة يجب أن تكون JPEG مجهزة من الموقع وبحجم مناسب.");
+  }
+  // المتصفح يجهز الصورة وينزع EXIF/GPS، والخادم ينزع مقاطع البيانات
+  // الوصفية مرة أخرى حتى لا تعتمد السلامة على العميل وحده.
+  const stripped = stripJpegMetadata(uploadedBytes);
+  if (!stripped) {
+    fail(400, "الصورة يجب أن تكون JPEG مجهزة من الموقع وبحجم مناسب.");
+  }
+  const bytes = Buffer.from(stripped);
+
+  const path =
+    `advertiser-access/${sha256(session.phone).slice(0, 16)}/` +
+    `${current.id}-${randomBytes(12).toString("hex")}.jpg`;
+  const upload = await fetch(buildSupabaseUrl(`/storage/v1/object/listing-images/${path}`), {
+    method: "POST",
+    headers: buildAdminHeaders({
+      "Content-Type": "image/jpeg",
+      "x-upsert": "false",
+      "cache-control": "3600",
+    }),
+    body: bytes,
+  }).catch(() => null);
+  if (!upload?.ok) fail(500, "تعذر رفع الصورة الآن؛ حاول مرة أخرى.");
+
+  const { SUPABASE_URL } = ensureAdminEnv();
+  const url = `${SUPABASE_URL.replace(/\/+$/, "")}/storage/v1/object/public/listing-images/${path}`;
+  try {
+    const image = await insertRow(
+      "listing_images",
+      { listing_id: current.id, url, is_main: images.length === 0 },
+      "تعذر ربط الصورة بالإعلان."
+    );
+    await logEvent({
+      phone: session.phone,
+      requestId: session.request_id,
+      listingId: current.id,
+      actorType: "advertiser",
+      action: "listing_image_uploaded",
+      metadata: { bytes: bytes.length },
+    });
+    return { ok: true, ready: true, image };
+  } catch (error) {
+    await deleteStoragePaths([path]);
+    throw error;
+  }
+}
+
+async function advertiserSetMainImage(req, res, body) {
+  assertSameOrigin(req);
+  const session = await requireAdvertiserSession(req, res);
+  const current = await requireOwnedListing(session, body?.listing_id);
+  const imageId = Number(body?.image_id);
+  const image = (current.listing_images || []).find(row => Number(row.id) === imageId);
+  if (!image) fail(404, "الصورة غير موجودة في هذا الإعلان.");
+  await patchRows(
+    `/rest/v1/listing_images?listing_id=eq.${encodeURIComponent(current.id)}`,
+    { is_main: false },
+    "تعذر تعيين الصورة الرئيسية."
+  );
+  const rows = await patchRows(
+    `/rest/v1/listing_images?id=eq.${encodeURIComponent(image.id)}&listing_id=eq.${encodeURIComponent(current.id)}`,
+    { is_main: true },
+    "تعذر تعيين الصورة الرئيسية."
+  );
+  return { ok: true, ready: true, image: rows[0] || { ...image, is_main: true } };
+}
+
+async function advertiserDeleteImage(req, res, body) {
+  assertSameOrigin(req);
+  const session = await requireAdvertiserSession(req, res);
+  const current = await requireOwnedListing(session, body?.listing_id);
+  const imageId = Number(body?.image_id);
+  const image = (current.listing_images || []).find(row => Number(row.id) === imageId);
+  if (!image) fail(404, "الصورة غير موجودة في هذا الإعلان.");
+  await deleteRows(
+    `/rest/v1/listing_images?id=eq.${encodeURIComponent(image.id)}&listing_id=eq.${encodeURIComponent(current.id)}`,
+    "تعذر حذف الصورة."
+  );
+  await deleteStoragePaths([storagePathFromUrl(image.url)]);
+  const remaining = (current.listing_images || []).filter(row => Number(row.id) !== imageId);
+  if (image.is_main && remaining.length) {
+    await patchRows(
+      `/rest/v1/listing_images?id=eq.${encodeURIComponent(remaining[0].id)}`,
+      { is_main: true },
+      "تعذر تعيين صورة رئيسية بديلة."
+    );
+  }
+  await logEvent({
+    phone: session.phone,
+    requestId: session.request_id,
+    listingId: current.id,
+    actorType: "advertiser",
+    action: "listing_image_deleted",
+  });
+  return { ok: true, ready: true, deleted_image_id: image.id };
+}
+
+async function advertiserLogout(req, res) {
+  assertSameOrigin(req);
+  const session = await requireAdvertiserSession(req, res);
+  await patchRows(
+    `/rest/v1/advertiser_access_sessions?id=eq.${encodeURIComponent(session.id)}`,
+    { revoked_at: new Date().toISOString() },
+    "تعذر إغلاق جلسة تعديل المعلن."
+  );
+  clearSessionCookie(res);
+  return { ok: true, ready: true };
+}
+
+export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Robots-Tag", "noindex, nofollow");
+  if (req.method !== "POST") {
+    return sendJson(res, 405, { ok: false, message: "Method not allowed" });
+  }
+  try {
+    const body = await readJsonBody(req);
+    const action = cleanText(body?.action, 60);
+    let result;
+    if (action === "request") result = await publicRequest(req, body);
+    else if (action === "exchange") result = await exchangeToken(req, res, body);
+    else if (action === "dashboard") result = await advertiserDashboard(req, res);
+    else if (action === "options") result = await advertiserOptions(req, res);
+    else if (action === "update_listing") result = await advertiserUpdateListing(req, res, body);
+    else if (action === "toggle_listing") result = await advertiserToggleListing(req, res, body);
+    else if (action === "renew_listing") result = await advertiserRenewListing(req, res, body);
+    else if (action === "delete_listing") result = await advertiserDeleteListing(req, res, body);
+    else if (action === "upload_image") result = await advertiserUploadImage(req, res, body);
+    else if (action === "set_main_image") result = await advertiserSetMainImage(req, res, body);
+    else if (action === "delete_image") result = await advertiserDeleteImage(req, res, body);
+    else if (action === "logout") result = await advertiserLogout(req, res);
+    else if (action === "admin_list") result = await adminList(req);
+    else if (action === "admin_pending_count") result = await adminPendingCount(req);
+    else if (action === "admin_generate_link") result = await adminGenerateLink(req, body);
+    else if (action === "admin_confirm_sent") result = await adminConfirmSent(req, body);
+    else if (action === "admin_ignore") result = await adminChangeRequest(req, body, "ignore");
+    else if (action === "admin_block") result = await adminChangeRequest(req, body, "block");
+    else if (action === "admin_unblock") result = await adminChangeRequest(req, body, "unblock");
+    else if (action === "admin_unfreeze") result = await adminChangeRequest(req, body, "unfreeze");
+    else if (action === "admin_revoke_sessions") {
+      result = await adminChangeRequest(req, body, "revoke_sessions");
+    } else {
+      fail(400, "طلب تعديل معلن غير معروف.");
+    }
+    return sendJson(res, 200, result);
+  } catch (error) {
+    const status = Number(error?.status || 500);
+    return sendJson(res, status, {
+      ok: false,
+      ready: status !== 503,
+      setup_required: !!error?.setup_required,
+      message: error?.message || "تعذر تنفيذ طلب تعديل المعلن الآن؛ حاول مرة أخرى.",
+    });
+  }
+}

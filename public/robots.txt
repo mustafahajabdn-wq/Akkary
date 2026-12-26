@@ -18,5 +18,7 @@ Disallow: /login-history
 Disallow: /following
 Disallow: /blocked
 Disallow: /phone-listings
+Disallow: /advertiser-access
+Disallow: /my-advertiser-listings
 
 Sitemap: https://www.blabladar.com/sitemap.xml

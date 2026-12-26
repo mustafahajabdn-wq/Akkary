@@ -14,6 +14,9 @@
     "api/admin/upload.js": {
       "maxDuration": 30
     },
+    "api/advertiser-access.js": {
+      "maxDuration": 30
+    },
     "api/sitemap.xml.js": {
       "maxDuration": 60
     },

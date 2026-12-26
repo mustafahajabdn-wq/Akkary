@@ -1,0 +1,418 @@
+// منطق نقي لميزة «تعديل المعلن إعلاناته برقم واتساب دون حساب».
+// لا شبكة ولا قاعدة بيانات هنا؛ api/advertiser-access.js يطبق القرارات
+// على الصفوف الفعلية، والاختبارات تغطي هذه الدوال مباشرة.
+
+export const ADVERTISER_ACCESS_LIMITS = Object.freeze({
+  deviceDistinctPhonesPerDay: 3,
+  networkDistinctPhonesPerDay: 10,
+  deviceAttemptsPerDay: 20,
+  networkAttemptsPerDay: 60,
+  frozenRequestsPerNetworkPerDay: 20,
+  cooldownDays: 30,
+  ignoredRetryDays: 7,
+  frozenRetryDays: 7,
+  linkTokenDays: 7,
+  sessionDays: 90,
+  maxImages: 10,
+});
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const DUMMY_PHONE = "963999999999";
+
+function toLatinDigits(value) {
+  return String(value ?? "")
+    .replace(/[٠-٩]/g, digit => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
+    .replace(/[۰-۹]/g, digit => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)));
+}
+
+// يوحد الرقم السوري إلى 9639xxxxxxxx. يقبل 09 و963 و00963 و+963
+// وصيغة 9xxxxxxxx، ويرفض الرقم الوهمي وأي رقم غير سوري.
+export function normalizeSyrianPhone(value) {
+  let digits = toLatinDigits(value).replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  // خطأ معروف في بعض الإعلانات: +30 قبل الرقم السوري الوطني.
+  if (digits.startsWith("30") && /^9\d{8}$/.test(digits.slice(2))) {
+    digits = "963" + digits.slice(2);
+  }
+  if (digits.startsWith("9630")) digits = "963" + digits.slice(4);
+  if (digits.startsWith("09")) digits = "963" + digits.slice(1);
+  else if (/^9\d{8}$/.test(digits)) digits = "963" + digits;
+  if (!/^9639\d{8}$/.test(digits) || digits === DUMMY_PHONE) return "";
+  return digits;
+}
+
+export function localSyrianPhone(value) {
+  const phone = normalizeSyrianPhone(value);
+  return phone ? "0" + phone.slice(3) : "";
+}
+
+export function phoneVariants(value) {
+  const phone = normalizeSyrianPhone(value);
+  if (!phone) return [];
+  const local = "0" + phone.slice(3);
+  return [local, phone, "00" + phone, "+" + phone];
+}
+
+export function listingBelongsToPhone(listing, phone) {
+  const normalized = normalizeSyrianPhone(phone);
+  if (!normalized || !listing) return false;
+  return (
+    normalizeSyrianPhone(listing.phone) === normalized ||
+    normalizeSyrianPhone(listing.phone2) === normalized
+  );
+}
+
+export function chooseListingPhone(listing) {
+  return normalizeSyrianPhone(listing?.phone) || normalizeSyrianPhone(listing?.phone2);
+}
+
+function timeOf(value) {
+  const time = value instanceof Date ? value.getTime() : new Date(value || 0).getTime();
+  return Number.isFinite(time) ? time : 0;
+}
+
+export function addDays(value, days) {
+  return new Date(timeOf(value) + Number(days || 0) * DAY_MS);
+}
+
+export function isExpiredAt(expiresAt, now = new Date()) {
+  const expiry = timeOf(expiresAt);
+  return expiry > 0 && expiry <= timeOf(now);
+}
+
+export function sessionExpiresAt(now = new Date()) {
+  return addDays(now, ADVERTISER_ACCESS_LIMITS.sessionDays);
+}
+
+export function linkTokenExpiresAt(now = new Date()) {
+  return addDays(now, ADVERTISER_ACCESS_LIMITS.linkTokenDays);
+}
+
+// قرار طلب عام جديد. existing هو أحدث طلب للرقم نفسه إن وجد.
+// لا يعيد القرار أي معلومة للزائر؛ الواجهة العامة ترد دائماً برد عام.
+export function decideAccessRequest({
+  existing = null,
+  deviceDistinctPhones = 0,
+  networkDistinctPhones = 0,
+  deviceAttempts = 0,
+  networkAttempts = 0,
+  frozenCreatedByNetwork = 0,
+  now = new Date(),
+} = {}) {
+  const nowMs = timeOf(now);
+  const status = String(existing?.status || "");
+
+  if (status === "blocked") {
+    const until = timeOf(existing?.blocked_until);
+    if (!until || until > nowMs) return { decision: "blocked", reason: "phone_blocked" };
+  }
+
+  if (["pending", "link_ready"].includes(status)) {
+    return { decision: "existing", reason: "open_request_exists" };
+  }
+
+  if (status === "frozen") {
+    const frozenAt = timeOf(existing?.frozen_at || existing?.created_at);
+    if (frozenAt && nowMs - frozenAt < ADVERTISER_ACCESS_LIMITS.frozenRetryDays * DAY_MS) {
+      return { decision: "existing", reason: "frozen_request_exists" };
+    }
+  }
+
+  const cooldownUntil = timeOf(existing?.cooldown_until);
+  if (cooldownUntil > nowMs && ["sent", "linked", "link_ready"].includes(status)) {
+    return { decision: "cooldown", reason: "link_sent_recently", cooldownUntil: new Date(cooldownUntil) };
+  }
+  // إن ربط المعلن قبل تأكيد المدير الإرسال، يبدأ القفل من الربط نفسه.
+  if (status === "linked") {
+    const linkedAt = timeOf(existing?.linked_at);
+    if (linkedAt && nowMs - linkedAt < ADVERTISER_ACCESS_LIMITS.cooldownDays * DAY_MS) {
+      return { decision: "cooldown", reason: "recently_linked" };
+    }
+  }
+
+  if (status === "ignored") {
+    const ignoredAt = timeOf(existing?.ignored_at || existing?.updated_at || existing?.created_at);
+    if (ignoredAt && nowMs - ignoredAt < ADVERTISER_ACCESS_LIMITS.ignoredRetryDays * DAY_MS) {
+      return { decision: "ignored", reason: "recently_ignored" };
+    }
+  }
+
+  if (
+    deviceAttempts >= ADVERTISER_ACCESS_LIMITS.deviceAttemptsPerDay ||
+    networkAttempts >= ADVERTISER_ACCESS_LIMITS.networkAttemptsPerDay
+  ) {
+    return { decision: "rate_limited", reason: "attempt_limit" };
+  }
+
+  const overDevice =
+    deviceDistinctPhones >= ADVERTISER_ACCESS_LIMITS.deviceDistinctPhonesPerDay;
+  const overNetwork =
+    networkDistinctPhones >= ADVERTISER_ACCESS_LIMITS.networkDistinctPhonesPerDay;
+  if (overDevice || overNetwork) {
+    if (frozenCreatedByNetwork >= ADVERTISER_ACCESS_LIMITS.frozenRequestsPerNetworkPerDay) {
+      return { decision: "rate_limited", reason: "frozen_limit" };
+    }
+    return {
+      decision: "freeze",
+      reason: overDevice ? "device_phone_limit" : "network_phone_limit",
+    };
+  }
+
+  return { decision: "create", reason: "allowed" };
+}
+
+export function normalizeArabicForRisk(value) {
+  return toLatinDigits(value)
+    .normalize("NFKD")
+    .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]/g, "")
+    .replace(/ـ/g, "")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ؤ/g, "و")
+    .replace(/[ئىي]/g, "ي")
+    .replace(/ة/g, "ه")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+const OWNERSHIP_RISK_PHRASES = [
+  "وضع يد",
+  "حيازه",
+  "املاك دوله",
+  "ارض دوله",
+  "طابو ابيض",
+  "حكر",
+  "فروغ",
+  "كاتب عدل",
+  "اقرار وشطب",
+  "عقد بيع",
+  "تسلسل عقود",
+  "تنازل",
+  "وكاله",
+  "حجز احتياطي",
+  "مصادره",
+  "استملاك",
+  "اسهم تنظيميه",
+  "سكن بديل",
+  "مرسوم 66",
+  "قانون 10",
+  "ماروتا",
+  "باسيليا",
+  "مزه 86",
+  "عش الورور",
+  "السومريه",
+  "اصلاح زراعي",
+  "ارض انتفاع",
+];
+
+// وقف/أوقاف كلمات مستقلة فقط حتى لا يلتقط «موقف».
+export function findOwnershipRisk(value) {
+  const normalized = ` ${normalizeArabicForRisk(value)} `;
+  if (normalized.includes(" وقف ") || normalized.includes(" اوقاف ")) return "وقف/أوقاف";
+  for (const phrase of OWNERSHIP_RISK_PHRASES) {
+    if (normalized.includes(` ${phrase} `)) return phrase;
+  }
+  return "";
+}
+
+export function findBannedWord(value, bannedWords = []) {
+  const normalized = ` ${normalizeArabicForRisk(value)} `;
+  for (const raw of bannedWords || []) {
+    const word = normalizeArabicForRisk(raw);
+    if (word && normalized.includes(` ${word} `)) return String(raw);
+  }
+  return "";
+}
+
+const TEXT_FIELDS = {
+  title: { max: 180, required: true, label: "العنوان" },
+  description: { max: 5000, label: "الوصف" },
+  category: { max: 80, required: true, label: "الفئة" },
+  city: { max: 80, required: true, label: "المدينة" },
+  district: { max: 100, label: "الحي أو المنطقة" },
+  village: { max: 100, label: "القرية" },
+  location_detail: { max: 240, label: "تفاصيل الموقع" },
+};
+
+const INTEGER_FIELDS = {
+  rooms: { min: 0, max: 50, label: "الغرف" },
+  salle: { min: 0, max: 20, label: "الصالة" },
+  baths: { min: 0, max: 30, label: "الحمامات" },
+  floor: { min: -3, max: 100, label: "الطابق" },
+};
+
+const NUMBER_FIELDS = {
+  total_area: { min: 0, max: 10000000, label: "المساحة الكلية" },
+  net_area: { min: 0, max: 10000000, label: "المساحة الصافية" },
+  land_area: { min: 0, max: 10000000, label: "مساحة الأرض" },
+  build_area: { min: 0, max: 10000000, label: "مساحة البناء" },
+};
+
+export const ADVERTISER_EDITABLE_FIELDS = Object.freeze([
+  ...Object.keys(TEXT_FIELDS),
+  "price",
+  "currency",
+  "type",
+  ...Object.keys(INTEGER_FIELDS),
+  ...Object.keys(NUMBER_FIELDS),
+]);
+
+function cleanText(value, max) {
+  return String(value ?? "")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+    .trim()
+    .slice(0, max);
+}
+
+function parseNumber(value) {
+  if (value === "" || value === null || value === undefined) return 0;
+  const normalized = toLatinDigits(value).replace(/,/g, "").trim();
+  const number = Number(normalized);
+  return Number.isFinite(number) ? number : NaN;
+}
+
+function sameValue(a, b) {
+  return String(a ?? "") === String(b ?? "");
+}
+
+// تحقق نقي من قائمة الحقول المسموحة. الفئة والمدينة والحي والقرية
+// تُفحص أيضاً مقابل جداول الموقع والفئات في الخادم قبل الحفظ.
+export function validateListingPatch(input = {}, current = {}) {
+  const patch = {};
+  const errors = [];
+
+  for (const [field, rule] of Object.entries(TEXT_FIELDS)) {
+    if (!Object.prototype.hasOwnProperty.call(input, field)) continue;
+    const value = cleanText(input[field], rule.max + 1);
+    if (value.length > rule.max) errors.push(`${rule.label} طويل جداً.`);
+    else if (rule.required && !value) errors.push(`${rule.label} مطلوب.`);
+    else if (!sameValue(value, current[field])) patch[field] = value;
+  }
+
+  if (Object.prototype.hasOwnProperty.call(input, "price")) {
+    const price = parseNumber(input.price);
+    if (!Number.isFinite(price) || price < 0 || price > 1000000000000) {
+      errors.push("السعر غير صحيح.");
+    } else if (Number(current.price || 0) !== price) {
+      patch.price = Math.round(price);
+    }
+  }
+
+  if (Object.prototype.hasOwnProperty.call(input, "currency")) {
+    const currency = cleanText(input.currency, 3).toUpperCase();
+    if (!["USD", "SYP"].includes(currency)) errors.push("العملة يجب أن تكون USD أو SYP.");
+    else if (currency !== String(current.currency || "USD").toUpperCase()) patch.currency = currency;
+  }
+
+  if (Object.prototype.hasOwnProperty.call(input, "type")) {
+    const type = cleanText(input.type, 20);
+    const currentType = String(current.type || "");
+    const allowed =
+      type === currentType ||
+      (["sell", "rent"].includes(currentType) && ["sell", "rent"].includes(type)) ||
+      (["want_buy", "want_rent"].includes(currentType) &&
+        ["want_buy", "want_rent"].includes(type));
+    if (!allowed) errors.push("لا يمكن تحويل الإعلان بين عرض وطلب من هنا.");
+    else if (type !== currentType) patch.type = type;
+  }
+
+  for (const [field, rule] of Object.entries(INTEGER_FIELDS)) {
+    if (!Object.prototype.hasOwnProperty.call(input, field)) continue;
+    const value = parseNumber(input[field]);
+    if (!Number.isInteger(value) || value < rule.min || value > rule.max) {
+      errors.push(`${rule.label} غير صحيح.`);
+    } else if (Number(current[field] || 0) !== value) {
+      patch[field] = value;
+    }
+  }
+
+  for (const [field, rule] of Object.entries(NUMBER_FIELDS)) {
+    if (!Object.prototype.hasOwnProperty.call(input, field)) continue;
+    const value = parseNumber(input[field]);
+    if (!Number.isFinite(value) || value < rule.min || value > rule.max) {
+      errors.push(`${rule.label} غير صحيحة.`);
+    } else if (Number(current[field] || 0) !== value) {
+      patch[field] = value;
+    }
+  }
+
+  for (const field of ["title", "description", "location_detail"]) {
+    if (patch[field] && findOwnershipRisk(patch[field])) {
+      errors.push("النص الجديد يحمل وصف ملكية أو منطقة لا يقبلها طابو أخضر؛ عدّله أو تواصل مع الإدارة.");
+      break;
+    }
+  }
+
+  return { patch, errors };
+}
+
+export function renewalDaysForType(type) {
+  return { sell: 90, rent: 60, want_buy: 30, want_rent: 30 }[type] || 60;
+}
+
+export function renewedExpiry(currentExpiry, type, now = new Date()) {
+  const candidate = addDays(now, renewalDaysForType(type));
+  const current = timeOf(currentExpiry);
+  return new Date(Math.max(candidate.getTime(), current)).toISOString().slice(0, 10);
+}
+
+export function canToggleListing(listing) {
+  return listing?.admin_status === "approved" && ["active", "hidden"].includes(listing?.status);
+}
+
+export function canRenewListing(listing) {
+  return listing?.admin_status === "approved" && ["active", "hidden"].includes(listing?.status);
+}
+
+// نزع مقاطع بيانات JPEG الوصفية في الخادم أيضاً، لا في المتصفح فقط:
+// EXIF/GPS في APP1، وXMP، وICC في APP2، والتعليقات COM. تبقى
+// مقاطع الصورة نفسها كما هي. يعيد null إن لم تكن بنية JPEG سليمة.
+export function stripJpegMetadata(input) {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input || []);
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  if (bytes[bytes.length - 2] !== 0xff || bytes[bytes.length - 1] !== 0xd9) return null;
+
+  const chunks = [bytes.slice(0, 2)];
+  let offset = 2;
+  while (offset < bytes.length - 2) {
+    if (bytes[offset] !== 0xff) return null;
+    let markerAt = offset + 1;
+    while (markerAt < bytes.length && bytes[markerAt] === 0xff) markerAt += 1;
+    if (markerAt >= bytes.length) return null;
+    const marker = bytes[markerAt];
+    const segmentStart = markerAt - 1;
+
+    // SOS: بعدها بيانات الصورة المضغوطة حتى النهاية، تُنسخ كما هي.
+    if (marker === 0xda) {
+      chunks.push(bytes.slice(segmentStart));
+      const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+      const output = new Uint8Array(total);
+      let writeAt = 0;
+      for (const chunk of chunks) {
+        output.set(chunk, writeAt);
+        writeAt += chunk.length;
+      }
+      return output;
+    }
+    // علامات بلا طول: RSTn وSOI وEOI وTEM.
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) {
+      chunks.push(bytes.slice(segmentStart, markerAt + 1));
+      offset = markerAt + 1;
+      continue;
+    }
+    if (markerAt + 3 > bytes.length) return null;
+    const length = (bytes[markerAt + 1] << 8) | bytes[markerAt + 2];
+    if (length < 2 || markerAt + 1 + length > bytes.length) return null;
+    const segmentEnd = markerAt + 1 + length;
+    const isMetadata =
+      marker === 0xe1 || // APP1: EXIF وXMP
+      marker === 0xe2 || // APP2: ICC
+      marker === 0xed || // APP13: Photoshop/IPTC
+      marker === 0xfe; // COM
+    if (!isMetadata) chunks.push(bytes.slice(segmentStart, segmentEnd));
+    offset = segmentEnd;
+  }
+  return null;
+}

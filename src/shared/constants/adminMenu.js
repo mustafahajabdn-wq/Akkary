@@ -58,6 +58,14 @@ export function buildAdminProfileMenu(user, counts = {}) {
       show: isFullAdmin
     },
     {
+      icon: "🔑",
+      label: "طلبات تعديل المعلنين",
+      action: "adminAdvertiserAccess",
+      show: isFullAdmin,
+      count: formatCount(counts.advertiserAccessPendingCount),
+      countColor: "#DC2626"
+    },
+    {
       icon: "🏠",
       label: "كل الإعلانات",
       action: "adminListings",

@@ -1,0 +1,198 @@
+import assert from "node:assert/strict";
+import {
+  ADVERTISER_ACCESS_LIMITS,
+  canRenewListing,
+  canToggleListing,
+  chooseListingPhone,
+  decideAccessRequest,
+  findOwnershipRisk,
+  isExpiredAt,
+  linkTokenExpiresAt,
+  listingBelongsToPhone,
+  localSyrianPhone,
+  normalizeSyrianPhone,
+  phoneVariants,
+  renewedExpiry,
+  sessionExpiresAt,
+  stripJpegMetadata,
+  validateListingPatch,
+} from "../api/_lib/advertiserAccessLogic.js";
+
+const now = new Date("2026-12-26T10:00:00.000Z");
+
+// تطبيع الرقم السوري ورفض الوهمي وغير السوري.
+assert.equal(normalizeSyrianPhone("0944 301 503"), "963944301503");
+assert.equal(normalizeSyrianPhone("+963 944 301 503"), "963944301503");
+assert.equal(normalizeSyrianPhone("00963944301503"), "963944301503");
+assert.equal(normalizeSyrianPhone("944301503"), "963944301503");
+assert.equal(normalizeSyrianPhone("٠٩٤٤٣٠١٥٠٣"), "963944301503");
+assert.equal(normalizeSyrianPhone("0999999999"), "");
+assert.equal(normalizeSyrianPhone("+491701234567"), "");
+assert.equal(localSyrianPhone("963944301503"), "0944301503");
+assert.deepEqual(phoneVariants("0944301503"), [
+  "0944301503",
+  "963944301503",
+  "00963944301503",
+  "+963944301503",
+]);
+assert.equal(chooseListingPhone({ phone: "0999999999", phone2: "0944301503" }), "963944301503");
+assert.equal(listingBelongsToPhone({ phone2: "+963944301503" }, "0944301503"), true);
+assert.equal(listingBelongsToPhone({ phone: "0933000111" }, "0944301503"), false);
+
+// طلب واحد لكل رقم، وقفل 30 يوماً، وتجاهل وحظر وتجميد.
+assert.equal(decideAccessRequest({ now }).decision, "create");
+assert.equal(
+  decideAccessRequest({ existing: { status: "pending" }, now }).decision,
+  "existing"
+);
+assert.equal(
+  decideAccessRequest({ existing: { status: "link_ready" }, now }).decision,
+  "existing"
+);
+assert.equal(
+  decideAccessRequest({
+    existing: { status: "sent", cooldown_until: "2027-01-20T10:00:00.000Z" },
+    now,
+  }).decision,
+  "cooldown"
+);
+assert.equal(
+  decideAccessRequest({
+    existing: { status: "sent", cooldown_until: "2026-12-20T10:00:00.000Z" },
+    now,
+  }).decision,
+  "create"
+);
+assert.equal(
+  decideAccessRequest({ existing: { status: "blocked" }, now }).decision,
+  "blocked"
+);
+assert.equal(
+  decideAccessRequest({
+    existing: { status: "linked", linked_at: "2026-12-25T10:00:00.000Z" },
+    now,
+  }).decision,
+  "cooldown"
+);
+assert.equal(
+  decideAccessRequest({
+    existing: { status: "ignored", ignored_at: "2026-12-25T10:00:00.000Z" },
+    now,
+  }).decision,
+  "ignored"
+);
+assert.equal(
+  decideAccessRequest({
+    existing: { status: "frozen", frozen_at: "2026-12-25T10:00:00.000Z" },
+    now,
+  }).decision,
+  "existing"
+);
+assert.equal(
+  decideAccessRequest({
+    deviceDistinctPhones: ADVERTISER_ACCESS_LIMITS.deviceDistinctPhonesPerDay,
+    now,
+  }).decision,
+  "freeze"
+);
+assert.equal(
+  decideAccessRequest({
+    networkDistinctPhones: ADVERTISER_ACCESS_LIMITS.networkDistinctPhonesPerDay,
+    now,
+  }).decision,
+  "freeze"
+);
+assert.equal(
+  decideAccessRequest({
+    deviceDistinctPhones: 99,
+    frozenCreatedByNetwork: ADVERTISER_ACCESS_LIMITS.frozenRequestsPerNetworkPerDay,
+    now,
+  }).decision,
+  "rate_limited"
+);
+
+// انتهاء الرابط والجلسة.
+assert.equal(linkTokenExpiresAt(now).toISOString(), "2027-01-02T10:00:00.000Z");
+assert.equal(sessionExpiresAt(now).toISOString(), "2027-03-26T10:00:00.000Z");
+assert.equal(isExpiredAt("2026-12-26T09:59:59.000Z", now), true);
+assert.equal(isExpiredAt("2026-12-26T10:00:01.000Z", now), false);
+
+// قائمة الحقول المسموحة فقط، ولا تحويل عرض إلى طلب، ولا نص ملكية محظور.
+const current = {
+  title: "شقة في المزة",
+  description: "وصف",
+  price: 50000,
+  currency: "USD",
+  type: "sell",
+  category: "شقة",
+  city: "دمشق",
+  district: "المزة",
+  village: "",
+  location_detail: "",
+  rooms: 3,
+  salle: 1,
+  baths: 1,
+  floor: 2,
+  total_area: 120,
+  net_area: 100,
+  land_area: 0,
+  build_area: 0,
+  phone: "0944301503",
+  ownership: "طابو أخضر",
+};
+const valid = validateListingPatch(
+  {
+    title: "شقة في المزة بسعر جديد",
+    price: "45000",
+    rooms: 4,
+    phone: "0933000111",
+    ownership: "حكم محكمة",
+    admin_status: "approved",
+    user_id: "someone-else",
+  },
+  current
+);
+assert.deepEqual(valid.errors, []);
+assert.deepEqual(valid.patch, {
+  title: "شقة في المزة بسعر جديد",
+  price: 45000,
+  rooms: 4,
+});
+assert.equal(
+  validateListingPatch({ type: "want_buy" }, current).errors.length,
+  1
+);
+assert.equal(validateListingPatch({ type: "rent" }, current).patch.type, "rent");
+assert.equal(
+  validateListingPatch({ description: "البيع وضع يد" }, current).errors.length,
+  1
+);
+assert.equal(findOwnershipRisk("موقف سيارة خاص"), "");
+assert.equal(findOwnershipRisk("الأرض وقف"), "وقف/أوقاف");
+assert.equal(validateListingPatch({ price: -1 }, current).errors.length, 1);
+assert.equal(validateListingPatch({ floor: -1 }, current).patch.floor, -1);
+
+// التجديد والإخفاء بحسب حالة الإدارة.
+assert.equal(renewedExpiry("2026-12-01", "sell", now), "2027-03-26");
+assert.equal(renewedExpiry("2027-06-01", "sell", now), "2027-06-01");
+assert.equal(canToggleListing({ status: "active", admin_status: "approved" }), true);
+assert.equal(canToggleListing({ status: "active", admin_status: "hidden_by_reports" }), false);
+assert.equal(canRenewListing({ status: "hidden", admin_status: "approved" }), true);
+assert.equal(canRenewListing({ status: "active", admin_status: "rejected" }), false);
+
+// نزع EXIF من JPEG في الخادم مع بقاء مقاطع الصورة.
+const jpegWithExif = new Uint8Array([
+  0xff, 0xd8, // SOI
+  0xff, 0xe1, 0x00, 0x08, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00, // APP1 Exif
+  0xff, 0xdb, 0x00, 0x04, 0x00, 0x01, // DQT
+  0xff, 0xda, 0x00, 0x04, 0x01, 0x02, 0x11, 0x22, // SOS + scan
+  0xff, 0xd9, // EOI
+]);
+const strippedJpeg = stripJpegMetadata(jpegWithExif);
+assert.ok(strippedJpeg);
+assert.equal(new TextDecoder().decode(strippedJpeg).includes("Exif"), false);
+assert.equal(strippedJpeg[2], 0xff);
+assert.equal(strippedJpeg[3], 0xdb);
+assert.equal(stripJpegMetadata(new Uint8Array([1, 2, 3])), null);
+
+console.log("advertiser access tests passed");

@@ -10,7 +10,8 @@ export async function fetchAdminDashboardCounts() {
     onlineProfiles,
     pendingAds,
     pendingUpgradeRequests,
-    supportUnread
+    supportUnread,
+    advertiserAccessPending
   ] = await Promise.all([
     adminCount("/rest/v1/listings?admin_status=eq.pending&select=id"),
     adminCount("/rest/v1/reports?status=eq.pending&select=id"),
@@ -22,6 +23,11 @@ export async function fetchAdminDashboardCounts() {
     // ولا يكسر بقية عدّادات قائمة الإدارة.
     adminFetchJson("/api/support-chat", { action: "admin_unread_count" })
       .then(data => Number(data?.unread || 0))
+      .catch(() => 0),
+    // عدّاد طلبات تعديل المعلنين للمدير الكامل؛ قبل SQL يعود صفراً
+    // ولا يكسر بقية عدّادات قائمة الإدارة.
+    adminFetchJson("/api/advertiser-access", { action: "admin_pending_count" })
+      .then(data => Number(data?.pending || 0) + Number(data?.link_ready || 0))
       .catch(() => 0)
   ]);
 
@@ -32,6 +38,7 @@ export async function fetchAdminDashboardCounts() {
     onlineCount: onlineProfiles || 0,
     pendingAdsCount: pendingAds || 0,
     pendingUpgradeRequestsCount: pendingUpgradeRequests || 0,
-    supportUnreadCount: supportUnread || 0
+    supportUnreadCount: supportUnread || 0,
+    advertiserAccessPendingCount: advertiserAccessPending || 0
   };
 }

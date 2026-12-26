@@ -19,6 +19,7 @@ const MessagesPage = lazy(() => import("../pages/MessagesPage.jsx"));
 const ChatPage = lazy(() => import("../pages/ChatPage.jsx"));
 const SellerProfilePage = lazy(() => import("../pages/SellerProfilePage.jsx"));
 const PhoneListingsPage = lazy(() => import("../pages/PhoneListingsPage.jsx"));
+const AdvertiserAccessPage = lazy(() => import("../pages/AdvertiserAccessPage.jsx"));
 const ProfilePage = lazy(() => import("../pages/ProfilePage.jsx"));
 const FollowingPage = lazy(() => import("../pages/FollowingPage.jsx"));
 const MyListingsPage = lazy(() => import("../pages/MyListingsPage.jsx"));
@@ -254,6 +255,16 @@ export default function AppRoutes({
             }
           />
         }
+      />
+
+      <Route
+        path="/advertiser-access"
+        element={<AdvertiserAccessPage {...common} mode="landing" />}
+      />
+
+      <Route
+        path="/my-advertiser-listings"
+        element={<AdvertiserAccessPage {...common} mode="dashboard" />}
       />
 
       <Route
