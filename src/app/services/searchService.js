@@ -7,6 +7,7 @@ import { getSupabase } from "../../shared/services/supabaseClient.js";
 import { formatListingTimeAgo } from "../../shared/utils/time.js";
 import { getAllDistrictNames as getAllCachedDistrictNames } from "./geoCache.js";
 import { expandCategoryFilterValues } from "../../shared/utils/categoryGroups.js";
+import { resolveSellerDisplay } from "../../shared/utils/sellerDisplay.js";
 
 // أعمدة عامة صريحة فقط: ما تحتاجه البطاقة والفلترة النصية في الصفحة.
 // لا extra_fields (فيها قيم إدارية لا يمكن تجريدها على مستوى العميل)،
@@ -35,11 +36,13 @@ function mapSearchRow(row) {
     .sort((a, b) => (b.is_main ? 1 : 0) - (a.is_main ? 1 : 0))
     .map(image => image.url)
     .filter(Boolean);
+  const sellerDisplay = resolveSellerDisplay(listing, profiles);
   return {
     ...listing,
-    seller: profiles?.name || "مستخدم",
-    sellerName: profiles?.name || "",
-    sellerInit: (profiles?.name || "م")[0],
+    seller: sellerDisplay.name,
+    sellerName: sellerDisplay.name,
+    sellerAvatar: sellerDisplay.avatarUrl,
+    sellerInit: sellerDisplay.initial,
     verified: profiles?.verified || false,
     accountType: profiles?.account_type || "individual",
     sellerAccountType: profiles?.account_type || "individual",
@@ -115,7 +118,7 @@ export async function searchListings(parsedQuery, options = {}) {
 
   let query = sb
     .from("listings")
-    .select(`${SEARCH_COLUMNS}, profiles(id,name,verified,account_type), listing_images(url,is_main)`)
+    .select(`${SEARCH_COLUMNS}, profiles(id,name,avatar_url,verified,account_type), listing_images(url,is_main)`)
     .eq("status", "active")
     .eq("admin_status", "approved")
     .order("created_at", { ascending: false })
