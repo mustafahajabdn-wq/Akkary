@@ -504,10 +504,7 @@ async function generateAdminLinkForRequest({ user, request, linkDays, source }) 
   );
 
   const accessUrl = `${SITE_ORIGIN}/advertiser-access?token=${encodeURIComponent(token)}`;
-  const message = buildAdvertiserAccessWhatsAppMessage({
-    accessUrl,
-    linkDays: normalizedDays,
-  });
+  const message = buildAdvertiserAccessWhatsAppMessage({ accessUrl });
   const whatsappUrl = `https://wa.me/${request.phone}?text=${encodeURIComponent(message)}`;
 
   await logEvent({
@@ -553,7 +550,8 @@ async function adminGenerateLink(req, body) {
 // ثلاث حالات فقط، بتصنيف خادمي لا باسم البائع:
 // - Google/إيميل: لا رقم أخضر ولا جلسة نشطة ولا زر إرسال أبداً.
 // - حساب واتساب مرتبط: الرقم الأخضر و«🟢 جلسة نشطة» فقط.
-// - إعلان حساب الإدارة/«طابو أخضر»: الرقم الأخضر و«إرسال جلسة».
+// - إعلان حساب الإدارة («طابو أخضر» أو BlaBlaDar الرسمي):
+//   الرقم الأخضر و«إرسال جلسة».
 // تعذر إثبات النوع يعني لا شيء. الرقم الأساسي فقط، لا phone2.
 // كل مسار هنا للمدير الكامل فقط.
 async function fetchAuthUserById(userId) {
@@ -565,7 +563,7 @@ async function fetchAuthUserById(userId) {
 async function fetchOwnerProfile(userId) {
   if (!userId) return null;
   return fetchOne(
-    `/rest/v1/profiles?select=id,role,whatsapp&id=eq.${encodeURIComponent(userId)}&limit=1`,
+    `/rest/v1/profiles?select=id,name,role,verified,whatsapp&id=eq.${encodeURIComponent(userId)}&limit=1`,
     "تعذر التحقق من ملف مالك الإعلان."
   );
 }
@@ -603,7 +601,7 @@ async function adminListingOwnerStates(req, body) {
 
   const ownerIds = [...new Set(candidates.map(listing => String(listing.user_id)))];
   const profiles = await fetchRows(
-    `/rest/v1/profiles?select=id,role,whatsapp&id=in.(${ownerIds.map(encodeURIComponent).join(",")})&limit=100`,
+    `/rest/v1/profiles?select=id,name,role,verified,whatsapp&id=in.(${ownerIds.map(encodeURIComponent).join(",")})&limit=100`,
     "تعذر التحقق من ملفات مالكي الإعلانات."
   );
   const profileById = new Map(profiles.map(profile => [String(profile.id), profile]));
