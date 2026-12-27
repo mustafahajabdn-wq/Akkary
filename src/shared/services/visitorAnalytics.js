@@ -6,6 +6,7 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY } from "../utils/env.js";
 import {
   classifyVisitorSource,
   isBotUserAgent,
+  isIndexingBotClient,
   parseVisitorUserAgent,
   sanitizeVisitorPath,
   searchTextFromSearch,
@@ -14,6 +15,7 @@ import {
 export {
   classifyVisitorSource,
   isBotUserAgent,
+  isIndexingBotClient,
   parseVisitorUserAgent,
   sanitizeVisitorPath,
   searchTextFromSearch,
@@ -227,7 +229,13 @@ export async function startVisitorAnalytics() {
   if (started || typeof window === "undefined") return;
   const pathname = window.location.pathname || "/";
   if (pathname === "/admin" || pathname.startsWith("/admin/")) return;
-  if (isBotUserAgent(navigator.userAgent || "")) return;
+  // بوت فهرسة آلي (webdriver/headless) يُسجل موسوماً «علامة فهرسة»
+  // بدل أن يختفي أو يبدو زائراً؛ بقية البوتات المعروفة لا تُسجل.
+  const indexingBot = isIndexingBotClient(
+    navigator.userAgent || "",
+    navigator.webdriver === true
+  );
+  if (!indexingBot && isBotUserAgent(navigator.userAgent || "")) return;
   if (isDisabled()) return;
 
   // مفتاح إيقاف تتبع الزوار نفسه في الإعدادات يوقف هذا التتبع أيضاً.
@@ -270,7 +278,11 @@ export async function startVisitorAnalytics() {
         browser: ua.browser,
         os: ua.os,
         in_app_browser: ua.inAppBrowser,
-        display_mode: standalone ? "standalone" : "browser",
+        display_mode: indexingBot
+          ? "indexing_bot"
+          : standalone
+            ? "standalone"
+            : "browser",
         language: String(navigator.language || "").slice(0, 20),
         screen_width: Math.round(window.screen?.width || 0),
         screen_height: Math.round(window.screen?.height || 0),
