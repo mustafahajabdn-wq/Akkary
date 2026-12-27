@@ -909,6 +909,23 @@ function DetailPage({
     geoCoords
   ]);
 
+  // Hooks must run before the loading early-return below: on a direct
+  // listing URL item starts null and arrives after fetch, so hooks placed
+  // after that return change count between renders (React error #310).
+  const sellerIdForName = item?.user_id || item?.seller_id || item?.profiles?.id || item?.seller?.id || null;
+  const [sellerNameOverride, setSellerNameOverride] = useState("");
+  useEffect(() => {
+    setSellerNameOverride("");
+    if (!sellerIdForName || typeof window === "undefined") return undefined;
+    const onNameUpdated = event => {
+      if (event?.detail?.userId === sellerIdForName && event.detail.name) {
+        setSellerNameOverride(event.detail.name);
+      }
+    };
+    window.addEventListener("tabu:profile-name-updated", onNameUpdated);
+    return () => window.removeEventListener("tabu:profile-name-updated", onNameUpdated);
+  }, [sellerIdForName, item?.id]);
+
   if (!item) {
     return (
       <div style={DS.loadingShell(DC)}>
@@ -942,19 +959,6 @@ function DetailPage({
 
   const mapMeta = resolveListingMapMeta(item, geoCoords);
   const sellerDisplay = resolveSellerDisplay(item);
-  const sellerIdForName = item?.user_id || item?.seller_id || item?.profiles?.id || item?.seller?.id || null;
-  const [sellerNameOverride, setSellerNameOverride] = useState("");
-  useEffect(() => {
-    setSellerNameOverride("");
-    if (!sellerIdForName || typeof window === "undefined") return undefined;
-    const onNameUpdated = event => {
-      if (event?.detail?.userId === sellerIdForName && event.detail.name) {
-        setSellerNameOverride(event.detail.name);
-      }
-    };
-    window.addEventListener("tabu:profile-name-updated", onNameUpdated);
-    return () => window.removeEventListener("tabu:profile-name-updated", onNameUpdated);
-  }, [sellerIdForName, item?.id]);
   const sellerName = sellerNameOverride || sellerDisplay.name;
 
   return (
