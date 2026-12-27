@@ -185,3 +185,48 @@ export function searchTextFromSearch(search = "") {
   } catch {}
   return "";
 }
+
+// تجميع عمليات البحث داخل الموقع: أهم الكلمات بعدد مراتها ومتوسط
+// نتائجها، وقائمة منفصلة للبحث بلا نتائج. النص يُوحّد بمسافات
+// مفردة حتى لا تتفرق الصيغ المتطابقة عملياً.
+export function aggregateVisitorSearches(rows) {
+  const byText = new Map();
+  for (const row of rows || []) {
+    const text = String(row?.search_text || "").trim().replace(/\s+/g, " ");
+    if (!text) continue;
+    const key = text.toLowerCase();
+    const entry = byText.get(key) || {
+      key: text,
+      count: 0,
+      zeroCount: 0,
+      resultsTotal: 0,
+      resultsKnown: 0,
+    };
+    entry.count += 1;
+    const results = Number(row?.results_count);
+    if (Number.isFinite(results) && results >= 0) {
+      entry.resultsTotal += results;
+      entry.resultsKnown += 1;
+      if (results === 0) entry.zeroCount += 1;
+    }
+    byText.set(key, entry);
+  }
+  const all = [...byText.values()].map(entry => ({
+    ...entry,
+    averageResults: entry.resultsKnown
+      ? Math.round((entry.resultsTotal / entry.resultsKnown) * 10) / 10
+      : null,
+  }));
+  return {
+    topSearches: [...all]
+      .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key))
+      .slice(0, 15),
+    zeroSearches: all
+      .filter(entry => entry.zeroCount > 0)
+      .sort((a, b) => b.zeroCount - a.zeroCount || b.count - a.count)
+      .slice(0, 15),
+    totalSearches: all.reduce((sum, entry) => sum + entry.count, 0),
+    zeroTotal: all.reduce((sum, entry) => sum + entry.zeroCount, 0),
+  };
+}
+
