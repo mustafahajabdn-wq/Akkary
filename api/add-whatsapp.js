@@ -55,10 +55,36 @@ document.getElementById("send").onclick=function(){if(!waNumber||waNumber==="963
 </html>`;
 }
 
+function geoHeader(req, name) {
+  const value = String(req.headers?.[name] || "").trim();
+  if (!value) return "";
+  try {
+    return decodeURIComponent(value).slice(0, 80);
+  } catch {
+    return value.slice(0, 80);
+  }
+}
+
 export default async function handler(req, res) {
   // نقطة الإعداد القديمة /api/add-whatsapp-config تُعاد كتابتها إلى
   // ?config=1 هنا، حتى لا تستهلك دالة Vercel مستقلة من حدّ الدوال.
   const url = new URL(req.url || "/", "https://www.blabladar.com");
+  // بلد الزائر ومدينته التقريبية من ترويسات Vercel الجغرافية،
+  // مدموجة هنا حتى لا تستهلك دالة مستقلة. لا يُقرأ IP ولا يُحفظ؛
+  // المدينة تقريبية وقد تكون مدينة مزود الاتصال لا الزائر.
+  if (url.searchParams.get("geo") === "1") {
+    res.statusCode = 200;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store, max-age=0");
+    res.end(
+      JSON.stringify({
+        country: geoHeader(req, "x-vercel-ip-country"),
+        city: geoHeader(req, "x-vercel-ip-city"),
+        region: geoHeader(req, "x-vercel-ip-country-region"),
+      })
+    );
+    return;
+  }
   if (url.searchParams.get("config") === "1") {
     const whatsapp_offer = await fetchWhatsappOffer("", "add-whatsapp-config");
     res.statusCode = 200;
