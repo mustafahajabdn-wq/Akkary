@@ -128,6 +128,57 @@ const inferredMuse = visitorIdentity(
   []
 );
 assert.deepEqual([inferredMuse.label, inferredMuse.inferred], ["موسى", true]);
+// حالة 27 Dec 10:53 بالضبط: جلسة Muse السحابية بلا utm، مباشرة
+// إلى إعلان، حاسوب Chrome Linux ‏1920×1080، مسجلة بالحساب الرسمي.
+const cloudMuse = visitorIdentity(
+  {
+    device_id: "dev-cloud",
+    user_id: "official",
+    is_official_account: true,
+    source: "direct",
+    landing_path: "/listing/11029",
+    device_type: "desktop",
+    browser: "Chrome",
+    os: "Linux",
+    screen_width: 1920,
+    screen_height: 1080,
+    page_count: 2,
+    duration_seconds: 49 * 60,
+    display_mode: "browser",
+  },
+  []
+);
+assert.deepEqual([cloudMuse.label, cloudMuse.inferred], ["موسى", true]);
+// وسم «هذا جهازي» يتقدم على استنتاج Muse دائماً.
+assert.equal(
+  visitorIdentity(
+    {
+      device_id: "dev-cloud",
+      is_official_account: true,
+      device_type: "desktop",
+      os: "Linux",
+    },
+    ["dev-cloud"]
+  ).label,
+  "أنت"
+);
+// لا توسع: Linux مجهول أو مسجل عادي غير رسمي لا يُوسم Muse.
+assert.equal(
+  visitorIdentity({ device_type: "desktop", os: "Linux" }, []),
+  null
+);
+assert.equal(
+  visitorIdentity(
+    {
+      user_id: "u2",
+      is_official_account: false,
+      device_type: "desktop",
+      os: "Linux",
+    },
+    []
+  ),
+  null
+);
 assert.equal(visitorIdentity({ language: "ar", device_type: "mobile" }, []), null);
 
 console.log("visitor analytics tests passed");
