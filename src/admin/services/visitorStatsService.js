@@ -194,17 +194,21 @@ export async function getVisitorStats(period = "today") {
   // علامات الفهرسة تبقى ظاهرة في القائمة موسومة، لكنها لا تدخل
   // إجمالي الجلسات ولا الزوار الفريدين ولا بقية الملخصات.
   const ownerDeviceIds = await getVisitorOwnerDeviceIds();
-  const annotated = sessions.map(s => ({
-    ...s,
-    user_name: s.user_id ? names[s.user_id] || "" : "",
-    is_indexing_bot: isIndexingBotSession(s),
+  const annotated = sessions.map(s => {
     // الحساب الرسمي معروف بمعرّفه الموجود أصلاً في env.js؛ العلم
-    // وحده يصل المصنّف، فلا معرّف جديد يظهر في الواجهة.
-    identity: visitorIdentity(
-      { ...s, is_official_account: Boolean(s.user_id) && s.user_id === ADMIN_ID },
-      ownerDeviceIds
-    ),
-  }));
+    // وحده يصل المصنّف والصفحة، فلا معرّف جديد يظهر في الواجهة.
+    const isOfficialAccount = Boolean(s.user_id) && s.user_id === ADMIN_ID;
+    return {
+      ...s,
+      user_name: s.user_id ? names[s.user_id] || "" : "",
+      is_official_account: isOfficialAccount,
+      is_indexing_bot: isIndexingBotSession(s),
+      identity: visitorIdentity(
+        { ...s, is_official_account: isOfficialAccount },
+        ownerDeviceIds
+      ),
+    };
+  });
   const humanSessions = annotated.filter(s => !s.is_indexing_bot);
   const indexingBots = annotated.length - humanSessions.length;
 
