@@ -18,7 +18,7 @@ function asArray(value) {
 
 function isMissingTableError(error) {
   const text = `${error?.message || ""} ${JSON.stringify(error?.payload || {})}`;
-  return /visitor_sessions|visitor_page_views|PGRST205|42P01|does not exist|Could not find the table/i.test(
+  return /PGRST205|42P01|does not exist|Could not find the table/i.test(
     text
   );
 }
