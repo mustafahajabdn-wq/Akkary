@@ -38,6 +38,7 @@ const ALLOWED_REST_TABLES = new Set([
   "stories",
   "villages",
   "visitor_page_views",
+  "visitor_searches",
   "visitor_sessions",
 ]);
 
@@ -169,7 +170,11 @@ function assertAllowedAdminRequest({ path, method, role, allowedPages }) {
     }
     // جلسات الزوار وصفحاتهم: قراءة فقط وللمدير الكامل فقط، فالصفحة
     // لا تكتب شيئاً والكتابة تتم بدوال RPC من المتصفح مباشرة.
-    if (tableName === "visitor_sessions" || tableName === "visitor_page_views") {
+    if (
+      tableName === "visitor_sessions" ||
+      tableName === "visitor_page_views" ||
+      tableName === "visitor_searches"
+    ) {
       if (!isFullAdmin) {
         fail(403, "Visitor analytics require a full admin role");
       }
