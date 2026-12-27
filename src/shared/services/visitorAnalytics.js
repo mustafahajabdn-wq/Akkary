@@ -214,15 +214,59 @@ export function trackVisitorContact(kind) {
   rpc("record_visitor_contact", { p_session_id: sessionId, p_kind: kind }).catch(() => {});
 }
 
-// نص بحث كتبه الزائر داخل الموقع، يُلحق بآخر صفحة في جلسته.
-export function trackVisitorSearch(text) {
+// نص بحث كتبه الزائر داخل الموقع مع عدد نتائجه، حتى تعرف الإدارة
+// أهم البحث والبحث بلا نتائج. قبل لصق SQL الجديد تفشل الدالة
+// الثلاثية بهدوء فنرجع للثنائية القديمة التي تحفظ النص وحده.
+export function trackVisitorSearch(text, resultsCount = -1) {
   const value = String(text || "").trim().slice(0, 200);
   if (!started || !sessionId || !value) return;
+  const count = Number.isFinite(Number(resultsCount))
+    ? Math.max(-1, Math.round(Number(resultsCount)))
+    : -1;
   const now = Date.now();
   if (value === lastSearchText && now - lastSearchAt < 10000) return;
   lastSearchText = value;
   lastSearchAt = now;
-  rpc("record_visitor_search", { p_session_id: sessionId, p_search_text: value }).catch(() => {});
+  rpc("record_visitor_search", {
+    p_session_id: sessionId,
+    p_search_text: value,
+    p_results_count: count,
+  })
+    .then(({ error }) => {
+      if (error) {
+        return rpc("record_visitor_search", {
+          p_session_id: sessionId,
+          p_search_text: value,
+        });
+      }
+      return null;
+    })
+    .catch(() => {});
+}
+
+// بلد الزائر ومدينته التقريبية من ترويسات Vercel عبر دالة موجودة،
+// بلا IP وبلا خدمة خارجية. عند غيابها يبقيان فارغين بهدوء.
+async function fetchVisitorGeo() {
+  try {
+    const controller =
+      typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller
+      ? window.setTimeout(() => controller.abort(), 1500)
+      : null;
+    const response = await fetch("/api/visitor-geo", {
+      headers: { Accept: "application/json" },
+      signal: controller?.signal,
+    });
+    if (timer) window.clearTimeout(timer);
+    if (!response.ok) return { country: "", city: "" };
+    const data = await response.json().catch(() => ({}));
+    return {
+      country: String(data?.country || "").trim().slice(0, 60),
+      city: String(data?.city || "").trim().slice(0, 80),
+    };
+  } catch {
+    return { country: "", city: "" };
+  }
 }
 
 export async function startVisitorAnalytics() {
@@ -261,6 +305,7 @@ export async function startVisitorAnalytics() {
     const standalone =
       window.matchMedia?.("(display-mode: standalone)")?.matches ||
       window.navigator.standalone === true;
+    const geo = await fetchVisitorGeo();
 
     meta = {
       id: createSessionId(),
@@ -284,11 +329,20 @@ export async function startVisitorAnalytics() {
             ? "standalone"
             : "browser",
         language: String(navigator.language || "").slice(0, 20),
+        country: geo.country,
+        city: geo.city,
         screen_width: Math.round(window.screen?.width || 0),
         screen_height: Math.round(window.screen?.height || 0),
       },
     };
     writeSessionMeta(meta);
+  } else if (!meta.payload.country && !meta.payload.city) {
+    // جلسة بدأت قبل تفعيل البلد/المدينة: عبّئهما مرة واحدة.
+    const geo = await fetchVisitorGeo();
+    if (geo.country || geo.city) {
+      meta = { ...meta, payload: { ...meta.payload, ...geo } };
+      writeSessionMeta(meta);
+    }
   }
 
   sessionId = meta.id;
