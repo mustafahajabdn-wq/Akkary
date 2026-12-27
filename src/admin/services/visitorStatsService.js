@@ -1,8 +1,11 @@
 import { adminGet, adminPost } from "./adminApi.js";
 import {
+  aggregateVisitorSearches,
   isIndexingBotSession,
   visitorIdentity,
 } from "../../shared/utils/visitorClassify.js";
+
+export { aggregateVisitorSearches };
 
 // قراءة جلسات الزوار للإدارة عبر الوكيل الخادمي نفسه. الجداول مغلقة
 // على الزوار (RLS بلا سياسات) فلا قراءة إلا من هنا. قبل لصق SQL
@@ -12,8 +15,11 @@ const PAGE_SIZE = 1000;
 const SESSION_COLUMNS =
   "id,device_id,user_id,source,referrer_host,utm_source,utm_medium,utm_campaign," +
   "landing_path,device_type,browser,os,in_app_browser,display_mode,language," +
-  "screen_width,screen_height,page_count,duration_seconds,phone_clicks," +
+  "country,city,screen_width,screen_height,page_count,duration_seconds,phone_clicks," +
   "whatsapp_clicks,started_at,last_seen_at";
+// قبل لصق SQL البلد/المدينة لا توجد الأعمدة الجديدة، فنرجع للأعمدة
+// القديمة بدل أن تبدو الصفحة غير مفعلة.
+const SESSION_COLUMNS_LEGACY = SESSION_COLUMNS.replace("country,city,", "");
 
 function asArray(value) {
   return Array.isArray(value) ? value : [];
@@ -149,17 +155,25 @@ export async function setVisitorOwnerDevice(deviceId, marked) {
 
 export async function getVisitorStats(period = "today") {
   const start = getBerlinPeriodStart(period);
-  const params = new URLSearchParams();
-  params.set("select", SESSION_COLUMNS);
-  params.set("order", "started_at.desc");
-  if (start) params.set("started_at", `gte.${start}`);
+  const sessionsPath = columns => {
+    const params = new URLSearchParams();
+    params.set("select", columns);
+    params.set("order", "started_at.desc");
+    if (start) params.set("started_at", `gte.${start}`);
+    return `/rest/v1/visitor_sessions?${params.toString()}`;
+  };
 
   let sessions;
   try {
-    sessions = await getAll(`/rest/v1/visitor_sessions?${params.toString()}`);
+    sessions = await getAll(sessionsPath(SESSION_COLUMNS));
   } catch (error) {
-    if (isMissingTableError(error)) return { notActivated: true };
-    throw error;
+    if (!isMissingTableError(error)) throw error;
+    try {
+      sessions = await getAll(sessionsPath(SESSION_COLUMNS_LEGACY));
+    } catch (legacyError) {
+      if (isMissingTableError(legacyError)) return { notActivated: true };
+      throw legacyError;
+    }
   }
 
   // أسماء المسجلين فقط؛ الزائر المجهول يبقى بلا اسم كما هو.
@@ -187,6 +201,45 @@ export async function getVisitorStats(period = "today") {
   }));
   const humanSessions = annotated.filter(s => !s.is_indexing_bot);
   const indexingBots = annotated.length - humanSessions.length;
+
+  // عمليات البحث لجلسات الفترة البشرية فقط، بلا علامات فهرسة وبلا
+  // جلسات «موسى». قبل لصق SQL الجديد لا جدول بحث، فنرجع لنصوص
+  // البحث القديمة في صفحات الجلسة بعدد نتائج غير معروف.
+  const searchableSessions = humanSessions.filter(
+    s => s.identity?.key !== "muse"
+  );
+  let searchRows = [];
+  if (searchableSessions.length) {
+    const ids = searchableSessions.map(s => s.id);
+    const chunks = [];
+    for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
+    try {
+      for (const chunk of chunks) {
+        searchRows.push(
+          ...(await getAll(
+            `/rest/v1/visitor_searches?select=session_id,search_text,results_count&session_id=in.(${chunk
+              .map(encodeURIComponent)
+              .join(",")})&order=created_at.desc`
+          ))
+        );
+      }
+    } catch {
+      searchRows = [];
+      try {
+        for (const chunk of chunks) {
+          const pages = await getAll(
+            `/rest/v1/visitor_page_views?select=session_id,search_text&search_text=neq.&session_id=in.(${chunk
+              .map(encodeURIComponent)
+              .join(",")})`
+          );
+          searchRows.push(
+            ...pages.map(page => ({ ...page, results_count: -1 }))
+          );
+        }
+      } catch {}
+    }
+  }
+  const searchStats = aggregateVisitorSearches(searchRows);
 
   const uniqueVisitors = new Set(
     humanSessions.map(s => s.device_id).filter(Boolean)
@@ -233,6 +286,15 @@ export async function getVisitorStats(period = "today") {
       s.in_app_browser ? "inapp" : s.display_mode === "standalone" ? "standalone" : "browser"
     ),
     byOs: countBy(humanSessions, s => s.os),
+    byCountry: countBy(
+      humanSessions.filter(s => String(s.country || "").trim()),
+      s => s.country
+    ),
+    byCity: countBy(
+      humanSessions.filter(s => String(s.city || "").trim()),
+      s => (s.country ? `${s.city}|${s.country}` : s.city)
+    ).slice(0, 15),
+    ...searchStats,
   };
 }
 
