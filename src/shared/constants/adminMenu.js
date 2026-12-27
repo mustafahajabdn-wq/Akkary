@@ -20,6 +20,12 @@ export function buildAdminProfileMenu(user, counts = {}) {
       show: canAccess("adminDashboard")
     },
     {
+      icon: "👣",
+      label: "الزوار",
+      action: "adminVisitors",
+      show: isFullAdmin
+    },
+    {
       icon: "⏳",
       label: "قيد المراجعة",
       action: "pending",
