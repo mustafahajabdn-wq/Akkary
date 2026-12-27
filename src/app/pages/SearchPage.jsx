@@ -1031,7 +1031,7 @@ export default function SearchPage({
 
     autoSearchPathRef.current = location.pathname;
     setQuery(autoQuery);
-    doSearch(autoQuery);
+    doSearch(autoQuery, { track: false });
   }, [location.pathname, allDistricts.length]);
 
   const suggestions = ["شقة للبيع في دمشق بلكون مصعد", "بيت عربي في حلب 3 غرف", "أرض سكنية 500 م في ريف دمشق", "شقة للإيجار في اللاذقية مفروش", "فيلا في ريف دمشق مع مسبح طابو أخضر", "شقة أو فيلا سوبر ديلوكس دمشق بين 150 و 250 متر", "شقة 3 غرف بدون مصعد للإيجار"];
@@ -1041,13 +1041,12 @@ export default function SearchPage({
     searchNoticeTimer = window.setTimeout(() => setNotice(null), 2500);
   }
 
-  async function doSearch(rawQuery) {
+  async function doSearch(rawQuery, options = {}) {
     const q = String(rawQuery || "").trim();
     if (!q) return;
     const seq = ++searchSeqRef.current;
 
     saveLastSearch(q);
-    trackVisitorSearch(q);
     setLastSearch(q);
     setLoading(true);
     setResults(null);
@@ -1082,6 +1081,9 @@ export default function SearchPage({
       setResults(final);
       setServerOffset(offset);
       setServerHasMore(hasMore);
+      // عدد النتائج المعروضة؛ الصفر دقيق، والكبير قد يتوقف عند
+      // حد الجلب الأول فهو حد أدنى لا مجموع نهائي.
+      if (options.track !== false) trackVisitorSearch(q, final.length);
       trackSearch(q, {
         results_count: final.length,
         city: pq.city || "",
