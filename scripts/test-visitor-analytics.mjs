@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import {
   classifyVisitorSource,
   isBotUserAgent,
+  isIndexingBotClient,
+  isIndexingBotSession,
   parseVisitorUserAgent,
   sanitizeVisitorPath,
   searchTextFromSearch,
+  visitorIdentity,
 } from "../src/shared/utils/visitorClassify.js";
 
 // المصدر: utm أولاً، ثم نطاق الإحالة، والمباشر عند غيابهما.
@@ -86,5 +89,45 @@ assert.equal(
 );
 assert.equal(searchTextFromSearch("?q=بيت+عربي"), "بيت عربي");
 assert.equal(searchTextFromSearch("?utm_source=google"), "");
+
+// علامة الفهرسة: المجموعة الصارمة مجتمعة فقط، والمرمّزة عند التسجيل.
+const indexingBot = {
+  device_type: "desktop",
+  os: "Linux",
+  screen_width: 800,
+  screen_height: 600,
+  page_count: 1,
+  duration_seconds: 0,
+  language: "en-US",
+  display_mode: "browser",
+};
+assert.equal(isIndexingBotSession(indexingBot), true);
+assert.equal(isIndexingBotSession({ ...indexingBot, duration_seconds: 30 }), false);
+assert.equal(isIndexingBotSession({ ...indexingBot, page_count: 4 }), false);
+assert.equal(isIndexingBotSession({ ...indexingBot, screen_width: 1920 }), false);
+assert.equal(isIndexingBotSession({ ...indexingBot, os: "Windows" }), false);
+assert.equal(isIndexingBotSession({ display_mode: "indexing_bot" }), true);
+assert.equal(isIndexingBotClient("Mozilla/5.0 Chrome/120", true), true);
+assert.equal(isIndexingBotClient("Mozilla/5.0 HeadlessChrome/120", false), true);
+assert.equal(isIndexingBotClient("Mozilla/5.0 Chrome/120", false), false);
+
+// الهوية: الوسم اليدوي يتقدم، وutm muse، والفهرسة، ثم الاستنتاج الضيق.
+assert.equal(
+  visitorIdentity({ device_id: "dev-1", ...indexingBot }, ["dev-1"]).label,
+  "أنت"
+);
+assert.equal(visitorIdentity({ utm_source: "muse" }, []).label, "موسى");
+assert.equal(visitorIdentity(indexingBot, []).label, "🤖 علامة فهرسة");
+const inferredYou = visitorIdentity(
+  { user_id: "u1", display_mode: "standalone", language: "ar-SY" },
+  []
+);
+assert.deepEqual([inferredYou.label, inferredYou.inferred], ["أنت", true]);
+const inferredMuse = visitorIdentity(
+  { user_id: "u1", language: "en-DE", screen_width: 384, screen_height: 832 },
+  []
+);
+assert.deepEqual([inferredMuse.label, inferredMuse.inferred], ["موسى", true]);
+assert.equal(visitorIdentity({ language: "ar", device_type: "mobile" }, []), null);
 
 console.log("visitor analytics tests passed");
