@@ -31,6 +31,7 @@ const AdminMatchOptoutsPage = lazy(() => import("./pages/AdminMatchOptoutsPage.j
 const AdminOwnershipReportsPage = lazy(() => import("./pages/AdminOwnershipReportsPage.jsx"));
 const AdminSupportPage = lazy(() => import("./pages/AdminSupportPage.jsx"));
 const AdminStoriesPage = lazy(() => import("./pages/AdminStoriesPage.jsx"));
+const AdminVisitorsPage = lazy(() => import("./pages/AdminVisitorsPage.jsx"));
 
 const ADMIN_COMPONENTS = {
   AdminDashboard,
@@ -58,6 +59,7 @@ const ADMIN_COMPONENTS = {
   AdminOwnershipReportsPage,
   AdminSupportPage,
   AdminStoriesPage,
+  AdminVisitorsPage,
 };
 
 function buildAdminElement(route, props) {
