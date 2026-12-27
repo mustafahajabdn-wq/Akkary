@@ -4,6 +4,7 @@ import {
   isIndexingBotSession,
   visitorIdentity,
 } from "../../shared/utils/visitorClassify.js";
+import { ADMIN_ID } from "../../shared/utils/env.js";
 
 export { aggregateVisitorSearches };
 
@@ -197,7 +198,12 @@ export async function getVisitorStats(period = "today") {
     ...s,
     user_name: s.user_id ? names[s.user_id] || "" : "",
     is_indexing_bot: isIndexingBotSession(s),
-    identity: visitorIdentity(s, ownerDeviceIds),
+    // الحساب الرسمي معروف بمعرّفه الموجود أصلاً في env.js؛ العلم
+    // وحده يصل المصنّف، فلا معرّف جديد يظهر في الواجهة.
+    identity: visitorIdentity(
+      { ...s, is_official_account: Boolean(s.user_id) && s.user_id === ADMIN_ID },
+      ownerDeviceIds
+    ),
   }));
   const humanSessions = annotated.filter(s => !s.is_indexing_bot);
   const indexingBots = annotated.length - humanSessions.length;
