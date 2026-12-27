@@ -60,6 +60,16 @@ function sourceKeyLabel(key) {
   return utm ? `${base} (${utm})` : base;
 }
 
+function countryLabel(code) {
+  const value = String(code || "").trim();
+  if (!value) return "";
+  try {
+    return new Intl.DisplayNames(["ar"], { type: "region" }).of(value.toUpperCase()) || value;
+  } catch {
+    return value;
+  }
+}
+
 function browserLabel(session) {
   if (session?.in_app_browser) {
     return IN_APP_LABELS[session.in_app_browser] || "داخل تطبيق آخر";
@@ -181,6 +191,77 @@ function Breakdown({ title, rows, labelOf, DC }) {
                   height: "100%",
                   width: `${Math.round((row.count / max) * 100)}%`,
                   background: C.primary,
+                  borderRadius: 99,
+                }}
+              />
+            </div>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+function SearchBreakdown({ title, rows, emptyText, DC, zero = false }) {
+  const max = Math.max(1, ...rows.map(row => (zero ? row.zeroCount : row.count)));
+  return (
+    <div
+      style={{
+        background: DC?.white || "#fff",
+        border: `1px solid ${zero ? "#FCD34D" : DC?.border || "#DDE8E1"}`,
+        borderRadius: 12,
+        padding: 12,
+        minWidth: 0,
+      }}
+    >
+      <div style={{ fontSize: 12, fontWeight: 900, color: DC?.text || "#173B29", marginBottom: 8 }}>
+        {title}
+      </div>
+      {rows.length === 0 ? (
+        <div style={{ fontSize: 11, color: DC?.text3 || "#64748B" }}>{emptyText}</div>
+      ) : (
+        rows.map(row => (
+          <div key={row.key} style={{ marginBottom: 7, minWidth: 0 }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                gap: 8,
+                fontSize: 11,
+                color: DC?.text || "#173B29",
+              }}
+            >
+              <span
+                style={{
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  minWidth: 0,
+                }}
+                dir="auto"
+                title={row.key}
+              >
+                «{row.key}»
+                {row.averageResults !== null && row.averageResults !== undefined
+                  ? ` • متوسط النتائج ${row.averageResults}`
+                  : ""}
+              </span>
+              <b>{zero ? row.zeroCount : row.count}</b>
+            </div>
+            <div
+              style={{
+                height: 6,
+                borderRadius: 99,
+                background: DC?.border || "#E2E8F0",
+                marginTop: 3,
+                overflow: "hidden",
+              }}
+            >
+              <div
+                style={{
+                  height: "100%",
+                  width: `${Math.round(((zero ? row.zeroCount : row.count) / max) * 100)}%`,
+                  background: zero ? "#D97706" : C.primary,
                   borderRadius: 99,
                 }}
               />
@@ -461,6 +542,38 @@ export default function AdminVisitorsPage({ setPage, DC, user }) {
                 DC={DC}
               />
               <Breakdown title="أنظمة التشغيل" rows={stats.byOs} labelOf={key => key} DC={DC} />
+              <Breakdown
+                title="🌍 البلدان"
+                rows={stats.byCountry || []}
+                labelOf={countryLabel}
+                DC={DC}
+              />
+              <Breakdown
+                title="🏙 المدن التقريبية"
+                rows={stats.byCity || []}
+                labelOf={key => {
+                  const [city, country] = String(key || "").split("|");
+                  return country ? `${city}، ${countryLabel(country)}` : city;
+                }}
+                DC={DC}
+              />
+              <SearchBreakdown
+                title={`🔎 أهم البحث داخل الموقع (${stats.totalSearches || 0})`}
+                rows={stats.topSearches || []}
+                emptyText="لا بحث مسجل في هذه الفترة بعد"
+                DC={DC}
+              />
+              <SearchBreakdown
+                title={`🚫 بحث بلا نتائج (${stats.zeroTotal || 0})`}
+                rows={stats.zeroSearches || []}
+                emptyText="لا بحث بلا نتائج في هذه الفترة"
+                DC={DC}
+                zero
+              />
+            </div>
+            <div style={{ fontSize: 10, color: DC?.text3 || "#64748B", marginBottom: 14, lineHeight: 1.8 }}>
+              البحث بلا علامات فهرسة وبلا جلسات «موسى». المدينة تقريبية وقد تكون
+              مدينة مزود الاتصال لا الزائر، ولا يُحفظ IP.
             </div>
 
             <div style={{ fontSize: 13, fontWeight: 900, color: DC?.text || "#173B29", marginBottom: 8 }}>
@@ -548,6 +661,9 @@ export default function AdminVisitorsPage({ setPage, DC, user }) {
                         {session.display_mode === "standalone" ? " • التطبيق المثبت" : ""}
                         {session.screen_width
                           ? ` • شاشة ${session.screen_width}×${session.screen_height}`
+                          : ""}
+                        {session.country || session.city
+                          ? ` • 🌍 ${[session.city, countryLabel(session.country)].filter(Boolean).join("، ")}`
                           : ""}
                         <br />
                         {session.page_count || 0} صفحة • بقي {formatDuration(session.duration_seconds)}
