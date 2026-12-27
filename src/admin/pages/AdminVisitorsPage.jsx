@@ -3,7 +3,12 @@ import { Navigate } from "react-router-dom";
 import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import { C } from "../../shared/constants/colors.js";
 import { S } from "../../shared/styles/primitives.js";
-import { getVisitorStats, getVisitorSessionPages } from "../services/visitorStatsService.js";
+import {
+  getVisitorStats,
+  getVisitorSessionPages,
+  setVisitorOwnerDevice,
+} from "../services/visitorStatsService.js";
+import { getAnonymousDeviceId } from "../../shared/utils/deviceId.js";
 
 // صفحة الزوار للإدارة الكاملة فقط: من أين جاء الزائر، وأين دخل،
 // وبأي جهاز ومتصفح، وكم صفحة زار وكم بقي، وهل نقر هاتفاً أو واتساب.
@@ -72,17 +77,52 @@ function formatDuration(seconds) {
   return `${hours} ساعة و${minutes % 60} دقيقة`;
 }
 
+// توقيت ألمانيا والأشهر والأرقام بالإنجليزية كما طلب مصطفى:
+// 27 Dec, 10:12 AM بأرقام لاتينية دائماً.
 function formatTime(value) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString("ar-SY", {
-    day: "numeric",
-    month: "short",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: "Asia/Damascus",
-  });
+  return date
+    .toLocaleString("en-GB", {
+      day: "numeric",
+      month: "short",
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+      timeZone: "Europe/Berlin",
+    })
+    .replace(/\b(am|pm)\b/i, match => match.toUpperCase());
+}
+
+const IDENTITY_STYLES = {
+  you: { background: "#ECFDF5", color: "#065F46", border: "#6EE7B7" },
+  muse: { background: "#EFF6FF", color: "#1D4ED8", border: "#93C5FD" },
+  indexing_bot: { background: "#FFFBEB", color: "#92400E", border: "#FCD34D" },
+};
+
+function IdentityChip({ identity }) {
+  if (!identity) return null;
+  const style = IDENTITY_STYLES[identity.key] || IDENTITY_STYLES.you;
+  return (
+    <span
+      style={{
+        display: "inline-block",
+        background: style.background,
+        color: style.color,
+        border: `1px solid ${style.border}`,
+        borderRadius: 99,
+        padding: "1px 9px",
+        fontSize: 11,
+        fontWeight: 900,
+        marginInlineEnd: 6,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {identity.label}
+      {identity.inferred ? " (استنتاج)" : ""}
+    </span>
+  );
 }
 
 function Breakdown({ title, rows, labelOf, DC }) {
@@ -160,6 +200,14 @@ export default function AdminVisitorsPage({ setPage, DC, user }) {
   const [openSessionId, setOpenSessionId] = useState("");
   const [sessionPages, setSessionPages] = useState({});
   const [pagesLoading, setPagesLoading] = useState("");
+  const [markingDevice, setMarkingDevice] = useState(false);
+  const [currentDeviceId] = useState(() => {
+    try {
+      return getAnonymousDeviceId();
+    } catch {
+      return "";
+    }
+  });
 
   const load = useCallback(async nextPeriod => {
     setLoading(true);
@@ -200,6 +248,24 @@ export default function AdminVisitorsPage({ setPage, DC, user }) {
 
   const totals = stats?.totals;
   const sessions = stats?.sessions || [];
+  const currentDeviceMarked = Boolean(
+    currentDeviceId && (stats?.ownerDeviceIds || []).includes(currentDeviceId)
+  );
+
+  async function toggleCurrentDeviceMark() {
+    if (!currentDeviceId || markingDevice) return;
+    setMarkingDevice(true);
+    setError("");
+    try {
+      await setVisitorOwnerDevice(currentDeviceId, !currentDeviceMarked);
+      await load(period);
+    } catch (markError) {
+      console.warn("[AdminVisitors] mark device failed", markError);
+      setError("تعذر حفظ وسم هذا الجهاز. جرّب مرة أخرى.");
+    } finally {
+      setMarkingDevice(false);
+    }
+  }
 
   return (
     <div style={S.pageShell(DC)}>
@@ -259,6 +325,42 @@ export default function AdminVisitorsPage({ setPage, DC, user }) {
           </button>
         </div>
 
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            flexWrap: "wrap",
+            marginBottom: 12,
+          }}
+        >
+          <button
+            onClick={() => void toggleCurrentDeviceMark()}
+            disabled={!currentDeviceId || markingDevice}
+            style={{
+              border: `1px solid ${currentDeviceMarked ? "#6EE7B7" : DC?.border || "#DDE8E1"}`,
+              background: currentDeviceMarked ? "#ECFDF5" : DC?.white || "#fff",
+              color: currentDeviceMarked ? "#065F46" : DC?.text || "#173B29",
+              borderRadius: 99,
+              padding: "7px 14px",
+              fontFamily: "inherit",
+              fontSize: 12,
+              fontWeight: 900,
+              cursor: markingDevice ? "wait" : "pointer",
+            }}
+          >
+            {markingDevice
+              ? "⏳ جارٍ الحفظ..."
+              : currentDeviceMarked
+                ? "✓ هذا جهازي — جلساته تظهر «أنت» (اضغط للإلغاء)"
+                : "📱 هذا جهازي"}
+          </button>
+          <span style={{ fontSize: 10, color: DC?.text3 || "#64748B" }}>
+            اضغطه في كل متصفح أو تطبيق تستعمله، فتظهر جلسات ذلك الجهاز «أنت».
+            الأوقات بتوقيت ألمانيا.
+          </span>
+        </div>
+
         {error ? (
           <div
             role="alert"
@@ -301,6 +403,7 @@ export default function AdminVisitorsPage({ setPage, DC, user }) {
             >
               {[
                 ["الجلسات", totals.sessions],
+                ["🤖 علامات فهرسة", totals.indexingBots || 0],
                 ["زوار فريدون", totals.uniqueVisitors],
                 ["منها مسجلون", totals.registered],
                 ["صفحات شوهدت", totals.pageViews],
@@ -361,7 +464,11 @@ export default function AdminVisitorsPage({ setPage, DC, user }) {
             </div>
 
             <div style={{ fontSize: 13, fontWeight: 900, color: DC?.text || "#173B29", marginBottom: 8 }}>
-              الجلسات ({sessions.length}) — اضغط جلسة لترى صفحاتها
+              الجلسات ({totals.sessions})
+              {totals.indexingBots
+                ? ` + 🤖 علامات فهرسة (${totals.indexingBots})`
+                : ""}{" "}
+              — اضغط جلسة لترى صفحاتها
             </div>
             {sessions.length === 0 ? (
               <div
@@ -417,6 +524,7 @@ export default function AdminVisitorsPage({ setPage, DC, user }) {
                         }}
                       >
                         <span>
+                          <IdentityChip identity={session.identity} />
                           {sourceLabel(session)} ←{" "}
                           <span dir="ltr" style={{ unicodeBidi: "embed" }}>
                             {session.landing_path || "/"}
@@ -446,9 +554,15 @@ export default function AdminVisitorsPage({ setPage, DC, user }) {
                         {session.phone_clicks ? ` • 📞 ${session.phone_clicks}` : ""}
                         {session.whatsapp_clicks ? ` • 💬 ${session.whatsapp_clicks}` : ""}
                         {" • "}
-                        {session.user_id
-                          ? `مسجل${session.user_name ? `: ${session.user_name}` : ""}`
-                          : "زائر مجهول"}
+                        {session.identity
+                          ? session.identity.key === "indexing_bot"
+                            ? "علامة فهرسة، لا تُحسب زائراً"
+                            : `${session.identity.label}${session.identity.inferred ? " (استنتاج)" : ""}${
+                                session.user_name ? ` • مسجل: ${session.user_name}` : ""
+                              }`
+                          : session.user_id
+                            ? `مسجل${session.user_name ? `: ${session.user_name}` : ""}`
+                            : "زائر مجهول"}
                         {session.utm_campaign ? ` • حملة: ${session.utm_campaign}` : ""}
                         <span style={{ float: "left" }}>{open ? "▲" : "▼"}</span>
                       </div>
