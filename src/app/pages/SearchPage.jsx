@@ -14,6 +14,7 @@ import { trackSearch } from "../../shared/services/metaPixel.js";
 import { trackVisitorSearch } from "../../shared/services/visitorAnalytics.js";
 import { getCategoryTypeQueryText } from "../../shared/seo/categoryTypeSlugs.js";
 import { normalizeCategoryGroup } from "../../shared/utils/categoryGroups.js";
+import { extractSearchPrice } from "../../shared/utils/searchPrice.js";
 
 // ══════════════════════════════════════════════════════════════
 //  ثوابت وخرائط
@@ -265,56 +266,6 @@ function extractFloor(text) {
   if (/(?:اخر طابق|آخر طابق|الاخير|الأخير)/.test(n)) return 99; // رمز الطابق الأخير
   return null;
 }
-function priceUnitMultiplier(token = "") {
-  const n = norm(token);
-  if (/(?:مليار|مليارات)(?=$|\s)/.test(n)) return 1_000_000_000;
-  if (/(?:مليون|ملايين)(?=$|\s)/.test(n) || /\dم$/.test(n) || /(?:^|\s)م$/.test(n)) return 1_000_000;
-  if (/(?:الف|k|ك)(?=$|\s)/.test(n)) return 1000;
-  return 1;
-}
-function parseNumberWithUnit(token, inheritedMultiplier = 1) {
-  const n = norm(token);
-  const m = n.match(/(\d+(?:\.\d+)?)/);
-  if (!m) return null;
-  const value = +m[1];
-  const multiplier = priceUnitMultiplier(n);
-  if (multiplier !== 1) return value * multiplier;
-  if (inheritedMultiplier !== 1) return value * inheritedMultiplier;
-  return value >= 1000 ? value : null;
-}
-function extractPrice(text) {
-  // أرقام المساحة والهاتف والأسهم والسنوات ليست أسعاراً.
-  const n = removeAreaPhrases(text)
-    .replace(/0\d{3,}/g, " ")
-    .replace(/\d+(?:\.\d+)?\s*(?:سهم|اسهم)(?=$|\s)/g, " ")
-    .replace(/(?:^|\s)(?:19|20)\d{2}(?=$|\s)/g, " ");
-  const token = "([0-9]+(?:\\.[0-9]+)?\\s*(?:مليار|مليارات|مليون|ملايين|الف|k|ك|م)?)";
-  let m = n.match(new RegExp(`بين\\s*${token}\\s*(?:و|الى|حتى)\\s*${token}`));
-  if (m) {
-    const minMultiplier = priceUnitMultiplier(m[1]);
-    const maxMultiplier = priceUnitMultiplier(m[2]);
-    return {
-      min: parseNumberWithUnit(m[1], maxMultiplier),
-      max: parseNumberWithUnit(m[2], minMultiplier),
-      exact: null, minExclusive: false, maxExclusive: false
-    };
-  }
-  const lower = n.match(new RegExp(`(اكثر من|فوق|على الاقل)\\s*${token}`));
-  const upper = n.match(new RegExp(`(اقل من|تحت|حتى)\\s*${token}`));
-  if (lower || upper) return {
-    min: lower ? parseNumberWithUnit(lower[2]) : null,
-    max: upper ? parseNumberWithUnit(upper[2]) : null,
-    exact: null,
-    minExclusive: !!lower && lower[1] !== "على الاقل",
-    maxExclusive: !!upper && upper[1] !== "حتى"
-  };
-  const withUnit = n.match(new RegExp(token));
-  if (withUnit && priceUnitMultiplier(withUnit[1]) !== 1) {
-    return { min: null, max: null, exact: parseNumberWithUnit(withUnit[1]), minExclusive: false, maxExclusive: false };
-  }
-  const plain = n.match(/\d{4,}(?:\.\d+)?/);
-  return { min: null, max: null, exact: plain ? +plain[0] : null, minExclusive: false, maxExclusive: false };
-}
 function detectCurrency(text) {
   if (/دولار|usd|\$/i.test(String(text))) return "USD";
   if (/ليره|syp/i.test(norm(text))) return "SYP";
@@ -478,7 +429,8 @@ function parseQuery(query, allDistrictNames = []) {
     rooms: extractRooms(clean),
     baths: extractBaths(clean),
     floor: extractFloor(clean),
-    price: extractPrice(clean),
+    // حذف عبارات المساحة أولاً حتى لا تُقرأ المساحة سعراً.
+    price: extractSearchPrice(removeAreaPhrases(clean)),
     features: feats.included,
     excludedFeatures: feats.excluded,
     phoneQuery,
