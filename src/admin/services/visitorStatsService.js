@@ -1,5 +1,8 @@
-import { adminGet } from "./adminApi.js";
-import { getPeriodStart } from "./engagementStatsService.js";
+import { adminGet, adminPost } from "./adminApi.js";
+import {
+  isIndexingBotSession,
+  visitorIdentity,
+} from "../../shared/utils/visitorClassify.js";
 
 // قراءة جلسات الزوار للإدارة عبر الوكيل الخادمي نفسه. الجداول مغلقة
 // على الزوار (RLS بلا سياسات) فلا قراءة إلا من هنا. قبل لصق SQL
@@ -47,8 +50,105 @@ function countBy(rows, keyOf) {
     .sort((a, b) => b.count - a.count);
 }
 
+// بداية الفترة بتوقيت ألمانيا Europe/Berlin كما طلب مصطفى، مع
+// مراعاة التوقيت الصيفي: منتصف ليل برلين لليوم المطلوب محوّلاً UTC.
+function berlinMidnightUtc(year, month, day) {
+  let guess = Date.UTC(year, month - 1, day);
+  for (let i = 0; i < 3; i += 1) {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/Berlin",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(new Date(guess));
+    const value = type => Number(parts.find(part => part.type === type)?.value || 0);
+    const shownAsUtc = Date.UTC(
+      value("year"),
+      value("month") - 1,
+      value("day"),
+      value("hour"),
+      value("minute"),
+      value("second")
+    );
+    const target = Date.UTC(year, month - 1, day);
+    const next = guess + (target - shownAsUtc);
+    if (next === guess) break;
+    guess = next;
+  }
+  return guess;
+}
+
+export function getBerlinPeriodStart(period, now = new Date()) {
+  const daysBack = period === "today" ? 0 : period === "week" ? 6 : period === "month" ? 29 : null;
+  if (daysBack === null) return "";
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Berlin",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const value = type => Number(parts.find(part => part.type === type)?.value || 0);
+  const startDay = new Date(
+    Date.UTC(value("year"), value("month") - 1, value("day") - daysBack)
+  );
+  return new Date(
+    berlinMidnightUtc(
+      startDay.getUTCFullYear(),
+      startDay.getUTCMonth() + 1,
+      startDay.getUTCDate()
+    )
+  ).toISOString();
+}
+
+// أجهزة مصطفى الموسومة بزر «هذا جهازي» محفوظة في إعدادات الإدارة
+// الموجودة app_settings بلا SQL جديد، قائمة JSON من معرّفات الجهاز
+// العشوائية نفسها المستعملة في التتبع.
+const OWNER_DEVICES_KEY = "visitor_owner_device_ids";
+
+function parseOwnerDeviceIds(value) {
+  try {
+    const parsed = typeof value === "string" ? JSON.parse(value) : value;
+    return Array.isArray(parsed)
+      ? [...new Set(parsed.map(id => String(id || "")).filter(Boolean))]
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function getVisitorOwnerDeviceIds() {
+  try {
+    const rows = asArray(
+      await adminGet(
+        `/rest/v1/app_settings?key=eq.${OWNER_DEVICES_KEY}&select=value`,
+        []
+      )
+    );
+    return parseOwnerDeviceIds(rows[0]?.value);
+  } catch {
+    return [];
+  }
+}
+
+export async function setVisitorOwnerDevice(deviceId, marked) {
+  const current = await getVisitorOwnerDeviceIds();
+  const next = marked
+    ? [...new Set([...current, String(deviceId || "")].filter(Boolean))]
+    : current.filter(id => id !== String(deviceId || ""));
+  await adminPost(
+    "/rest/v1/app_settings?on_conflict=key",
+    { key: OWNER_DEVICES_KEY, value: JSON.stringify(next) },
+    { prefer: "resolution=merge-duplicates,return=minimal", responseType: "none" }
+  );
+  return next;
+}
+
 export async function getVisitorStats(period = "today") {
-  const start = getPeriodStart(period);
+  const start = getBerlinPeriodStart(period);
   const params = new URLSearchParams();
   params.set("select", SESSION_COLUMNS);
   params.set("order", "started_at.desc");
@@ -76,39 +176,63 @@ export async function getVisitorStats(period = "today") {
     } catch {}
   }
 
-  const uniqueVisitors = new Set(sessions.map(s => s.device_id).filter(Boolean)).size;
-  const totalDuration = sessions.reduce(
+  // علامات الفهرسة تبقى ظاهرة في القائمة موسومة، لكنها لا تدخل
+  // إجمالي الجلسات ولا الزوار الفريدين ولا بقية الملخصات.
+  const ownerDeviceIds = await getVisitorOwnerDeviceIds();
+  const annotated = sessions.map(s => ({
+    ...s,
+    user_name: s.user_id ? names[s.user_id] || "" : "",
+    is_indexing_bot: isIndexingBotSession(s),
+    identity: visitorIdentity(s, ownerDeviceIds),
+  }));
+  const humanSessions = annotated.filter(s => !s.is_indexing_bot);
+  const indexingBots = annotated.length - humanSessions.length;
+
+  const uniqueVisitors = new Set(
+    humanSessions.map(s => s.device_id).filter(Boolean)
+  ).size;
+  const totalDuration = humanSessions.reduce(
     (sum, s) => sum + Math.max(0, Number(s.duration_seconds || 0)),
     0
   );
 
   return {
     notActivated: false,
-    sessions: sessions.map(s => ({ ...s, user_name: s.user_id ? names[s.user_id] || "" : "" })),
+    sessions: annotated,
+    ownerDeviceIds,
     totals: {
-      sessions: sessions.length,
+      sessions: humanSessions.length,
+      indexingBots,
       uniqueVisitors,
-      registered: sessions.filter(s => s.user_id).length,
-      pageViews: sessions.reduce((sum, s) => sum + Math.max(0, Number(s.page_count || 0)), 0),
-      averageDuration: sessions.length ? Math.round(totalDuration / sessions.length) : 0,
-      phoneClicks: sessions.reduce((sum, s) => sum + Math.max(0, Number(s.phone_clicks || 0)), 0),
-      whatsappClicks: sessions.reduce(
+      registered: humanSessions.filter(s => s.user_id).length,
+      pageViews: humanSessions.reduce(
+        (sum, s) => sum + Math.max(0, Number(s.page_count || 0)),
+        0
+      ),
+      averageDuration: humanSessions.length
+        ? Math.round(totalDuration / humanSessions.length)
+        : 0,
+      phoneClicks: humanSessions.reduce(
+        (sum, s) => sum + Math.max(0, Number(s.phone_clicks || 0)),
+        0
+      ),
+      whatsappClicks: humanSessions.reduce(
         (sum, s) => sum + Math.max(0, Number(s.whatsapp_clicks || 0)),
         0
       ),
     },
-    bySource: countBy(sessions, s =>
+    bySource: countBy(humanSessions, s =>
       s.utm_source ? `${s.source}|${s.utm_source}` : s.source
     ),
-    byLanding: countBy(sessions, s => s.landing_path).slice(0, 10),
-    byDevice: countBy(sessions, s => s.device_type),
-    byBrowser: countBy(sessions, s =>
+    byLanding: countBy(humanSessions, s => s.landing_path).slice(0, 10),
+    byDevice: countBy(humanSessions, s => s.device_type),
+    byBrowser: countBy(humanSessions, s =>
       s.in_app_browser ? `inapp:${s.in_app_browser}` : s.browser || "—"
     ),
-    byDisplayMode: countBy(sessions, s =>
+    byDisplayMode: countBy(humanSessions, s =>
       s.in_app_browser ? "inapp" : s.display_mode === "standalone" ? "standalone" : "browser"
     ),
-    byOs: countBy(sessions, s => s.os),
+    byOs: countBy(humanSessions, s => s.os),
   };
 }
 
