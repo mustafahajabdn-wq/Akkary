@@ -114,6 +114,67 @@ export function sanitizeVisitorPath(pathname = "/", search = "") {
   return (path + (query ? `?${query}` : "")).slice(0, 300);
 }
 
+// كشف بوت الفهرسة عند التسجيل: متصفح آلي يقوده webdriver أو
+// Headless في وكيل المستخدم. يُرمّز في display_mode بقيمة
+// indexing_bot حتى يظهر في الإدارة «علامة فهرسة» لا زائراً عادياً.
+export function isIndexingBotClient(userAgent = "", webdriver = false) {
+  return webdriver === true || /headless/i.test(String(userAgent || ""));
+}
+
+// وسم جلسة محفوظة بأنها علامة فهرسة من حقولها فقط، بمجموعة صارمة
+// مجتمعة حتى لا يُوسم زائر Linux حقيقي تصفح فعلاً: حاسوب + Linux +
+// شاشة 800×600 الافتراضية للآلي + صفحة واحدة + مدة 0. لغة en-US
+// عامل مساعد يقوّي الوسم ولا يُشترط وحده. والمرمّزة عند التسجيل
+// بـdisplay_mode=indexing_bot موسومة قطعاً.
+export function isIndexingBotSession(session = {}) {
+  if (String(session.display_mode || "") === "indexing_bot") return true;
+  const strictCombo =
+    String(session.device_type || "") === "desktop" &&
+    String(session.os || "") === "Linux" &&
+    Number(session.screen_width || 0) === 800 &&
+    Number(session.screen_height || 0) === 600 &&
+    Number(session.page_count || 0) <= 1 &&
+    Number(session.duration_seconds || 0) === 0;
+  if (!strictCombo) return false;
+  const language = String(session.language || "").toLowerCase();
+  return !language || language.startsWith("en");
+}
+
+// تمييز الأشخاص في صفحة الزوار: جهاز موسوم يدوياً بزر «هذا جهازي»
+// هو «أنت» ويتقدم على كل استنتاج، وutm_source=muse هو «موسى»،
+// وبوت الفهرسة «علامة فهرسة». وقبل الوسم استنتاج ضيق لجلسات اليوم:
+// التطبيق المثبت المسجل بالعربية «أنت»، والمتصفح المسجل en-DE
+// بشاشة 384×832 «موسى»، ويُعرض معهما أنه استنتاج حتى يصححه الوسم.
+export function visitorIdentity(session = {}, ownerDeviceIds = []) {
+  const owners = new Set((ownerDeviceIds || []).map(id => String(id || "")));
+  if (session.device_id && owners.has(String(session.device_id))) {
+    return { key: "you", label: "أنت", inferred: false };
+  }
+  if (String(session.utm_source || "").trim().toLowerCase() === "muse") {
+    return { key: "muse", label: "موسى", inferred: false };
+  }
+  if (isIndexingBotSession(session)) {
+    return { key: "indexing_bot", label: "🤖 علامة فهرسة", inferred: false };
+  }
+  const language = String(session.language || "").toLowerCase();
+  if (
+    session.user_id &&
+    String(session.display_mode || "") === "standalone" &&
+    language.startsWith("ar")
+  ) {
+    return { key: "you", label: "أنت", inferred: true };
+  }
+  if (
+    session.user_id &&
+    language === "en-de" &&
+    Number(session.screen_width || 0) === 384 &&
+    Number(session.screen_height || 0) === 832
+  ) {
+    return { key: "muse", label: "موسى", inferred: true };
+  }
+  return null;
+}
+
 export function searchTextFromSearch(search = "") {
   try {
     const params = new URLSearchParams(String(search || ""));
