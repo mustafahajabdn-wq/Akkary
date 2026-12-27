@@ -4,6 +4,7 @@ import { registerSW } from "virtual:pwa-register";
 import App from "./App.jsx";
 import { installGlobalErrorLogger } from "../shared/services/errorLogger.js";
 import { startVisitorPresence } from "../shared/services/visitorPresence.js";
+import { startVisitorAnalytics } from "../shared/services/visitorAnalytics.js";
 import { shouldStartVisitorPresence } from "../shared/utils/realtimePolicy.js";
 import { startCacheVersionWatcher } from "../shared/services/cacheVersionService.js";
 import { installAddPageDraftDebounce } from "../shared/utils/addPageDraftDebounce.js";
@@ -46,7 +47,10 @@ if (typeof window !== "undefined") {
 installGlobalErrorLogger();
 
 if (typeof window !== "undefined" && shouldStartVisitorPresence()) {
-  const startPresence = () => startVisitorPresence();
+  const startPresence = () => {
+    startVisitorPresence();
+    void startVisitorAnalytics();
+  };
 
   if (typeof window.requestIdleCallback === "function") {
     window.requestIdleCallback(startPresence, { timeout: 2500 });
