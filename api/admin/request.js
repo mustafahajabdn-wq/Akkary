@@ -37,6 +37,8 @@ const ALLOWED_REST_TABLES = new Set([
   "saved_searches",
   "stories",
   "villages",
+  "visitor_page_views",
+  "visitor_sessions",
 ]);
 
 const ALLOWED_RPC = new Set([
@@ -164,6 +166,16 @@ function assertAllowedAdminRequest({ path, method, role, allowedPages }) {
     // أحداث الأجهزة المجهولة: قراءة للإدارة، والكتابة للمدير الكامل فقط.
     if (tableName === "listing_engagement_events" && upperMethod !== "GET" && !isFullAdmin) {
       fail(403, "Engagement events are read-only");
+    }
+    // جلسات الزوار وصفحاتهم: قراءة فقط وللمدير الكامل فقط، فالصفحة
+    // لا تكتب شيئاً والكتابة تتم بدوال RPC من المتصفح مباشرة.
+    if (tableName === "visitor_sessions" || tableName === "visitor_page_views") {
+      if (!isFullAdmin) {
+        fail(403, "Visitor analytics require a full admin role");
+      }
+      if (upperMethod !== "GET") {
+        fail(405, "Visitor analytics are read-only");
+      }
     }
     // الحالات: إشراف المدير الكامل فقط، قراءة وحذفاً.
     if (tableName === "stories" && !isFullAdmin) {
