@@ -11,6 +11,7 @@ import { getCurrentUserId } from "../services/authService.js";
 import { findSavedSearchByQuery, insertSavedSearch } from "../services/savedSearchService.js";
 import { S, mergeStyles } from "../../shared/styles/primitives.js";
 import { trackSearch } from "../../shared/services/metaPixel.js";
+import { trackVisitorSearch } from "../../shared/services/visitorAnalytics.js";
 import { getCategoryTypeQueryText } from "../../shared/seo/categoryTypeSlugs.js";
 import { normalizeCategoryGroup } from "../../shared/utils/categoryGroups.js";
 
@@ -1046,6 +1047,7 @@ export default function SearchPage({
     const seq = ++searchSeqRef.current;
 
     saveLastSearch(q);
+    trackVisitorSearch(q);
     setLastSearch(q);
     setLoading(true);
     setResults(null);
