@@ -144,7 +144,10 @@ export function isIndexingBotSession(session = {}) {
 // هو «أنت» ويتقدم على كل استنتاج، وutm_source=muse هو «موسى»،
 // وبوت الفهرسة «علامة فهرسة». وقبل الوسم استنتاج ضيق لجلسات اليوم:
 // التطبيق المثبت المسجل بالعربية «أنت»، والمتصفح المسجل en-DE
-// بشاشة 384×832 «موسى»، ويُعرض معهما أنه استنتاج حتى يصححه الوسم.
+// بشاشة 384×832 «موسى»، وجلسة الحساب الرسمي «طابو أخضر» من حاسوب
+// Linux «موسى» لأن متصفح Muse السحابي كذلك، ويُعرض معها أنه
+// استنتاج حتى يصححه الوسم. زائر Linux المجهول أو مسجل عادي لا
+// يدخل هذا الاستنتاج أبداً.
 export function visitorIdentity(session = {}, ownerDeviceIds = []) {
   const owners = new Set((ownerDeviceIds || []).map(id => String(id || "")));
   if (session.device_id && owners.has(String(session.device_id))) {
@@ -169,6 +172,13 @@ export function visitorIdentity(session = {}, ownerDeviceIds = []) {
     language === "en-de" &&
     Number(session.screen_width || 0) === 384 &&
     Number(session.screen_height || 0) === 832
+  ) {
+    return { key: "muse", label: "موسى", inferred: true };
+  }
+  if (
+    session.is_official_account === true &&
+    String(session.device_type || "") === "desktop" &&
+    String(session.os || "") === "Linux"
   ) {
     return { key: "muse", label: "موسى", inferred: true };
   }
