@@ -40,6 +40,10 @@
       "destination": "/api/add-whatsapp?config=1"
     },
     {
+      "source": "/api/visitor-geo",
+      "destination": "/api/add-whatsapp?geo=1"
+    },
+    {
       "source": "/sitemap.xml",
       "destination": "/api/sitemap.xml"
     },
