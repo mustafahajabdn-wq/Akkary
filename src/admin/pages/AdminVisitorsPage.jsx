@@ -111,7 +111,20 @@ const IDENTITY_STYLES = {
   indexing_bot: { background: "#FFFBEB", color: "#92400E", border: "#FCD34D" },
 };
 
-function IdentityChip({ identity }) {
+// جلسة الحساب الرسمي تُعرض كما طلب مصطفى حرفياً: «طابو أخضر
+// (موسى)» لجلستي و«طابو أخضر (مصطفى)» لجلسته، و«(موسى، استنتاج)»
+// عند الاستنتاج، بدل «مسجل: طابو أخضر» مع وسم منفصل.
+function officialIdentityLabel(session) {
+  if (!session?.is_official_account) return "";
+  const identity = session.identity;
+  if (!identity || identity.key === "indexing_bot") return "";
+  const person = identity.key === "muse" ? "موسى" : "مصطفى";
+  return identity.inferred
+    ? `طابو أخضر (${person}، استنتاج)`
+    : `طابو أخضر (${person})`;
+}
+
+function IdentityChip({ identity, label }) {
   if (!identity) return null;
   const style = IDENTITY_STYLES[identity.key] || IDENTITY_STYLES.you;
   return (
@@ -129,8 +142,7 @@ function IdentityChip({ identity }) {
         whiteSpace: "nowrap",
       }}
     >
-      {identity.label}
-      {identity.inferred ? " (استنتاج)" : ""}
+      {label || `${identity.label}${identity.inferred ? " (استنتاج)" : ""}`}
     </span>
   );
 }
@@ -637,7 +649,10 @@ export default function AdminVisitorsPage({ setPage, DC, user }) {
                         }}
                       >
                         <span>
-                          <IdentityChip identity={session.identity} />
+                          <IdentityChip
+                            identity={session.identity}
+                            label={officialIdentityLabel(session)}
+                          />
                           {sourceLabel(session)} ←{" "}
                           <span dir="ltr" style={{ unicodeBidi: "embed" }}>
                             {session.landing_path || "/"}
@@ -670,15 +685,17 @@ export default function AdminVisitorsPage({ setPage, DC, user }) {
                         {session.phone_clicks ? ` • 📞 ${session.phone_clicks}` : ""}
                         {session.whatsapp_clicks ? ` • 💬 ${session.whatsapp_clicks}` : ""}
                         {" • "}
-                        {session.identity
-                          ? session.identity.key === "indexing_bot"
-                            ? "علامة فهرسة، لا تُحسب زائراً"
-                            : `${session.identity.label}${session.identity.inferred ? " (استنتاج)" : ""}${
-                                session.user_name ? ` • مسجل: ${session.user_name}` : ""
-                              }`
-                          : session.user_id
-                            ? `مسجل${session.user_name ? `: ${session.user_name}` : ""}`
-                            : "زائر مجهول"}
+                        {officialIdentityLabel(session)
+                          ? officialIdentityLabel(session)
+                          : session.identity
+                            ? session.identity.key === "indexing_bot"
+                              ? "علامة فهرسة، لا تُحسب زائراً"
+                              : `${session.identity.label}${session.identity.inferred ? " (استنتاج)" : ""}${
+                                  session.user_name ? ` • مسجل: ${session.user_name}` : ""
+                                }`
+                            : session.user_id
+                              ? `مسجل${session.user_name ? `: ${session.user_name}` : ""}`
+                              : "زائر مجهول"}
                         {session.utm_campaign ? ` • حملة: ${session.utm_campaign}` : ""}
                         <span style={{ float: "left" }}>{open ? "▲" : "▼"}</span>
                       </div>
