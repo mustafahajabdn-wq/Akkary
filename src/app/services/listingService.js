@@ -4,6 +4,7 @@ import { getCachedAuthUser } from "../../shared/services/sessionCacheService.js"
 import { removeListingMediaUrls } from "./mediaService.js";
 import { formatListingTimeAgo } from "../../shared/utils/time.js";
 import { getAnonymousDeviceId } from "../../shared/utils/deviceId.js";
+import { trackVisitorContact } from "../../shared/services/visitorAnalytics.js";
 import { expandCategoryFilterValues } from "../../shared/utils/categoryGroups.js";
 import { resolveSellerDisplay } from "../../shared/utils/sellerDisplay.js";
 
@@ -476,6 +477,7 @@ export async function incrementListingViews(listingId, currentViews = 0) {
 
 export async function incrementPhoneClicks(listingId) {
   if (!listingId) return;
+  trackVisitorContact("phone");
   if ((await recordListingEngagement(listingId, "phone")) !== null) return;
 
   const sb = getSupabase();
@@ -487,6 +489,7 @@ export async function incrementPhoneClicks(listingId) {
 
 export async function incrementWhatsappClicks(listingId) {
   if (!listingId) return;
+  trackVisitorContact("whatsapp");
   if ((await recordListingEngagement(listingId, "whatsapp")) !== null) return;
 
   const sb = getSupabase();
