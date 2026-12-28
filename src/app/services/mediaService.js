@@ -1,5 +1,6 @@
 import { getSupabase } from "../../shared/services/supabaseClient.js";
 import { updateProfile } from "./profileService.js";
+import { isProfileImageBanned, loadProfileImageBans, PROFILE_IMAGE_BAN_MESSAGE } from "../../shared/services/profileImageBan.js";
 
 const LISTING_IMAGES_BUCKET = "listing-images";
 const SAFE_STORAGE_PATH = /^[\w./-]+$/;
@@ -437,6 +438,11 @@ export async function uploadProfileImage(
 ) {
   if (!userId || !file) {
     return null;
+  }
+
+  await loadProfileImageBans({ refresh: true }).catch(() => []);
+  if (isProfileImageBanned(userId)) {
+    throw new Error(PROFILE_IMAGE_BAN_MESSAGE);
   }
 
   const sb = getSupabase();
