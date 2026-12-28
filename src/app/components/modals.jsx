@@ -18,6 +18,7 @@ import {
 import { fetchBannedWords } from "../services/messaging.js";
 import { findBannedWord } from "../services/messagingUtils.js";
 import { getListingShareData, buildListingShareText } from "../../shared/utils/listingFormatters.js";
+import DeleteConfirmModal from "../../shared/components/common/DeleteConfirmModal.jsx";
 
 function Modal({
   children
@@ -324,77 +325,6 @@ function EditListingModal({
         </button>
       </div>
     </BottomSheet>;
-}
-
-// ---- DeleteConfirmModal ----
-function DeleteConfirmModal({
-  listing,
-  onClose,
-  onConfirm,
-  DC = C
-}) {
-  const [deletePulse, setDeletePulse] = useState(false);
-
-  const sx = {
-    s1: {
-      textAlign: "center",
-      marginBottom: 20
-    },
-    s2: DC => ({
-      fontWeight: 700,
-      color: DC.text
-    }),
-    s3: {
-      flex: 1
-    },
-    s4: active => ({
-      flex: 1,
-      border: "none",
-      background: DC.dangerStrong,
-      color: "white",
-      transform: active ? "scale(0.96)" : "scale(1)",
-      boxShadow: active ? "0 0 0 6px rgba(239,68,68,0.16)" : "none",
-      transition: "transform 120ms ease, box-shadow 120ms ease"
-    })
-  };
-
-  return <Modal>
-      <CenterOverlay onClose={onClose} hi>
-        <div style={mergeStyles(M.centerCard, M.confirmCardCompact)}>
-          <div style={sx.s1}>
-            <div style={S.font48}>{"🗑️"}</div>
-            <div style={S.modalTitle17}>حذف الإعلان</div>
-
-            <div style={mergeStyles(M.bodyText(DC), {
-            marginTop: 8,
-            lineHeight: 1.5
-          })}>
-              هل أنت متأكد من حذف إعلان<br />
-              <span style={sx.s2(DC)}>
-                "{listing.title}"
-              </span>
-              ؟<br />
-              لا يمكن التراجع عن هذا الإجراء.
-            </div>
-          </div>
-
-          <div style={S.gap10}>
-            <SecondaryButton onClick={onClose} theme={DC} style={sx.s3}>إلغاء</SecondaryButton>
-
-            <button
-              onClick={() => {
-                setDeletePulse(true);
-                setTimeout(() => setDeletePulse(false), 140);
-                setTimeout(() => onConfirm(listing.id), 120);
-              }}
-              style={mergeStyles(M.sheetButton(DC), sx.s4(deletePulse))}
-            >
-              حذف نهائياً
-            </button>
-          </div>
-        </div>
-      </CenterOverlay>
-    </Modal>;
 }
 
 // ---- ReportModal ----
