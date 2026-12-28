@@ -549,10 +549,10 @@ export default function DetailInfoTab({
           width: "100%",
           padding: "9px",
           borderRadius: 10,
-          border: `1px solid ${ownershipReported ? DC.border : DC.gold}`,
-          background: ownershipReported ? DC.neutralSoft : DC.goldSoft,
+          border: `1px solid ${ownershipReported ? DC.border : DC.navy}`,
+          background: ownershipReported ? DC.neutralSoft : DC.navySoft,
           fontSize: 12,
-          color: ownershipReported ? DC.text3 : DC.gold,
+          color: ownershipReported ? DC.text3 : DC.navy,
           fontWeight: 700,
           cursor: ownershipReported ? "default" : "pointer",
           fontFamily: "inherit"
