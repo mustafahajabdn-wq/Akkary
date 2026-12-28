@@ -345,6 +345,13 @@ export default function AdminUsers({
                   setTargetUser={setTargetUser}
                   setPage={setPage}
                   user={user}
+                  onImageBanChange={(id, banned) =>
+                    setImageBannedIds(prev =>
+                      banned
+                        ? [...new Set([...prev, String(id)])]
+                        : prev.filter(x => x !== String(id))
+                    )
+                  }
                 />
               </div>
             );
