@@ -25,6 +25,7 @@ import {
   switchToAdvertiserIdentity,
 } from "../services/advertiserAccessService.js";
 import { S, mergeStyles } from "../../shared/styles/primitives.js";
+import { isProfileImageBanned, loadProfileImageBans, PROFILE_IMAGE_BAN_MESSAGE } from "../../shared/services/profileImageBan.js";
 
 export const PS = {
   qrWrap: { display: "flex", justifyContent: "center", marginBottom: 10 },
@@ -484,6 +485,7 @@ function ProfilePage({
 
   const [csModal, setCsModal] = useState(null);
   const [profileData, setProfileData] = useState(null);
+  const [imageBanned, setImageBanned] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
   const [deletingAvatar, setDeletingAvatar] = useState(false);
@@ -618,6 +620,9 @@ function ProfilePage({
 
     let alive = true;
 
+    loadProfileImageBans({ refresh: true }).then(() => {
+      if (alive) setImageBanned(isProfileImageBanned(user.id));
+    }).catch(() => {});
     fetchProfile(user.id).then(data => {
       if (alive && data) setProfileData(data);
     });
@@ -629,6 +634,7 @@ function ProfilePage({
 
   const uploadProfileImage = async (file, type) => {
     if (!user?.id) return;
+    if (imageBanned) { alert(PROFILE_IMAGE_BAN_MESSAGE); return; }
 
     if (type === "avatar") setUploadingAvatar(true);
     else setUploadingCover(true);
@@ -642,7 +648,7 @@ function ProfilePage({
       setProfileData(prev => ({ ...prev, [field]: publicUrl }));
     } catch (e) {
       console.error("uploadProfileImage error:", e);
-      alert("تعذر رفع الصورة، حاول مرة أخرى");
+      alert(e?.message && e.message.includes("منعت الإدارة") ? e.message : "تعذر رفع الصورة، حاول مرة أخرى");
     } finally {
       if (type === "avatar") setUploadingAvatar(false);
       else setUploadingCover(false);
@@ -766,7 +772,7 @@ function ProfilePage({
   return (
     <div style={PS.pageShell(DC)}>
       <div style={PS.heroShell}>
-        {profileData?.cover_url && (
+        {!imageBanned && profileData?.cover_url && (
           <div style={PS.coverLayer}>
             <img src={profileData.cover_url} alt="" style={PS.coverImg} />
             <div style={PS.coverOverlay} />
@@ -789,7 +795,7 @@ function ProfilePage({
                 ✏️ تعديل الاسم
               </button>
 
-              {user?.accountType === "office" && (
+              {user?.accountType === "office" && !imageBanned && (
                 <label style={PS.popupMenuLabel(true)}>
                   {uploadingCover ? "⏳ جارٍ الرفع..." : "🖼️ تغيير صورة الغلاف"}
                   <input
@@ -804,7 +810,7 @@ function ProfilePage({
                 </label>
               )}
 
-              {user?.accountType === "office" && profileData?.cover_url && (
+              {user?.accountType === "office" && !imageBanned && profileData?.cover_url && (
                 <button
                   onClick={() => {
                     setShowMenu(false);
@@ -816,7 +822,7 @@ function ProfilePage({
                 </button>
               )}
 
-              {user?.accountType === "office" && (
+              {user?.accountType === "office" && !imageBanned && (
                 <label style={PS.popupMenuLabel(Boolean(profileData?.avatar_url))}>
                   {uploadingAvatar ? "⏳ جارٍ الرفع..." : "📷 تغيير الصورة الشخصية"}
                   <input
@@ -831,7 +837,7 @@ function ProfilePage({
                 </label>
               )}
 
-              {user?.accountType === "office" && profileData?.avatar_url && (
+              {user?.accountType === "office" && !imageBanned && profileData?.avatar_url && (
                 <button
                   onClick={() => {
                     setShowMenu(false);
@@ -890,7 +896,7 @@ function ProfilePage({
         <div style={PS.heroContent} onClick={() => showMenu && setShowMenu(false)}>
           <div style={PS.avatarWrap}>
             <div style={PS.avatarCircle}>
-              {profileData?.avatar_url ? (
+              {!imageBanned && profileData?.avatar_url ? (
                 <img src={profileData.avatar_url} alt="" style={PS.coverImg} />
               ) : user?.name ? (
                 user.name[0]
@@ -922,6 +928,11 @@ function ProfilePage({
           {user?.isAdvertiserWhatsApp && (
             <div style={{ color: "rgba(255,255,255,0.75)", fontSize: 12, marginTop: 4 }}>
               معلن برقم واتساب
+            </div>
+          )}
+          {imageBanned && (
+            <div style={{ color: "#FECACA", fontSize: 12, fontWeight: 700, marginTop: 6 }}>
+              🚫 {PROFILE_IMAGE_BAN_MESSAGE}
             </div>
           )}
 
