@@ -12,9 +12,11 @@ import { installRestrictedAreaGuards } from "../shared/utils/installRestrictedAr
 import { installGeoCacheMigration } from "../shared/utils/installGeoCacheMigration.js";
 import { installGeoCacheMigrationV9 } from "../shared/utils/installGeoCacheMigrationV9.js";
 import { primeRestrictedAreaRules } from "../shared/services/restrictedAreaRulesService.js";
+import { installChunkRecoveryListener } from "../shared/utils/chunkRecovery.js";
 import RestrictedAreaNotice from "../shared/components/common/RestrictedAreaNotice.jsx";
 import LocationTerminologyObserver from "../shared/components/common/LocationTerminologyObserver.jsx";
 
+installChunkRecoveryListener();
 installGeoCacheMigration();
 installGeoCacheMigrationV9();
 
@@ -64,6 +66,18 @@ const updateSW = registerSW({
 
   onNeedRefresh() {
     updateSW(true);
+  },
+
+  // صفحة مفتوحة طويلاً أثناء نشر جديد: افحص تحديث Service Worker
+  // دورياً وعند عودة التطبيق للواجهة، فيأخذ النسخة الجديدة بنفسه
+  // بدل أن يطلب حزماً قديمة حُذفت من الخادم.
+  onRegisteredSW(_swUrl, registration) {
+    if (!registration) return;
+    const checkForUpdate = () => registration.update().catch(() => {});
+    setInterval(checkForUpdate, 30 * 60 * 1000);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") checkForUpdate();
+    });
   },
 
   onRegisterError(error) {
