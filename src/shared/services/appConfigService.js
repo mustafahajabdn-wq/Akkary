@@ -8,6 +8,7 @@
  */
 
 import { getSupabase } from "./supabaseClient.js";
+import { loadProfileImageBans } from "./profileImageBan.js";
 
 const SETTINGS_CACHE_KEY = "aqari_app_settings_cache_v1";
 const SETTINGS_CACHE_TTL_MS = 5 * 60 * 1000; // 5 دقائق؛ زدها إلى 15 دقيقة إن كانت الإعدادات قليلة التغيير.
@@ -376,6 +377,7 @@ export async function loadAnnouncements() {
 export async function loadAppData() {
   await Promise.all([
     loadAppSettings(),
+    loadProfileImageBans(),
     loadPropertyTypes(),
     loadCurrencies(),
     loadAnnouncements(),
