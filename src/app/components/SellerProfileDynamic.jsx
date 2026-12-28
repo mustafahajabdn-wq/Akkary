@@ -4,6 +4,7 @@ import SellerProfilePage from "../pages/SellerProfilePage.jsx";
 import PageLoader from "../../shared/components/ui/PageLoader.jsx";
 import { fetchSellerProfile } from "../services/profileService.js";
 import { publicSellerName, sellerInitial } from "../../shared/utils/sellerDisplay.js";
+import { isProfileImageBanned, loadProfileImageBans } from "../../shared/services/profileImageBan.js";
 
 function ErrorView({ message, setPage }) {
   const sx = {
@@ -190,15 +191,17 @@ function buildSellerObject({ userId, profile, listingSeller }) {
     whatsapp: profile?.whatsapp || listingSeller?.whatsapp || "",
     whatsapp2: profile?.whatsapp2 || listingSeller?.whatsapp2 || "",
 
-    avatar_url:
-      profile?.avatar_url ||
+    avatar_url: isProfileImageBanned(finalId)
+      ? ""
+      : profile?.avatar_url ||
       profile?.avatar ||
       listingSeller?.avatar_url ||
       listingSeller?.sellerAvatar ||
       "",
 
-    cover_url:
-      profile?.cover_url ||
+    cover_url: isProfileImageBanned(finalId)
+      ? ""
+      : profile?.cover_url ||
       profile?.cover ||
       listingSeller?.cover_url ||
       "",
@@ -246,6 +249,7 @@ export default function SellerProfileDynamic({
     let cancelled = false;
 
     async function loadSeller() {
+      await loadProfileImageBans().catch(() => []);
       if (!userId) {
         setSeller(null);
         setLoading(false);
