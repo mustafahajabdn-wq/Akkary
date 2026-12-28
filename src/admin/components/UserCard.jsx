@@ -1,6 +1,7 @@
 import React, { useState, useRef } from "react";
 import { C } from "../../shared/constants/colors.js";
 import { fetchAdminUserStats } from "../services/adminService.js";
+import ProfileImageBanButton from "./ProfileImageBanButton.jsx";
 import { fDate } from "../../shared/utils/formatters.js";
 
 export function lastSeen(dateStr) {
@@ -158,7 +159,8 @@ export default function UserCard({
   onPatch,
   setTargetUser,
   setPage,
-  user
+  user,
+  onImageBanChange
 }) {
   const [expanded, setExpanded] = useState(false);
   const [editingMax, setEditingMax] = useState(false);
@@ -741,6 +743,15 @@ export default function UserCard({
                     <option value="false">موقوف</option>
                   </select>
                 </label>
+              </div>
+
+              <div style={{ padding: "10px 12px", background: "#FFFFFF" }}>
+                <ProfileImageBanButton
+                  userId={u.id}
+                  adminId={user?.id || null}
+                  isAdmin={user?.role === "admin"}
+                  onChange={onImageBanChange}
+                />
               </div>
 
               {user?.role === "admin" && u.role !== "admin" && (
