@@ -9,6 +9,7 @@ import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import { LoadMoreButton } from "../../shared/components/common/LoadMoreButton.jsx";
 import { RatingModal, ReportModal } from "../components/modals.jsx";
 import { fetchSellerProfile } from "../services/profileService.js";
+import { isProfileImageBanned, loadProfileImageBans, stripBannedProfileImages } from "../../shared/services/profileImageBan.js";
 import { fetchSellerRatingStats } from "../services/ratingService.js";
 import { findOrCreateConversation } from "../services/messaging.js";
 import { blockUserAndCleanFollows } from "../services/blockService.js";
@@ -542,7 +543,8 @@ function SellerProfilePage({
       setProfileFailed(false);
 
       try {
-        const data = await fetchSellerProfile(sellerId);
+        await loadProfileImageBans().catch(() => []);
+        const data = stripBannedProfileImages(await fetchSellerProfile(sellerId), sellerId);
 
         if (cancelled) return;
 
@@ -742,7 +744,7 @@ function SellerProfilePage({
           <BackButton onPress={() => setPage(prevPage || "home")} />
         </div>
 
-        {sellerProfile?.cover_url && (
+        {!isProfileImageBanned(sellerId) && sellerProfile?.cover_url && (
           <div style={sx.coverWrap}>
             <img src={sellerProfile.cover_url} alt="" style={sx.coverImg} />
           </div>
@@ -750,7 +752,7 @@ function SellerProfilePage({
 
         <div style={S.relZ1}>
           <div style={sx.avatar(isOffice, DC)}>
-            {sellerProfile?.avatar_url || seller?.avatar_url || seller?.sellerAvatar ? (
+            {!isProfileImageBanned(sellerId) && (sellerProfile?.avatar_url || seller?.avatar_url || seller?.sellerAvatar) ? (
               <img
                 src={sellerProfile?.avatar_url || seller?.avatar_url || seller?.sellerAvatar}
                 alt=""
