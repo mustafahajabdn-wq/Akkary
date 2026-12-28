@@ -3,6 +3,7 @@ import React, { useEffect, useState } from "react";
 import { C } from "../../shared/constants/colors.js";
 import { IslamicPattern, Wave } from "../../shared/components/icons.jsx";
 import { ListingCard } from "../../shared/components/common/ListingCard.jsx";
+import DeleteConfirmModal from "../../shared/components/common/DeleteConfirmModal.jsx";
 import AdminAdvertiserLinkButton from "../components/AdminAdvertiserLinkButton.jsx";
 import { adminFetchJson } from "../services/adminApi.js";
 import { BackButton } from "../../shared/components/common/BackButton.jsx";
@@ -132,6 +133,8 @@ export default function AdminListings({
   const [statusFilter, setStatusFilter] = useState(initialSearch ? "all" : "active");
   const [timeFilter, setTimeFilter] = useState("all");
   const [search, setSearch] = useState(initialSearch);
+  const [pendingDeleteId, setPendingDeleteId] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const listingIdSearch = extractListingIdSearch(search);
 
   useEffect(() => {
@@ -197,17 +200,20 @@ export default function AdminListings({
     );
   }
 
-  async function deleteListing(id) {
-    if (
-      !window.confirm(
-        "حذف هذا الإعلان نهائياً؟ سيتم حذف الصور والرسائل والإشعارات."
-      )
-    ) {
-      return;
-    }
+  function deleteListing(id) {
+    setPendingDeleteId(id);
+  }
 
-    await deleteAdminListingCascade(id);
-    setListings(current => current.filter(listing => listing.id !== id));
+  async function confirmDeleteListing(id) {
+    if (deleting || id == null) return;
+    setDeleting(true);
+    try {
+      await deleteAdminListingCascade(id);
+      setListings(current => current.filter(listing => listing.id !== id));
+      setPendingDeleteId(null);
+    } finally {
+      setDeleting(false);
+    }
   }
 
   async function approveListing(id) {
@@ -527,6 +533,20 @@ export default function AdminListings({
           </>
         )}
       </div>
+
+      {pendingDeleteId != null ? (
+        <DeleteConfirmModal
+          DC={DC}
+          listing={{ id: pendingDeleteId }}
+          message="حذف هذا الإعلان نهائياً؟ سيتم حذف الصور والرسائل والإشعارات."
+          confirmLabel="حذف"
+          busy={deleting}
+          onClose={() => {
+            if (!deleting) setPendingDeleteId(null);
+          }}
+          onConfirm={confirmDeleteListing}
+        />
+      ) : null}
     </div>
   );
 }
