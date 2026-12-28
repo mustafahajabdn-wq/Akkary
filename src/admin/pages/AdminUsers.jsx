@@ -8,7 +8,8 @@ import {
   fetchAdminUsers,
   patchAdminUser,
   fetchPendingAccountUpgradeRequests,
-  updateAccountUpgradeRequestsForUser
+  updateAccountUpgradeRequestsForUser,
+  fetchProfileImageBannedIds
 } from "../services/adminService.js";
 import { S } from "../../shared/styles/primitives.js";
 
@@ -83,6 +84,7 @@ export default function AdminUsers({
   };
 
   const [users, setUsers] = useState([]);
+  const [imageBannedIds, setImageBannedIds] = useState([]);
   const [upgradeRequests, setUpgradeRequests] = useState([]);
   const [upgradeError, setUpgradeError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -98,6 +100,7 @@ export default function AdminUsers({
     setUpgradeError("");
 
     try {
+      fetchProfileImageBannedIds().then(r => setImageBannedIds(r.ids)).catch(() => {});
       const list = await fetchAdminUsers();
       const userList = (Array.isArray(list) ? list : []).filter(Boolean);
 
@@ -334,7 +337,8 @@ export default function AdminUsers({
                   u={{
                     ...u,
                     _upgradeRequest: upgradeReq || null,
-                    _hasUpgradeRequest: !!upgradeReq
+                    _hasUpgradeRequest: !!upgradeReq,
+                    _imageBanned: imageBannedIds.includes(String(u?.id))
                   }}
                   DC={DC}
                   onPatch={patch}
