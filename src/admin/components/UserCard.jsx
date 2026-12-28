@@ -607,6 +607,7 @@ export default function UserCard({
             {u.role === "support" && <span style={sx.s11}>🟢</span>}
             {u.role === "admin" && <span style={sx.s12}>🔴</span>}
             {isSuspended && <span style={sx.s13}>🚫</span>}
+            {u._imageBanned && <span style={sx.s13} title="محروم من صور الملف">🚫🖼️</span>}
           </div>
 
           <div style={sx.s14}>
