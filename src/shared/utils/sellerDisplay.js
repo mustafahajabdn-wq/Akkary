@@ -2,6 +2,8 @@
 // الاسم الافتراضي الداخلي لمعلن واتساب لا يظهر كشارة تميّزه في الإعلان؛
 // إن عدّل اسمه في ملفه يظهر اسمه المعدّل كما هو.
 
+import { isProfileImageBanned } from "../services/profileImageBan.js";
+
 const GENERIC_NAMES = new Set(["مستخدم", "user", "unknown"]);
 const WHATSAPP_DEFAULT_NAMES = new Set(["معلن واتساب", "معلن برقم واتساب"]);
 
@@ -43,7 +45,8 @@ export function resolveSellerDisplay(listing = {}, profile = listing?.profiles |
         listing?.name,
       ]);
 
-  const avatarUrl = String(
+  const sellerId = profile?.id || listing?.user_id || listing?.sellerId || listing?.seller_id;
+  const avatarUrl = isProfileImageBanned(sellerId) ? "" : String(
     profile?.avatar_url ||
       profile?.avatar ||
       listing?.sellerAvatar ||
