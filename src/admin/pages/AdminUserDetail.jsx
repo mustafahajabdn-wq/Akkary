@@ -3,7 +3,7 @@ import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import { LoadMoreButton } from "../../shared/components/common/LoadMoreButton.jsx";
 import { ListingCard } from "../../shared/components/common/ListingCard.jsx";
 import React, { useState, useEffect } from "react";
-import { fetchAdminUserDetail, patchAdminUserProfile } from "../services/adminService.js";
+import { fetchAdminUserDetail, patchAdminUserProfile, fetchProfileImageBan, setProfileImageBan } from "../services/adminService.js";
 import { C } from "../../shared/constants/colors.js";
 import { IslamicPattern, Wave } from "../../shared/components/icons.jsx";
 import { S } from "../../shared/styles/primitives.js";
@@ -29,6 +29,8 @@ export default function AdminUserDetail({
   const [stats, setStats] = useState(null);
   const [visibleCount, setVisibleCount] = React.useState(20);
   const [loading, setLoading] = useState(true);
+  const [imageBan, setImageBan] = useState({ ready: null, banned: false, row: null });
+  const [imageBanBusy, setImageBanBusy] = useState(false);
   const sx = {
     s1: DC => ({
       background: DC?.white || "#fff",
@@ -205,9 +207,26 @@ export default function AdminUserDetail({
       stats
     } = await fetchAdminUserDetail(targetUser.id);
     setProfile(profile);
+    fetchProfileImageBan(targetUser.id).then(setImageBan).catch(() => {});
     setListings(listings);
     setStats(stats);
     setLoading(false);
+  }
+  async function toggleImageBan() {
+    if (imageBanBusy || imageBan.ready === false) return;
+    const next = !imageBan.banned;
+    const ok = window.confirm(next
+      ? "حرمان هذا المستخدم من صور الملف؟ ستختفي صورة الغلاف والشعار/الصورة الشخصية علناً ويُمنع من وضع جديد، دون حذف صوره أو المساس بإعلاناته."
+      : "إلغاء الحرمان من صور الملف؟ ستعود صوره كما كانت ويستطيع وضع جديد.");
+    if (!ok) return;
+    setImageBanBusy(true);
+    try {
+      setImageBan(await setProfileImageBan(targetUser.id, next, user?.id || null));
+    } catch (e) {
+      window.alert("تعذر تنفيذ الحرمان: " + (e?.message || e));
+    } finally {
+      setImageBanBusy(false);
+    }
   }
   async function patch(obj) {
     await patchAdminUserProfile(targetUser.id, obj);
@@ -248,6 +267,7 @@ export default function AdminUserDetail({
               {profile?.verified && <span style={sx.s7(C)}>✓ موثّق</span>}
               {profile?.is_suspended && <span style={sx.s8}>🚫 موقوف</span>}
               {profile?.video_allowed && <span style={sx.s9}>🎥 فيديو</span>}
+              {imageBan.banned && <span style={sx.s8}>🚫 محروم من صور الملف</span>}
               <span style={sx.s10}>
                 {profile?.account_type === "office" ? "🏢 مكتب" : "👤 فردي"}
               </span>
@@ -270,7 +290,24 @@ export default function AdminUserDetail({
             })} style={sx.s14(profile)}>
                 {profile?.video_allowed ? "🎥 إيقاف الفيديو" : "🎥 تفعيل الفيديو"}
               </button>
+              <button onClick={toggleImageBan} disabled={imageBanBusy || imageBan.ready === false || user?.role !== "admin"} style={{
+              flex: 1,
+              padding: "8px",
+              borderRadius: 8,
+              border: "1.5px solid " + (imageBan.banned ? "#BBF7D0" : "#FECACA"),
+              background: imageBan.banned ? "#F0FDF4" : "#FEF2F2",
+              color: imageBan.banned ? "#16A34A" : "#EF4444",
+              fontSize: 11,
+              fontWeight: 700,
+              cursor: imageBanBusy || imageBan.ready === false ? "not-allowed" : "pointer",
+              fontFamily: "inherit",
+              opacity: imageBan.ready === false ? 0.6 : 1
+            }}>
+                {imageBan.ready === false ? "🚫 حرمان من صور الملف (بانتظار SQL)" : imageBanBusy ? "⏳ جارٍ التنفيذ..." : imageBan.banned ? "✓ إلغاء حرمان صور الملف" : "🚫 حرمان من صور الملف"}
+              </button>
             </div>
+            {imageBan.ready === false && <div style={{ fontSize: 11, color: "#92400E", background: "#FFFBEB", border: "1px solid #FDE68A", borderRadius: 8, padding: "8px 10px", marginTop: 8 }}>تفعيل حرمان صور الملف بانتظار لصق SQL الجدول في Supabase.</div>}
+            {imageBan.banned && imageBan.row?.image_banned_at && <div style={{ fontSize: 11, color: "#6B7280", marginTop: 8 }}>محروم من صور الملف منذ {fDate(imageBan.row.image_banned_at)}{imageBan.row.image_ban_reason ? " — " + imageBan.row.image_ban_reason : ""}</div>}
 
             {user?.role === "admin" && profile?.role !== "admin" && <div style={sx.s14a}>
                 <div style={sx.s14b}>الدور الإداري</div>
