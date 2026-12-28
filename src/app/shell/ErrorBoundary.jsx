@@ -1,5 +1,10 @@
 import React from "react";
 import { logClientError } from "../../shared/services/errorLogger.js";
+import {
+  canRecoverFromChunkError,
+  isChunkLoadError,
+  recoverFromChunkError,
+} from "../../shared/utils/chunkRecovery.js";
 
 function safeString(value) {
   try {
@@ -16,51 +21,6 @@ function getNow() {
     return new Date().toLocaleString("ar");
   } catch {
     return String(Date.now());
-  }
-}
-
-// عند نشر إصدار جديد، الـ JS chunks تتغيّر أسماؤها hash.
-// المتصفحات أو Service Workers قد تحاول تحميل chunk قديم محذوف.
-// نكتشف هذه الحالة ونعيد التحميل تلقائيًا مرة واحدة.
-const CHUNK_RELOAD_KEY = "aq_chunk_reload_at";
-const CHUNK_RELOAD_COOLDOWN_MS = 30_000;
-
-function isChunkLoadError(err) {
-  if (!err) return false;
-
-  const msg = String(err?.message || err || "");
-  const name = String(err?.name || "");
-
-  return (
-    name === "ChunkLoadError" ||
-    /Failed to fetch dynamically imported module/i.test(msg) ||
-    /Loading chunk \d+ failed/i.test(msg) ||
-    /error loading dynamically imported module/i.test(msg) ||
-    /Importing a module script failed/i.test(msg)
-  );
-}
-
-function tryAutoRecoverFromChunkError() {
-  try {
-    const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0);
-
-    if (Date.now() - last < CHUNK_RELOAD_COOLDOWN_MS) return false;
-
-    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
-
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker
-        .getRegistrations()
-        .then(regs => Promise.all(regs.map(r => r.unregister())))
-        .catch(() => {})
-        .finally(() => window.location.reload());
-    } else {
-      window.location.reload();
-    }
-
-    return true;
-  } catch {
-    return false;
   }
 }
 
@@ -117,6 +77,7 @@ export default class ErrorBoundary extends React.Component {
 
     this.state = {
       error: null,
+      recovering: false,
       info: null,
       timestamp: null,
       route: typeof window !== "undefined" ? window.location.href : "",
@@ -134,6 +95,9 @@ export default class ErrorBoundary extends React.Component {
   static getDerivedStateFromError(error) {
     return {
       error,
+      // حزمة قديمة بعد نشر جديد: التعافي سيعيد التحميل، فلا نعرض
+      // شاشة الخطأ بل رسالة تحديث قصيرة حتى تصل النسخة الجديدة.
+      recovering: isChunkLoadError(error) && canRecoverFromChunkError(),
       timestamp: getNow(),
       route: typeof window !== "undefined" ? window.location.href : ""
     };
@@ -153,7 +117,7 @@ export default class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, info) {
     // إذا كان الخطأ بسبب chunk قديم بعد deploy، أعد التحميل تلقائيًا.
-    if (isChunkLoadError(error) && tryAutoRecoverFromChunkError()) {
+    if (isChunkLoadError(error) && recoverFromChunkError()) {
       return;
     }
 
@@ -216,6 +180,7 @@ export default class ErrorBoundary extends React.Component {
 
     this.setState({
       error,
+      recovering: false,
       info,
       timestamp: payload.timestamp,
       route: payload.route
@@ -224,7 +189,7 @@ export default class ErrorBoundary extends React.Component {
 
   handleWindowError(event) {
     // إذا كان الخطأ بسبب chunk قديم بعد deploy، أعد التحميل تلقائيًا.
-    if (isChunkLoadError(event?.error || event) && tryAutoRecoverFromChunkError()) {
+    if (isChunkLoadError(event?.error || event) && recoverFromChunkError()) {
       return;
     }
 
@@ -270,7 +235,7 @@ export default class ErrorBoundary extends React.Component {
     const reason = event?.reason;
 
     // إذا كان الخطأ بسبب chunk قديم بعد deploy، أعد التحميل تلقائيًا.
-    if (isChunkLoadError(reason) && tryAutoRecoverFromChunkError()) {
+    if (isChunkLoadError(reason) && recoverFromChunkError()) {
       return;
     }
 
@@ -409,6 +374,14 @@ export default class ErrorBoundary extends React.Component {
       }
     };
 
+    if (this.state.recovering) {
+      return (
+        <div style={{ ...sx.s1, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, fontWeight: 700 }}>
+          جارٍ تحديث التطبيق إلى النسخة الجديدة…
+        </div>
+      );
+    }
+
     if (this.state.error) {
       const err = this.state.error;
       const msg = err?.message || String(err) || "unknown";
@@ -434,8 +407,10 @@ export default class ErrorBoundary extends React.Component {
           <div style={sx.s3}>
             <button
               onClick={() => {
+                try { sessionStorage.removeItem("aq_chunk_reload_at"); } catch {}
                 this.setState({
                   error: null,
+                  recovering: false,
                   info: null,
                   timestamp: null
                 });
