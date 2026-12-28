@@ -1297,6 +1297,58 @@ export async function updateAppSetting(key, value) {
   return result;
 }
 
+// حرمان صور الملف: حقول في profiles (image_banned والسبب والتاريخ
+// ومن حرم). قبل لصق SQL الأعمدة تعود ready=false فتقول الواجهة إن
+// التفعيل بانتظار SQL، دون كسر شيء.
+function isMissingBanColumnError(error) {
+  const text = String(error?.message || error || "");
+  return /image_banned|image_ban_reason|42703|does not exist|Could not find/i.test(text);
+}
+
+export async function fetchProfileImageBan(userId) {
+  try {
+    const rows = await adminGet(
+      `/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=image_banned,image_ban_reason,image_banned_at,image_banned_by`,
+      []
+    );
+    const row = Array.isArray(rows) ? rows[0] || null : null;
+    return { ready: true, banned: Boolean(row?.image_banned), row };
+  } catch (error) {
+    if (isMissingBanColumnError(error)) return { ready: false, banned: false, row: null };
+    throw error;
+  }
+}
+
+export async function fetchProfileImageBannedIds() {
+  try {
+    const rows = await adminGet("/rest/v1/profiles?image_banned=eq.true&select=id", []);
+    return {
+      ready: true,
+      ids: (Array.isArray(rows) ? rows : []).map(row => String(row.id)),
+    };
+  } catch (error) {
+    if (isMissingBanColumnError(error)) return { ready: false, ids: [] };
+    throw error;
+  }
+}
+
+export async function setProfileImageBan(userId, banned, bannedBy = null, reason = "") {
+  await patchAdminUserProfile(userId, banned
+    ? {
+        image_banned: true,
+        image_ban_reason: reason || null,
+        image_banned_at: new Date().toISOString(),
+        image_banned_by: bannedBy || null,
+      }
+    : {
+        image_banned: false,
+        image_ban_reason: null,
+        image_banned_at: null,
+        image_banned_by: null,
+      });
+  return fetchProfileImageBan(userId);
+}
+
 export function fetchSavedAdminQueries() {
   return adminGet("/rest/v1/admin_queries?select=*&order=created_at.desc", []);
 }
