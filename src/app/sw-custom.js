@@ -105,10 +105,18 @@ registerRoute(
 );
 
 // ── Navigation: NetworkFirst للصفحات — الشبكة أولاً، الكاش عند الفشل ──
+// حدّ عمر الكاش حتى لا يُقدَّم index قديم بحزم محذوفة بعد نشر جديد.
 registerRoute(
   ({ request }) => request.mode === 'navigate',
   new NetworkFirst({
     cacheName: 'pages-cache',
+    plugins: [
+      new ExpirationPlugin({
+        maxEntries: 20,
+        maxAgeSeconds: 24 * 60 * 60, // يوم واحد
+        purgeOnQuotaError: true,
+      }),
+    ],
   })
 );
 
