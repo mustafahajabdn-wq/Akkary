@@ -206,15 +206,25 @@ function LocationCard({
   const canOpen = kind !== "village";
   const canRestrict = kind !== "city";
   const label = kind === "city" ? "المدينة" : kind === "region" ? "المنطقة" : kind === "neighborhood" ? "الحي" : "القرية / الموقع";
+  // امتلاء البطاقة بالأحمر بنسبة المحظور فقط: حمراء كاملة عند 100% حصراً،
+  // وما دونها يمتلئ منها بقدر النسبة من اليمين ويبقى الباقي أبيض.
+  const countsTotal = (counts?.clean || 0) + (counts?.suspicious || 0) + (counts?.banned || 0);
+  const bannedPct = countsTotal ? ((counts?.banned || 0) / countsTotal) * 100 : restricted ? 100 : 0;
+  const cardWhite = DC?.white || "#fff";
+  const cardBackground = bannedPct >= 100
+    ? "#FECACA"
+    : bannedPct > 0
+      ? `linear-gradient(to left, #FECACA 0%, #FECACA ${bannedPct}%, ${cardWhite} ${bannedPct}%)`
+      : cardWhite;
 
   return (
     <div
       style={{
-        background: restricted ? "#FECACA" : DC?.white || "#fff",
+        background: cardBackground,
         border: restricted ? "2px solid #DC2626" : `1px solid ${DC?.border || "#DDE8E1"}`,
         borderRadius: 15,
         padding: 13,
-        boxShadow: restricted ? "0 4px 18px rgba(220,38,38,.35)" : "0 4px 16px rgba(15,23,42,.05)",
+        boxShadow: bannedPct > 0 ? `0 4px 18px rgba(220,38,38,${0.1 + (bannedPct / 100) * 0.25})` : "0 4px 16px rgba(15,23,42,.05)",
       }}
     >
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
