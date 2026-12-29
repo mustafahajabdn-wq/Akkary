@@ -1393,6 +1393,14 @@ export async function installInjusticeAreas() {
   return result?.data || result;
 }
 
+// زر ربط مناطق الظلم بسجلات المواقع بمعرّف صريح بعد لصق SQL الأعمدة.
+export async function linkInjusticeAreas() {
+  const result = await adminFetchJson("/api/admin/request", {
+    action: "link_injustice_areas"
+  });
+  return result?.data || result;
+}
+
 export function saveAdminQuery(payload) {
   return adminPost("/rest/v1/admin_queries", payload);
 }
