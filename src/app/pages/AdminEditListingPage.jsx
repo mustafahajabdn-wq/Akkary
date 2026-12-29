@@ -10,6 +10,7 @@ import { getCurrentAuthUser } from "../services/authService.js";
 import { fetchProfile } from "../services/profileService.js";
 import { uploadToListingImages } from "../services/mediaService.js";
 import { assertListingAreaAllowedAsync } from "../../shared/services/restrictedAreaRulesService.js";
+import { withAreaReview } from "../../shared/utils/restrictedAreas.js";
 
 // ── تعريف كل أعمدة جدول listings مع نوع كل عمود ──
 // type: text | number | integer | boolean | jsonb | date | datetime
@@ -483,8 +484,10 @@ export default function AdminEditListingPage({ DC: DCProp }) {
     updates.video_url = videoUrl || null;
 
     try {
-      // تعديل الإدارة المباشر لا ينقل إعلاناً إلى منطقة محظورة.
-      await assertListingAreaAllowedAsync(updates, "add");
+      // تعديل الإدارة المباشر لا ينقل إعلاناً إلى منطقة محظورة، ونقله
+      // إلى مشبوهة يعلّقه موسوماً لمراجعة الإدارة.
+      const review = await assertListingAreaAllowedAsync(updates, "add");
+      if (review) Object.assign(updates, withAreaReview(updates, review));
 
       const sb = getSupabase();
 
