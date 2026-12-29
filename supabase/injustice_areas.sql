@@ -22,6 +22,11 @@ create table if not exists public.injustice_areas (
   source text,
   source_url text,
   aliases jsonb not null default '[]'::jsonb,
+  district_id bigint references public.districts(id) on delete set null,
+  village_id bigint references public.villages(id) on delete set null,
+  location_link_note text,
+  constraint injustice_areas_single_location_link
+    check (district_id is null or village_id is null),
   is_published boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
