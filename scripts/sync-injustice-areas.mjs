@@ -46,6 +46,9 @@ function normalize(row) {
     source: String(row.source || "").trim(),
     sourceUrl: String(row.source_url || row.sourceUrl || "").trim(),
     aliases: Array.isArray(row.aliases) ? row.aliases : [],
+    district_id: row.district_id ?? null,
+    village_id: row.village_id ?? null,
+    location_link_note: String(row.location_link_note || "").trim(),
   };
   if (!area.aliases.length) area.aliases = injusticeAreaAliases(area);
   return area;
@@ -55,10 +58,19 @@ async function loadAreas() {
   try {
     const config = await discoverPublicConfig();
     if (config) {
-      const response = await fetch(
-        `${config.url}/rest/v1/injustice_areas?select=slug,name,governorate,level,lat,lng,radius_m,category,reason,source,source_url,aliases&is_published=eq.true&limit=5000`,
-        { headers: { apikey: config.key, Authorization: `Bearer ${config.key}` } }
+      const baseSelect =
+        "slug,name,governorate,level,lat,lng,radius_m,category,reason,source,source_url,aliases";
+      const headers = { apikey: config.key, Authorization: `Bearer ${config.key}` };
+      let response = await fetch(
+        `${config.url}/rest/v1/injustice_areas?select=${baseSelect},district_id,village_id,location_link_note&is_published=eq.true&limit=5000`,
+        { headers }
       );
+      if (!response.ok) {
+        response = await fetch(
+          `${config.url}/rest/v1/injustice_areas?select=${baseSelect}&is_published=eq.true&limit=5000`,
+          { headers }
+        );
+      }
       if (response.ok) {
         const rows = (await response.json()).map(normalize).filter((a) => a.name);
         if (rows.length) return { areas: rows, source: "database" };
