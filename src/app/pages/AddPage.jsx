@@ -162,7 +162,7 @@ function DistrictSelect({ value, onChange, dynValues, error = false }) {
   const city = dynValues?.city || "";
   React.useEffect(() => {
     if (!city) { setOpts([]); return; }
-    getDistrictsCache(city).then(data => setOpts((data || []).map(d => ({ id: d.id, name: d.name, is_restricted: d.is_restricted === true }))));
+    getDistrictsCache(city).then(data => setOpts((data || []).map(d => ({ id: d.id, name: d.name, is_restricted: d.is_restricted === true, is_suspicious: d.is_suspicious === true }))));
   }, [city]);
   return (
     <select style={{ ...AW.input({ error }), opacity: city ? 1 : 0.5, cursor: city ? "pointer" : "not-allowed" }} value={value || ""} onChange={e => {
@@ -170,7 +170,7 @@ function DistrictSelect({ value, onChange, dynValues, error = false }) {
       onChange(e.target.value, d?.id || null);
     }} disabled={!city}>
       <option value="">{city ? "— اختر الحي —" : "اختر المدينة أولاً"}</option>
-      {opts.map(d => <option key={d.id} value={d.name} disabled={d.is_restricted}>{d.name}{d.is_restricted ? " (محظورة)" : ""}</option>)}
+      {opts.map(d => <option key={d.id} value={d.name} disabled={d.is_restricted}>{d.name}{d.is_restricted ? " (محظورة)" : d.is_suspicious ? " (مشبوهة – مراجعة)" : ""}</option>)}
     </select>
   );
 }
@@ -186,7 +186,7 @@ function VillageSelect({ value, onChange, dynValues, error = false }) {
   return (
     <select style={{ ...AW.input({ error }), opacity: districtId ? 1 : 0.5, cursor: districtId ? "pointer" : "not-allowed" }} value={value || ""} onChange={e => onChange(e.target.value)} disabled={!districtId}>
       <option value="">— اختر القرية —</option>
-      {opts.map(v => <option key={v.id || v.name} value={v.name} disabled={v.is_restricted === true}>{v.name}{v.is_restricted ? " (محظورة)" : ""}</option>)}
+      {opts.map(v => <option key={v.id || v.name} value={v.name} disabled={v.is_restricted === true}>{v.name}{v.is_restricted ? " (محظورة)" : v.is_suspicious ? " (مشبوهة – مراجعة)" : ""}</option>)}
     </select>
   );
 }
