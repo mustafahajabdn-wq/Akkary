@@ -253,6 +253,13 @@ export default function LocationsHierarchyPage({ DC }) {
     () => data.villages.filter(item => String(item.district_id) === String(selectedDistrictId)),
     [data.villages, selectedDistrictId]
   );
+  // القائمتان متاحتان دائماً: قبل اختيار الأب تعرضان كل السجلات، واختيار سجل يضبط أباه تلقائياً.
+  const districtOptions = selectedCity ? cityDistricts : data.districts;
+  const villageOptions = selectedDistrict
+    ? districtVillages
+    : selectedCity
+      ? data.villages.filter(item => cityDistricts.some(district => String(district.id) === String(item.district_id)))
+      : data.villages;
 
   const sourceItems = level === "city"
     ? data.cities
@@ -320,6 +327,7 @@ export default function LocationsHierarchyPage({ DC }) {
     setLevel("city");
     setSelectedCityId("");
     setSelectedDistrictId("");
+    setSelectedVillageId("");
     setSearch("");
     setForm(emptyForm());
   }
@@ -327,15 +335,28 @@ export default function LocationsHierarchyPage({ DC }) {
   function openCity(city) {
     setSelectedCityId(String(city.id));
     setSelectedDistrictId("");
+    setSelectedVillageId("");
     setLevel("district");
     setSearch("");
     setForm(emptyForm());
   }
 
   function openDistrict(district) {
+    setSelectedCityId(String(district.city_id));
     setSelectedDistrictId(String(district.id));
+    setSelectedVillageId("");
     setLevel("village");
     setSearch("");
+    setForm(emptyForm());
+  }
+
+  function openVillage(village) {
+    const district = districtById.get(String(village.district_id));
+    if (district) setSelectedCityId(String(district.city_id));
+    setSelectedDistrictId(String(village.district_id));
+    setSelectedVillageId(String(village.id));
+    setLevel("village");
+    setSearch(village.name || "");
     setForm(emptyForm());
   }
 
@@ -581,41 +602,43 @@ export default function LocationsHierarchyPage({ DC }) {
             </select>
           </label>
           <label style={{ fontSize: 11, fontWeight: 900, color: DC?.text || "#17251D" }}>
-            المنطقة / الحي {selectedCity ? `في ${selectedCity.name} (${cityDistricts.length})` : ""}
+            المنطقة / الحي {selectedCity ? `في ${selectedCity.name} (${cityDistricts.length})` : `(${data.districts.length})`}
             <select
               value={selectedDistrictId}
-              disabled={!selectedCity}
               onChange={event => {
                 const district = districtById.get(String(event.target.value));
                 if (district) openDistrict(district);
+                else if (selectedCity) openCity(selectedCity);
               }}
-              style={{ ...inputStyle(DC), marginTop: 4, opacity: selectedCity ? 1 : 0.55 }}
+              style={{ ...inputStyle(DC), marginTop: 4 }}
             >
-              <option value="">{selectedCity ? "اختر المنطقة / الحي من الجدول" : "اختر المدينة أولاً"}</option>
-              {cityDistricts.map(district => (
+              <option value="">اختر المنطقة / الحي من الجدول</option>
+              {districtOptions.map(district => (
                 <option key={district.id} value={district.id}>
-                  {district.name}{district.is_restricted ? " 🛡️" : ""} ({data.villages.filter(r => String(r.district_id) === String(district.id)).length} قرية)
+                  {selectedCity ? "" : `${cityById.get(String(district.city_id))?.name || ""} ← `}{district.name}{district.is_restricted ? " 🛡️" : ""} ({data.villages.filter(r => String(r.district_id) === String(district.id)).length} قرية)
                 </option>
               ))}
             </select>
           </label>
           <label style={{ fontSize: 11, fontWeight: 900, color: DC?.text || "#17251D" }}>
-            القرية / الموقع {selectedDistrict ? `في ${selectedDistrict.name} (${districtVillages.length})` : ""}
+            القرية / الموقع {selectedDistrict ? `في ${selectedDistrict.name} (${districtVillages.length})` : `(${villageOptions.length})`}
             <select
               value={selectedVillageId}
-              disabled={!selectedDistrict}
               onChange={event => {
-                setSelectedVillageId(event.target.value);
-                const village = districtVillages.find(r => String(r.id) === String(event.target.value));
-                setLevel("village");
-                setSearch(village?.name || "");
+                const village = data.villages.find(r => String(r.id) === String(event.target.value));
+                if (village) openVillage(village);
+                else {
+                  setSelectedVillageId("");
+                  setSearch("");
+                  if (selectedDistrict) setLevel("village");
+                }
               }}
-              style={{ ...inputStyle(DC), marginTop: 4, opacity: selectedDistrict ? 1 : 0.55 }}
+              style={{ ...inputStyle(DC), marginTop: 4 }}
             >
-              <option value="">{selectedDistrict ? "كل القرى / اختر قرية من الجدول" : "اختر المنطقة / الحي أولاً"}</option>
-              {districtVillages.map(village => (
+              <option value="">كل القرى / اختر قرية من الجدول</option>
+              {villageOptions.map(village => (
                 <option key={village.id} value={village.id}>
-                  {village.name}{village.is_restricted ? " 🛡️" : ""}{village.lat == null ? " ⚠️" : ""}
+                  {selectedDistrict ? "" : `${districtById.get(String(village.district_id))?.name || ""} ← `}{village.name}{village.is_restricted ? " 🛡️" : ""}{village.lat == null ? " ⚠️" : ""}
                 </option>
               ))}
             </select>
