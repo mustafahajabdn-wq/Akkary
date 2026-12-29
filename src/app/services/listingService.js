@@ -8,6 +8,7 @@ import { trackVisitorContact } from "../../shared/services/visitorAnalytics.js";
 import { expandCategoryFilterValues } from "../../shared/utils/categoryGroups.js";
 import { resolveSellerDisplay } from "../../shared/utils/sellerDisplay.js";
 import { assertListingAreaAllowedAsync } from "../../shared/services/restrictedAreaRulesService.js";
+import { withAreaReview } from "../../shared/utils/restrictedAreas.js";
 
 function handleError(error, context) {
   if (error) {
@@ -270,15 +271,17 @@ export async function insertWantListing(payload) {
   }
 
   // طلب الشراء/الإيجار في منطقة محظورة ممنوع كعرض البيع فيها.
+  let review = null;
   try {
-    await assertListingAreaAllowedAsync(payload, "add");
+    review = await assertListingAreaAllowedAsync(payload, "add");
   } catch (error) {
     return { error };
   }
 
+  // طلب في منطقة مشبوهة يدخل معلقاً موسوماً، ولو كان النشر المباشر مفعّلاً.
   return sb
     .from("listings")
-    .insert(payload);
+    .insert(review ? withAreaReview(payload, review) : payload);
 }
 
 export async function fetchListingDetail(listingId, options = {}) {
