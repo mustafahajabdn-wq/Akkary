@@ -1,6 +1,8 @@
 import {
   buildAdminHeaders,
   buildSupabaseUrl,
+  ensureAdminEnv,
+  getBearerToken,
   pickHeaders,
   readJsonBody,
   requireAdminUser,
@@ -225,6 +227,32 @@ function assertAllowedAdminRequest({ path, method, role, allowedPages }) {
   fail(403, "Admin path is not allowed");
 }
 
+// تنفيذ جدول مناطق الظلم المعدّ مسبقاً: للمدير الكامل فقط، مع تحقق
+// فعلي من جلسة Supabase Auth (لا فك JWT وحده)، والمتصفح لا يرسل SQL.
+async function assertVerifiedFullAdmin(req, admin) {
+  if (admin.role !== "admin") {
+    fail(403, "تنفيذ جدول مناطق الظلم للمدير الكامل فقط");
+  }
+  const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_ANON_KEY } =
+    ensureAdminEnv();
+  const token = getBearerToken(req);
+  const authResponse = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    headers: {
+      apikey: SUPABASE_ANON_KEY || SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  if (!authResponse.ok) {
+    fail(401, "جلسة الإدارة غير صالحة أو منتهية");
+  }
+  const authUser = await authResponse.json().catch(() => null);
+  const expectedId = admin.profile?.id || admin.authUser?.id;
+  if (!authUser?.id || authUser.id !== expectedId) {
+    fail(401, "جلسة الإدارة لا تطابق حساب المدير");
+  }
+  return { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY };
+}
+
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     return sendJson(res, 405, { ok: false, error: "Method Not Allowed" });
@@ -232,7 +260,24 @@ export default async function handler(req, res) {
 
   try {
     const admin = await requireAdminUser(req);
-    const { path, method = "GET", body = null, headers: incomingHeaders = {} } = await readJsonBody(req);
+    const requestBody = await readJsonBody(req);
+
+    if (requestBody?.action) {
+      if (requestBody.action !== "install_injustice_areas") {
+        fail(400, "إجراء إدارة غير معروف");
+      }
+      const env = await assertVerifiedFullAdmin(req, admin);
+      const { installInjusticeAreas } = await import(
+        "../_lib/injusticeAreasInstall.js"
+      );
+      const data = await installInjusticeAreas({
+        supabaseUrl: env.SUPABASE_URL,
+        serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
+      });
+      return sendJson(res, 200, { ok: true, data });
+    }
+
+    const { path, method = "GET", body = null, headers: incomingHeaders = {} } = requestBody;
     const upperMethod = String(method || "GET").toUpperCase();
 
     assertAllowedAdminRequest({ path, method: upperMethod, role: admin.role, allowedPages: admin.allowedPages });
