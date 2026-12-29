@@ -37,6 +37,7 @@ function emptyForm(kind = "city", cityId = "", districtId = "", parentId = "") {
     lng: "",
     sortOrder: "0",
     isRestricted: false,
+    origRestricted: false,
     reason: DEFAULT_REASON,
   };
 }
@@ -171,7 +172,8 @@ function StatusRatioBar({ counts }) {
   const total = (counts?.clean || 0) + (counts?.suspicious || 0) + (counts?.banned || 0);
   if (!total) return null;
   const pct = value => Math.round((value / total) * 100);
-  const bannedPct = pct(counts.banned || 0);
+  const bannedRaw = ((counts.banned || 0) / total) * 100;
+  const bannedPct = bannedRaw > 0 && bannedRaw < 1 ? "<1" : Math.round(bannedRaw);
   const segments = [
     ["clean", counts.clean || 0, "#16A34A", "نظيف"],
     ["suspicious", counts.suspicious || 0, "#F97316", "مشبوه"],
@@ -189,7 +191,7 @@ function StatusRatioBar({ counts }) {
           <span key={key} style={{ width: `${(value / total) * 100}%`, background: color, minWidth: value ? 3 : 0 }} />
         ))}
       </div>
-      <div style={{ marginTop: 3, fontSize: 9, fontWeight: 900, color: bannedPct ? "#B91C1C" : "#64748B" }}>
+      <div style={{ marginTop: 3, fontSize: 9, fontWeight: 900, color: counts.banned ? "#B91C1C" : "#64748B" }}>
         نسبة المحظور {bannedPct}%
       </div>
     </div>
@@ -298,7 +300,7 @@ function LocationCard({
             <SmallButton onClick={() => runAction(onEdit)} style={{ width: "100%", textAlign: "right" }}>✏️ تعديل</SmallButton>
             <SmallButton tone="red" onClick={() => runAction(onDelete)} style={{ width: "100%", textAlign: "right" }}>🗑 حذف</SmallButton>
             {canRestrict ? (
-              <SmallButton tone={restricted ? "gray" : "green"} onClick={() => runAction(onToggleRestriction)} style={{ width: "100%", textAlign: "right" }}>
+              <SmallButton tone="gray" onClick={() => runAction(onToggleRestriction)} style={{ width: "100%", textAlign: "right" }}>
                 {restricted ? "إلغاء الحظر" : "تفعيل الحظر"}
               </SmallButton>
             ) : null}
@@ -404,6 +406,9 @@ export default function LocationsHierarchyPage({ DC }) {
   const [error, setError] = React.useState("");
   const [notice, setNotice] = React.useState("");
   const [form, setForm] = React.useState(() => emptyForm());
+  const [formRestrictConfirm, setFormRestrictConfirm] = React.useState(false);
+  const formRef = React.useRef(null);
+  const confirmRef = React.useRef(null);
   // مكدس الرجوع داخل التسلسل: قرية ← حي ← منطقة ← مدينة ← الصفحة السابقة
   const backStackRef = React.useRef([]);
   const stateRef = React.useRef({});
@@ -481,6 +486,13 @@ export default function LocationsHierarchyPage({ DC }) {
     load();
   }, [load]);
 
+  React.useEffect(() => {
+    if (confirmDelete || confirmRestrict) confirmRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [confirmDelete, confirmRestrict]);
+  React.useEffect(() => {
+    if (form.open) formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [form.open, form.id, form.kind]);
+
   const cityById = React.useMemo(
     () => new Map(data.cities.map(item => [String(item.id), item])),
     [data.cities]
@@ -511,6 +523,15 @@ export default function LocationsHierarchyPage({ DC }) {
       ? cityNeighborhoods.filter(item => String(item.parent_id || "") === String(selectedRegionId))
       : cityNeighborhoods,
     [cityNeighborhoods, selectedRegionId]
+  );
+  const validParentOf = React.useCallback(item => {
+    if (!item?.parent_id) return null;
+    const parent = districtById.get(String(item.parent_id));
+    return parent && parent.level_type === "region" && String(parent.city_id) === String(item.city_id) ? parent : null;
+  }, [districtById]);
+  const unlinkedNeighborhoods = React.useMemo(
+    () => cityNeighborhoods.filter(item => !validParentOf(item)),
+    [cityNeighborhoods, validParentOf]
   );
   const districtVillages = React.useMemo(
     () => data.villages.filter(item => String(item.district_id) === String(selectedDistrictId)),
@@ -556,7 +577,12 @@ export default function LocationsHierarchyPage({ DC }) {
                 ...data.districts.filter(item => item.is_restricted).map(item => ({ item, kind: item.level_type === "region" ? "region" : "neighborhood" })),
                 ...data.villages.filter(item => item.is_restricted).map(item => ({ item, kind: "village" })),
               ];
-  const sourceEntries = statEntries || sourceItems.map(item => ({ item, kind: hierarchyKind }));
+  const sourceEntries = statEntries || [
+    ...sourceItems.map(item => ({ item, kind: hierarchyKind })),
+    ...(level === "region" && cityRegions.length
+      ? unlinkedNeighborhoods.map(item => ({ item, kind: "neighborhood" }))
+      : []),
+  ];
 
   // عدّادات الدوائر: نظيف/مشبوه/محظور للسجل وما تحته من سجلات الجداول.
   const statusCounts = React.useMemo(() => {
@@ -587,9 +613,15 @@ export default function LocationsHierarchyPage({ DC }) {
       }
       byDistrict.set(String(district.id), counts);
     }
+    const validParent = district => {
+      if (!district.parent_id) return null;
+      const parent = districtById.get(String(district.parent_id));
+      return parent && parent.level_type === "region" && String(parent.city_id) === String(district.city_id) ? parent : null;
+    };
     for (const district of data.districts) {
-      if (district.level_type === "neighborhood" && district.parent_id && byDistrict.has(String(district.parent_id))) {
-        merge(byDistrict.get(String(district.parent_id)), byDistrict.get(String(district.id)));
+      const parent = district.level_type === "neighborhood" ? validParent(district) : null;
+      if (parent && byDistrict.has(String(parent.id))) {
+        merge(byDistrict.get(String(parent.id)), byDistrict.get(String(district.id)));
       }
     }
     for (const city of data.cities) {
@@ -597,7 +629,7 @@ export default function LocationsHierarchyPage({ DC }) {
       add(counts, recordStatus(city.name, city.name, false, false, cityNames));
       for (const district of data.districts) {
         if (String(district.city_id) !== String(city.id)) continue;
-        if (district.level_type === "neighborhood" && district.parent_id) continue;
+        if (district.level_type === "neighborhood" && validParent(district)) continue;
         merge(counts, byDistrict.get(String(district.id)));
       }
       byCity.set(String(city.id), counts);
@@ -608,7 +640,6 @@ export default function LocationsHierarchyPage({ DC }) {
   const normalizedSearch = normalizeArabicText(search);
   const visibleEntries = sourceEntries.filter(({ item }) => {
     if (!statView && restrictedOnly && level !== "city" && item.is_restricted !== true) return false;
-    if (missingCoordsOnly && item.lat != null && item.lng != null) return false;
     if (!normalizedSearch) return true;
     return normalizeArabicText(`${item.name} ${item.restriction_reason || ""}`).includes(normalizedSearch);
   });
@@ -626,9 +657,10 @@ export default function LocationsHierarchyPage({ DC }) {
   }, [data]);
 
   const districtPath = React.useCallback(r => {
-    const parent = r.parent_id ? districtById.get(String(r.parent_id)) : null;
-    return `${cityById.get(String(r.city_id))?.name || ""} ← ${parent ? `${parent.name} ← ` : ""}${r.name}`;
-  }, [cityById, districtById]);
+    const parent = validParentOf(r);
+    const middle = parent ? `${parent.name} ← ` : r.level_type !== "region" ? "بلا منطقة ← " : "";
+    return `${cityById.get(String(r.city_id))?.name || ""} ← ${middle}${r.name}`;
+  }, [cityById, validParentOf]);
 
   // السجلات الناقصة إحداثياتها بمسارها الكامل، لقسم «بلا إحداثيات» تحت التسلسل.
   const missingCoordsList = React.useMemo(() => {
@@ -838,6 +870,7 @@ export default function LocationsHierarchyPage({ DC }) {
         : nextOrder(data.districts, "city_id", selectedCityId);
     setError("");
     setNotice("");
+    setFormRestrictConfirm(false);
     setForm(next);
   }
 
@@ -845,6 +878,8 @@ export default function LocationsHierarchyPage({ DC }) {
     const parentDistrict = kind === "village"
       ? districtById.get(String(item.district_id))
       : null;
+    const invalidParent = kind === "neighborhood" && item.parent_id && !validParentOf(item);
+    setFormRestrictConfirm(false);
     setForm({
       open: true,
       kind,
@@ -852,14 +887,15 @@ export default function LocationsHierarchyPage({ DC }) {
       name: item.name || "",
       cityId: String(kind === "city" ? item.id : parentDistrict?.city_id || item.city_id || selectedCityId || ""),
       districtId: String(kind === "village" ? item.district_id || selectedDistrictId : ""),
-      parentId: String(kind === "neighborhood" ? item.parent_id || "" : ""),
+      parentId: String(kind === "neighborhood" && !invalidParent ? item.parent_id || "" : ""),
       lat: item.lat ?? "",
       lng: item.lng ?? "",
       sortOrder: String(item.sort_order ?? 0),
       isRestricted: item.is_restricted === true,
+      origRestricted: item.is_restricted === true,
       reason: item.restriction_reason || DEFAULT_REASON,
     });
-    setError("");
+    setError(invalidParent ? "المنطقة المرتبط بها هذا الحي حالياً ليست منطقة في مدينته، فُرّغ الربط: اختر منطقته الصحيحة من القائمة ثم احفظ." : "");
     setNotice("");
   }
 
@@ -897,6 +933,33 @@ export default function LocationsHierarchyPage({ DC }) {
     }
     if (form.kind === "village" && !form.districtId) {
       setError("اختر المنطقة أو الحي");
+      return;
+    }
+    if ((form.kind === "region" || form.kind === "neighborhood") && !cityById.has(String(form.cityId))) {
+      setError("اختر مدينة موجودة في الجدول");
+      return;
+    }
+    if (form.kind === "neighborhood" && form.parentId) {
+      const parent = districtById.get(String(form.parentId));
+      if (!parent || parent.level_type !== "region" || String(parent.city_id) !== String(form.cityId)) {
+        setError("المنطقة المختارة لا تتبع هذه المدينة، اختر منطقة منها أو اترك الربط فارغاً");
+        return;
+      }
+      if (!data.schemaReady) {
+        setError("عمودا المنطقة/الحي غير موجودين في الجدول بعد، الربط لن يُحفظ حتى يُلصق SQL المستويات");
+        return;
+      }
+    }
+    if (form.kind === "village") {
+      const parent = districtById.get(String(form.districtId));
+      if (!parent || String(parent.city_id) !== String(form.cityId)) {
+        setError("المنطقة أو الحي المختار لا يتبع هذه المدينة، اختره من جديد");
+        return;
+      }
+    }
+    if (form.kind !== "city" && form.isRestricted !== form.origRestricted && !formRestrictConfirm) {
+      setFormRestrictConfirm(true);
+      setError("");
       return;
     }
     if (duplicateExists()) {
@@ -949,7 +1012,10 @@ export default function LocationsHierarchyPage({ DC }) {
       await refreshCaches();
       await load();
       setForm(emptyForm());
-      setNotice("تم الحفظ وتحديث بيانات الموقع والحظر.");
+      setFormRestrictConfirm(false);
+      setNotice(form.kind === "neighborhood" && form.parentId
+        ? "تم الحفظ وربط الحي بمنطقته وتحديث بيانات الموقع والحظر."
+        : "تم الحفظ وتحديث بيانات الموقع والحظر.");
     } catch (saveError) {
       setError(saveError?.message || "تعذر حفظ التعديل");
     } finally {
@@ -1334,7 +1400,7 @@ export default function LocationsHierarchyPage({ DC }) {
         ) : null}
 
         {confirmDelete ? (
-          <div style={{ marginTop: 10, padding: 12, borderRadius: 12, background: "#FEF2F2", border: "1px solid #FECACA", color: "#991B1B", fontSize: 12, fontWeight: 800 }}>
+          <div ref={confirmRef} style={{ marginTop: 10, padding: 12, borderRadius: 12, background: "#FEF2F2", border: "1px solid #FECACA", color: "#991B1B", fontSize: 12, fontWeight: 800 }}>
             حذف «{confirmDelete.item.name}» نهائياً من الجدول؟ لا يمكن التراجع.
             <div style={{ display: "flex", gap: 8, marginTop: 9 }}>
               <SmallButton tone="red" disabled={saving} onClick={doDelete}>{saving ? "جارٍ الحذف..." : "نعم، احذف"}</SmallButton>
@@ -1344,12 +1410,12 @@ export default function LocationsHierarchyPage({ DC }) {
         ) : null}
 
         {confirmRestrict ? (
-          <div style={{ marginTop: 10, padding: 12, borderRadius: 12, background: confirmRestrict.nextRestricted ? "#FEF2F2" : "#FFFBEB", border: `1px solid ${confirmRestrict.nextRestricted ? "#FECACA" : "#FDE68A"}`, color: confirmRestrict.nextRestricted ? "#991B1B" : "#92400E", fontSize: 12, fontWeight: 800 }}>
+          <div ref={confirmRef} style={{ marginTop: 10, padding: 12, borderRadius: 12, background: confirmRestrict.nextRestricted ? "#FEF2F2" : "#FFFBEB", border: `1px solid ${confirmRestrict.nextRestricted ? "#FECACA" : "#FDE68A"}`, color: confirmRestrict.nextRestricted ? "#991B1B" : "#92400E", fontSize: 12, fontWeight: 800 }}>
             {confirmRestrict.nextRestricted
               ? `تفعيل الحظر على «${confirmRestrict.item.name}»؟ لن يُنشر أي إعلان فيه بعدها.`
               : `إلغاء الحظر عن «${confirmRestrict.item.name}»؟ سيصير النشر فيه ممكناً.`}
             <div style={{ display: "flex", gap: 8, marginTop: 9 }}>
-              <SmallButton tone={confirmRestrict.nextRestricted ? "red" : "green"} disabled={saving} onClick={toggleRestriction}>{saving ? "جارٍ التنفيذ..." : confirmRestrict.nextRestricted ? "نعم، فعّل الحظر" : "نعم، ألغِ الحظر"}</SmallButton>
+              <SmallButton tone={confirmRestrict.nextRestricted ? "red" : "gray"} disabled={saving} onClick={toggleRestriction}>{saving ? "جارٍ التنفيذ..." : confirmRestrict.nextRestricted ? "نعم، فعّل الحظر" : "نعم، ألغِ الحظر"}</SmallButton>
               <SmallButton tone="gray" disabled={saving} onClick={() => setConfirmRestrict(null)}>إلغاء</SmallButton>
             </div>
           </div>
@@ -1371,6 +1437,7 @@ export default function LocationsHierarchyPage({ DC }) {
 
         {form.open ? (
           <form
+            ref={formRef}
             onSubmit={submitForm}
             style={{
               marginTop: 12,
@@ -1397,16 +1464,27 @@ export default function LocationsHierarchyPage({ DC }) {
                   {data.cities.map(city => <option key={city.id} value={city.id}>{city.name}</option>)}
                 </select>
                 {form.kind === "neighborhood" ? (
-                  <select
-                    value={form.parentId}
-                    onChange={event => setForm(current => ({ ...current, parentId: event.target.value }))}
-                    style={inputStyle(DC)}
-                  >
-                    <option value="">المنطقة التابع لها الحي (اختياري، أو يتبع المدينة مباشرة)</option>
-                    {data.districts
-                      .filter(item => String(item.city_id) === String(form.cityId) && item.level_type === "region")
-                      .map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-                  </select>
+                  <label style={{ display: "grid", gap: 4, fontSize: 11, fontWeight: 900, color: DC?.text || "#17251D" }}>
+                    المنطقة التابع لها الحي
+                    <select
+                      value={form.parentId}
+                      disabled={!data.schemaReady}
+                      onChange={event => setForm(current => ({ ...current, parentId: event.target.value }))}
+                      style={inputStyle(DC)}
+                    >
+                      <option value="">بلا منطقة — يتبع المدينة مباشرة</option>
+                      {data.districts
+                        .filter(item => String(item.city_id) === String(form.cityId) && item.level_type === "region")
+                        .map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                    </select>
+                    <span style={{ fontSize: 10, fontWeight: 800, color: form.parentId ? DC?.text3 || "#64748B" : "#B45309" }}>
+                      {!data.schemaReady
+                        ? "⚠️ الربط معطّل حتى يُلصق SQL المستويات في الجدول."
+                        : form.parentId
+                          ? "مرتبط بهذه المنطقة، والحفظ يثبّت الربط في الجدول."
+                          : "غير مرتبط بمنطقة بعد: اختر منطقته من القائمة ثم احفظ لربطه بنفسك."}
+                    </span>
+                  </label>
                 ) : null}
               </>
             ) : null}
@@ -1479,7 +1557,7 @@ export default function LocationsHierarchyPage({ DC }) {
                   <input
                     type="checkbox"
                     checked={form.isRestricted}
-                    onChange={event => setForm(current => ({ ...current, isRestricted: event.target.checked }))}
+                    onChange={event => { setFormRestrictConfirm(false); setForm(current => ({ ...current, isRestricted: event.target.checked })); }}
                   />
                   محظورة وتحتاج مراجعة الملكية
                 </label>
@@ -1495,6 +1573,13 @@ export default function LocationsHierarchyPage({ DC }) {
               </>
             ) : null}
 
+            {formRestrictConfirm ? (
+              <div style={{ padding: 11, borderRadius: 11, background: form.isRestricted ? "#FEF2F2" : "#FFFBEB", border: `1px solid ${form.isRestricted ? "#FECACA" : "#FDE68A"}`, color: form.isRestricted ? "#991B1B" : "#92400E", fontSize: 12, fontWeight: 800 }}>
+                {form.isRestricted
+                  ? `تأكيد: سيُفعَّل الحظر على «${form.name}» مع هذا الحفظ، ولن يُنشر أي إعلان فيه بعدها. اضغط حفظ مرة أخرى للتنفيذ.`
+                  : `تأكيد: سيُلغى الحظر عن «${form.name}» مع هذا الحفظ، وسيصير النشر فيه ممكناً. اضغط حفظ مرة أخرى للتنفيذ.`}
+              </div>
+            ) : null}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
               <button
                 type="submit"
@@ -1505,7 +1590,7 @@ export default function LocationsHierarchyPage({ DC }) {
               </button>
               <button
                 type="button"
-                onClick={() => setForm(emptyForm())}
+                onClick={() => { setForm(emptyForm()); setFormRestrictConfirm(false); }}
                 disabled={saving}
                 style={{ border: `1px solid ${DC?.border || "#CBD5E1"}`, borderRadius: 11, padding: 10, background: "transparent", color: DC?.text2 || "#475569", fontFamily: "inherit", fontWeight: 900, cursor: "pointer" }}
               >
@@ -1513,6 +1598,16 @@ export default function LocationsHierarchyPage({ DC }) {
               </button>
             </div>
           </form>
+        ) : null}
+
+        {!statView && level === "neighborhood" && selectedRegion && !regionNeighborhoods.length && unlinkedNeighborhoods.length ? (
+          <button
+            type="button"
+            onClick={() => { if (selectedCity) openCity(selectedCity); }}
+            style={{ marginTop: 12, width: "100%", border: "1px solid #FDE68A", borderRadius: 11, padding: 10, background: "#FFFBEB", color: "#92400E", fontFamily: "inherit", fontSize: 12, fontWeight: 900, cursor: "pointer" }}
+          >
+            ⚠️ لا أحياء مرتبطة بهذه المنطقة بعد، وفي {selectedCity?.name || "المدينة"} {unlinkedNeighborhoods.length} حي بلا منطقة — اضغط لعرضها وربط كل حي بمنطقته من تعديل
+          </button>
         ) : null}
 
         {!statView && level === "neighborhood" && selectedRegion && data.villages.some(r => String(r.district_id) === String(selectedRegion.id)) ? (
@@ -1543,7 +1638,9 @@ export default function LocationsHierarchyPage({ DC }) {
                 : kind === "village"
                   ? statusCounts.villageCounts.get(String(item.id))
                   : statusCounts.byDistrict.get(String(item.id));
-              const pathLabel = !statView || kind === "city"
+              const pathLabel = kind === "neighborhood" && !validParentOf(item) && !statView
+                ? "بلا منطقة بعد — من ⋯ ثم تعديل لربطه بمنطقته"
+                : !statView || kind === "city"
                 ? ""
                 : kind === "village"
                   ? (() => { const d = districtById.get(String(item.district_id)); return d ? districtPath(d) : ""; })()
@@ -1566,7 +1663,7 @@ export default function LocationsHierarchyPage({ DC }) {
               );
             })
           ) : (
-            <div style={S.emptyStateCentered}>{error ? "تعذر قراءة الجداول، أعد المحاولة من الزر أعلاه" : search || restrictedOnly || missingCoordsOnly ? "لا نتائج مطابقة في هذا المستوى، جرّب البحث الشامل أعلاه" : "هذا المستوى فارغ في الجدول، أضف أول سجل من زر الإضافة"}</div>
+            <div style={S.emptyStateCentered}>{error ? "تعذر قراءة الجداول، أعد المحاولة من الزر أعلاه" : search || restrictedOnly ? "لا نتائج مطابقة في هذا المستوى، جرّب البحث الشامل أعلاه" : "هذا المستوى فارغ في الجدول، أضف أول سجل من زر الإضافة"}</div>
           )}
         </div>
       </div>
