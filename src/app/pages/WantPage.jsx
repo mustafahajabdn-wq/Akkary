@@ -255,13 +255,13 @@ function WantPage({
         <label style={lbl}>المنطقة (اختياري)</label>
         {wantDistricts.length > 0 ? <select style={inp} value={district} onChange={e => setDistrict(e.target.value)}>
             <option value="">— اختر المنطقة —</option>
-            {wantDistricts.map(d => <option key={d.id} value={d.name} disabled={d.is_restricted === true}>{d.name}{d.is_restricted ? " (محظورة)" : d.is_suspicious ? " (مشبوهة – مراجعة)" : ""}</option>)}
+            {wantDistricts.map(d => <option key={d.id} value={d.name} disabled={d.is_restricted === true}>{d.name}{d.is_restricted ? " (محظورة)" : d.is_suspicious ? " ★" : ""}</option>)}
           </select> : <input style={inp} value={district} onChange={e => setDistrict(e.target.value)} placeholder="مثال: المالكي، العزيزية..." />}
         {wantVillages.length > 0 && <>
           <label style={lbl}>البلدة / القرية (اختياري)</label>
           <select style={inp} value={village} onChange={e => setVillage(e.target.value)}>
             <option value="">— اختر البلدة —</option>
-            {wantVillages.map(v => <option key={v.id} value={v.name} disabled={v.is_restricted === true}>{v.name}{v.is_restricted ? " (محظورة)" : v.is_suspicious ? " (مشبوهة – مراجعة)" : ""}</option>)}
+            {wantVillages.map(v => <option key={v.id} value={v.name} disabled={v.is_restricted === true}>{v.name}{v.is_restricted ? " (محظورة)" : v.is_suspicious ? " ★" : ""}</option>)}
           </select>
         </>}
 
