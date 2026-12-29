@@ -29,6 +29,12 @@ export function normalizeInjusticeAreaRow(row = {}) {
     source: String(row.source || "").trim(),
     sourceUrl: String(row.source_url || row.sourceUrl || "").trim(),
     aliases: Array.isArray(row.aliases) ? row.aliases : [],
+    // رابط صريح بسجل الموقع: واحد منهما فقط، والعناقيد الواسعة بلا رابط.
+    district_id: row.district_id ?? null,
+    village_id: row.village_id ?? null,
+    location_link_note: String(row.location_link_note || "").trim(),
+    linkedName: String(row.district?.name || row.village?.name || "").trim(),
+    linkedType: row.district_id != null ? "district" : row.village_id != null ? "village" : null,
   };
   if (!area.aliases.length) area.aliases = injusticeAreaAliases(area);
   return area;
@@ -41,15 +47,21 @@ export function fallbackInjusticeAreas() {
 async function fetchPublishedAreas() {
   const supabase = getSupabase();
   if (!supabase) return null;
-  const { data, error } = await supabase
-    .from("injustice_areas")
-    .select(
-      "slug,name,governorate,level,lat,lng,radius_m,category,reason,source,source_url,aliases"
-    )
-    .eq("is_published", true)
-    .order("governorate", { ascending: true })
-    .order("name", { ascending: true })
-    .limit(5000);
+  const query = (columns) =>
+    supabase
+      .from("injustice_areas")
+      .select(columns)
+      .eq("is_published", true)
+      .order("governorate", { ascending: true })
+      .order("name", { ascending: true })
+      .limit(5000);
+  const base =
+    "slug,name,governorate,level,lat,lng,radius_m,category,reason,source,source_url,aliases";
+  // أعمدة الرابط الصريح بعد لصق SQL الربط؛ قبلها تُقرأ الأعمدة القديمة.
+  let { data, error } = await query(
+    `${base},district_id,village_id,location_link_note,district:districts(name),village:villages(name)`
+  );
+  if (error) ({ data, error } = await query(base));
   if (error) return null;
   const rows = (data || []).map(normalizeInjusticeAreaRow).filter((area) => area.name);
   return rows.length ? rows : null;
