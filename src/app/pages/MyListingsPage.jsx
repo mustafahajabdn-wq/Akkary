@@ -288,7 +288,7 @@ function MyListingsPage({
   const getItemStatus = item => {
     if (item.admin_status === "pending") {
       return {
-        label: "⏳ قيد المراجعة",
+        label: "⏳ بانتظار الاعتماد",
         color: "#C8952A",
         bg: "#FEF3C7",
         reason: null
@@ -341,7 +341,7 @@ function MyListingsPage({
     }
 
     return {
-      label: "⏳ قيد المراجعة",
+      label: "⏳ بانتظار الاعتماد",
       color: "#C8952A",
       bg: "#FEF3C7",
       reason: null
@@ -431,7 +431,7 @@ function MyListingsPage({
               [String(myListings.length), "إجمالي"],
               [String(activeCount), "نشط"],
               [String(hiddenCount), "مخفي"],
-              [String(pendingCount), "مراجعة"]
+              [String(pendingCount), "بانتظار الاعتماد"]
             ].map(([n, l], i) => {
               const sx = {
                 s1: i => ({
@@ -478,7 +478,7 @@ function MyListingsPage({
             <div>
               <div style={sx.s9}>
                 {myListings.some(l => l.admin_status === "pending") &&
-                  "⏳ بعض إعلاناتك قيد المراجعة"}
+                  "⏳ بعض إعلاناتك بانتظار الاعتماد"}
 
                 {myListings.some(l => l.admin_status === "flagged") && (
                   <span style={sx.s10}>🚫 بعض إعلاناتك مخفية إداريًا</span>
@@ -488,7 +488,7 @@ function MyListingsPage({
                   l => l.admin_status === "hidden_by_reports"
                 ) && (
                   <span style={sx.s11}>
-                    🚩 بعض إعلاناتك مخفية بسبب البلاغات وتحتاج مراجعة
+                    🚩 بعض إعلاناتك مخفية بسبب البلاغات وتحتاج متابعة
                   </span>
                 )}
 
