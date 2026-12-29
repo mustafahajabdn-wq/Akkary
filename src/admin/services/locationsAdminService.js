@@ -1,4 +1,4 @@
-import { adminDelete, adminGet, adminPatch, adminPost } from "./adminApi.js";
+import { adminCount, adminDelete, adminGet, adminPatch, adminPost } from "./adminApi.js";
 
 function text(value) {
   return String(value || "").trim();
@@ -300,7 +300,24 @@ export function updateVillageRestriction(id, isRestricted, reason = "") {
   });
 }
 
-// حذف سجل موقع. الصفحة تمنع الحذف عند وجود أبناء، وقاعدة البيانات ترفض إن بقيت روابط.
+// عدد الإعلانات المرتبطة باسم الموقع، لمنع حذف موقع ما زالت إعلانات تشير إليه بالاسم.
+export async function countListingsForLocation(kind, item, { cityName = "", districtName = "" } = {}) {
+  const eq = (key, value) => `${key}=eq.${encodeURIComponent(value)}`;
+  if (kind === "city") {
+    return adminCount(`/rest/v1/listings?select=id&${eq("city", item.name)}`);
+  }
+  if (kind === "region" || kind === "neighborhood") {
+    const cityFilter = cityName ? `&${eq("city", cityName)}` : "";
+    return adminCount(`/rest/v1/listings?select=id&${eq("district", item.name)}${cityFilter}`);
+  }
+  const [byVillage, byDistrict] = await Promise.all([
+    adminCount(`/rest/v1/listings?select=id&${eq("village", item.name)}`),
+    adminCount(`/rest/v1/listings?select=id&${eq("district", item.name)}`),
+  ]);
+  return byVillage + byDistrict;
+}
+
+// حذف سجل موقع. الصفحة تمنع الحذف عند وجود أبناء أو إعلانات مرتبطة، وقاعدة البيانات ترفض إن بقيت روابط.
 export function deleteLocation(kind, id) {
   const table = kind === "city" ? "cities" : kind === "district" ? "districts" : "villages";
   return adminDelete(`/rest/v1/${table}?id=eq.${encodeURIComponent(id)}`);
