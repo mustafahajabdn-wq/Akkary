@@ -181,15 +181,42 @@ export function injusticeAreaAliases(area = {}) {
   return [...aliases];
 }
 
-function matchesGovernorateContext(listing, governorate) {
+function governorateContextState(listing, governorate) {
   const city = normalizeArabicText(listing?.city);
-  if (!city || !governorate) return true;
-  // مدينة ليست محافظة (جبلة مثلاً) لا تُلغي مطابقة الاسم.
-  if (!GOVERNORATES.some((name) => exactMatch(city, name))) return true;
-  if (phraseMatch(governorate, city)) return true;
+  if (!city || !governorate) return "unknown";
+  // مدينة ليست محافظة (وادي بردى أو جبلة مثلاً) سياق غير حاسم وحده.
+  if (!GOVERNORATES.some((name) => exactMatch(city, name))) return "unknown";
+  if (phraseMatch(governorate, city)) return "match";
   const damascusPair = ["دمشق", "ريف دمشق"];
-  return damascusPair.some((name) => exactMatch(city, name)) &&
+  const damascusMatch = damascusPair.some((name) => exactMatch(city, name)) &&
     damascusPair.some((name) => phraseMatch(governorate, name));
+  return damascusMatch ? "match" : "mismatch";
+}
+
+function matchesGovernorateContext(listing, governorate) {
+  return governorateContextState(listing, governorate) !== "mismatch";
+}
+
+// أسماء مشتركة بين محافظات مختلفة (الحسينية، الحميدية، المرجة، الرميلة،
+// الكورنيش الجنوبي): الاسم وحده لا يحسم أيّها المقصود.
+const sharedAliasCache = new WeakMap();
+function sharedInjusticeAliases(areas) {
+  const list = Array.isArray(areas) ? areas : [];
+  if (sharedAliasCache.has(list)) return sharedAliasCache.get(list);
+  const byAlias = new Map();
+  for (const area of list) {
+    for (const alias of injusticeAreaAliases(area)) {
+      const key = normalizeArabicText(alias);
+      if (!key) continue;
+      if (!byAlias.has(key)) byAlias.set(key, new Set());
+      byAlias.get(key).add(normalizeArabicText(area?.governorate));
+    }
+  }
+  const shared = new Set(
+    [...byAlias.entries()].filter(([, govs]) => govs.size > 1).map(([alias]) => alias)
+  );
+  sharedAliasCache.set(list, shared);
+  return shared;
 }
 
 function listingCoords(listing = {}) {
@@ -294,33 +321,51 @@ export function matchInjusticeAreaLocation(area = {}, { cities = [], districts =
   return { ...link, location_link_note: "مرتبطة بسجل الموقع المطابق بالاسم داخل المحافظة" };
 }
 
-function injusticeAreaMatches(listing, area) {
-  if (!matchesGovernorateContext(listing, area.governorate)) return false;
-  // الرابط الصريح أولاً: اسم سجل الموقع المرتبط بمعرّفه يحسم المطابقة،
-  // والمطابقة بالمرادفات والإحداثيات احتياطاً لما لا رابط له أو لاسم فرعي.
-  if (area.linkedName) {
-    const linkedHit =
-      fieldMatchesName(listing?.district, area.linkedName) ||
-      fieldMatchesName(listing?.village, area.linkedName) ||
-      fieldMatchesName(listing?.location_detail, area.linkedName);
-    if (linkedHit) return true;
+// "match" حاسمة، "ambiguous" اسم مشترك بلا سياق يحسمه فمراجعة إدارة،
+// "none" لا مطابقة. الاسم المشترك بين محافظات لا يحظر ولا يعلّق وحده:
+// يلزمه سياق محافظة موافق أو إحداثيات قرب الدائرة، وإن بعدت الإحداثيات
+// فهو مكان آخر بالاسم نفسه (حسينية وادي بردى ليست حسينية تل حميس).
+function injusticeAreaMatchState(listing, area, allAreas) {
+  const context = governorateContextState(listing, area.governorate);
+  if (context === "mismatch") return "none";
+  const radius = Number(area.radius ?? area.radius_m ?? 0);
+  const coords = listingCoords(listing);
+  const center = { lat: Number(area.lat), lng: Number(area.lng) };
+  const distance = coords && Number.isFinite(center.lat) && Number.isFinite(center.lng)
+    ? distanceMeters(coords, center)
+    : null;
+  // الإحداثيات وحدها تحسم في الدوائر الصغيرة فقط (قاعدة السحب نفسها):
+  // الدوائر الواسعة عناقيد يلزمها تطابق اسمي.
+  if (distance !== null && radius > 0 && radius <= 3000 && distance <= radius) {
+    return "match";
   }
-  const names = injusticeAreaAliases(area);
-  const nameHit = names.some(
+  // الرابط الصريح أولاً: اسم سجل الموقع المرتبط بمعرّفه، والمطابقة
+  // بالمرادفات احتياطاً لما لا رابط له أو لاسم فرعي.
+  const names = [
+    ...(area.linkedName ? [area.linkedName] : []),
+    ...injusticeAreaAliases(area),
+  ];
+  const matchedNames = names.filter(
     (name) =>
       fieldMatchesName(listing?.district, name) ||
       fieldMatchesName(listing?.village, name) ||
       fieldMatchesName(listing?.location_detail, name)
   );
-  if (nameHit) return true;
-  // الإحداثيات وحدها تحسم في الدوائر الصغيرة فقط (قاعدة السحب نفسها):
-  // الدوائر الواسعة عناقيد يلزمها تطابق اسمي.
-  const radius = Number(area.radius ?? area.radius_m ?? 0);
-  const coords = listingCoords(listing);
-  if (!coords || !radius || radius > 3000) return false;
-  const center = { lat: Number(area.lat), lng: Number(area.lng) };
-  if (!Number.isFinite(center.lat) || !Number.isFinite(center.lng)) return false;
-  return distanceMeters(coords, center) <= radius;
+  if (!matchedNames.length) return "none";
+  const shared = sharedInjusticeAliases(allAreas);
+  const onlySharedNames = matchedNames.every((name) =>
+    shared.has(normalizeArabicText(name))
+  );
+  if (!onlySharedNames || context === "match") return "match";
+  // اسم مشترك وسياق محافظة غير حاسم: القرب من الدائرة يحسم، والبعد
+  // عنها ينفي، وغياب الإحداثيات يتركها لمراجعة الإدارة معلّقة.
+  if (distance === null) return "ambiguous";
+  const nearLimit = Math.max(radius * 2, radius + 2000);
+  return distance <= nearLimit ? "match" : "none";
+}
+
+function injusticeAreaMatches(listing, area, allAreas) {
+  return injusticeAreaMatchState(listing, area, allAreas) === "match";
 }
 
 export function buildRestrictedAreaIndex({
@@ -513,7 +558,7 @@ export function findRestrictedAreaDetail(
   // لصق SQL ملف injusticeAreas.js احتياطاً) إلى جانب علم is_restricted.
   for (const area of index?.injusticeAreas || []) {
     if (area?.level !== "banned") continue;
-    if (!injusticeAreaMatches(listing, area)) continue;
+    if (!injusticeAreaMatches(listing, area, index?.injusticeAreas)) continue;
     return {
       area: area.name,
       reason: area.reason || "",
@@ -558,9 +603,25 @@ export function findSuspiciousAreaDetail(
     }
   }
 
+  // اسم مشترك مع منطقة محظورة بلا سياق محافظة ولا إحداثيات تحسمه:
+  // لا حظر بالاسم وحده ولا نشر، بل مراجعة إدارة معلّقة.
+  for (const area of index?.injusticeAreas || []) {
+    if (injusticeAreaMatchState(listing, area, index?.injusticeAreas) !== "ambiguous") continue;
+    return {
+      area: area.name,
+      reason: `اسم مشترك بين محافظات بلا سياق يحسمه، يحتاج تحقق الإدارة قبل النشر. ${area.reason || ""}`.trim(),
+      level: "injustice",
+      source: index?.injusticeSource === "database" ? "injustice_areas" : "injustice_fallback",
+      slug: area.slug || area.id || "",
+      district_id: area.district_id ?? null,
+      village_id: area.village_id ?? null,
+      ambiguous_shared_name: true,
+    };
+  }
+
   for (const area of index?.injusticeAreas || []) {
     if (area?.level !== "review") continue;
-    if (!injusticeAreaMatches(listing, area)) continue;
+    if (!injusticeAreaMatches(listing, area, index?.injusticeAreas)) continue;
     return {
       area: area.name,
       reason: area.reason || "",
