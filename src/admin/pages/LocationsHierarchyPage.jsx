@@ -789,12 +789,15 @@ export default function LocationsHierarchyPage({ DC }) {
             ["قرية / موقع", stats.villages],
             ["محظورة", stats.restricted],
             ["بلا إحداثيات", stats.missingCoords],
-          ].map(([label, value]) => (
-            <div key={label} style={{ background: DC?.white || "#fff", border: `1px solid ${DC?.border || "#DDE8E1"}`, borderRadius: 12, padding: "8px 2px" }}>
-              <div style={{ fontSize: 16, fontWeight: 900, color: C.primary }}>{loading ? "…" : value}</div>
-              <div style={{ fontSize: 9, fontWeight: 800, color: DC?.text3 || "#64748B" }}>{label}</div>
+          ].map(([label, value]) => {
+            const danger = label === "محظورة";
+            return (
+            <div key={label} style={{ background: danger ? "#FEE2E2" : DC?.white || "#fff", border: danger ? "2px solid #DC2626" : `1px solid ${DC?.border || "#DDE8E1"}`, borderRadius: 12, padding: "8px 2px" }}>
+              <div style={{ fontSize: 16, fontWeight: 900, color: danger ? "#B91C1C" : C.primary }}>{loading ? "…" : value}</div>
+              <div style={{ fontSize: 9, fontWeight: 800, color: danger ? "#991B1C" : DC?.text3 || "#64748B" }}>{label}</div>
             </div>
-          ))}
+            );
+          })}
         </div>
         <div style={{ marginTop: 6, fontSize: 10, color: DC?.text3 || "#64748B" }}>
           المصدر: جداول cities وdistricts وvillages في قاعدة البيانات، وهي نفسها التي يقرأها الموقع والبحث والسايت ماب. المنطقة أكبر من الحي، والحي يتبع منطقة أو المدينة مباشرة.
@@ -926,11 +929,11 @@ export default function LocationsHierarchyPage({ DC }) {
               type="button"
               onClick={() => setRestrictedOnly(value => !value)}
               style={{
-                border: `1px solid ${restrictedOnly ? "#FCA5A5" : DC?.border || "#CBD5E1"}`,
+                border: "2px solid #DC2626",
                 borderRadius: 11,
                 padding: "0 10px",
-                background: restrictedOnly ? "#FEF2F2" : DC?.white || "#fff",
-                color: restrictedOnly ? "#B91C1C" : DC?.text2 || "#475569",
+                background: restrictedOnly ? "#DC2626" : "#FEE2E2",
+                color: restrictedOnly ? "#fff" : "#B91C1C",
                 fontFamily: "inherit",
                 fontSize: 11,
                 fontWeight: 900,
