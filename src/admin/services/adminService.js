@@ -14,6 +14,7 @@ import {
 } from "./adminApi.js";
 import { invalidateAppSettingsCache } from "../../shared/services/appConfigService.js";
 import { isMissingNotificationDataColumnError, safeInternalPath } from "../../shared/utils/notificationUtils.js";
+import { assertListingAreaAllowedAsync } from "../../shared/services/restrictedAreaRulesService.js";
 
 const LISTING_IMAGES_BUCKET = "listing-images";
 const SAFE_STORAGE_PATH = /^[\w./-]+$/;
@@ -672,6 +673,12 @@ async function fetchListingForSavedSearchNotification(listingId) {
   return Array.isArray(rows) ? rows[0] || null : rows || null;
 }
 
+// اعتماد إعلان أو تمديده أو إظهاره نشرٌ له: لا يمر إن كان في منطقة محظورة.
+async function assertListingPublishableById(listingId) {
+  const listing = await fetchListingForSavedSearchNotification(listingId);
+  if (listing) await assertListingAreaAllowedAsync(listing, "import");
+}
+
 async function notifySavedSearchMatchesForListingId(listingId) {
   const listing = await fetchListingForSavedSearchNotification(listingId);
   if (!listing) return { matched: 0, inserted: 0 };
@@ -852,12 +859,14 @@ export async function deleteTodayAdminListings(expectedIds = []) {
   return { deleted, total: rows.length };
 }
 
-export function toggleAdminListingHidden(listing) {
+export async function toggleAdminListingHidden(listing) {
   const status = listing.status === "hidden" ? "active" : "hidden";
+  if (status === "active") await assertListingPublishableById(listing.id);
 
-  return adminPatch(`/rest/v1/listings?id=eq.${listing.id}`, {
+  await adminPatch(`/rest/v1/listings?id=eq.${listing.id}`, {
     status
-  }).then(() => status);
+  });
+  return status;
 }
 
 export async function deleteAdminListingCascade(id) {
@@ -898,6 +907,7 @@ export async function deleteAdminListingCascade(id) {
 }
 
 export async function approveAdminListing(id) {
+  await assertListingPublishableById(id);
   await adminPatch(`/rest/v1/listings?id=eq.${id}`, {
     status: "active",
     admin_status: "approved"
@@ -906,21 +916,21 @@ export async function approveAdminListing(id) {
   return notifySavedSearchMatchesSafelyForListingId(id, "approveAdminListing");
 }
 
-export function toggleAdminListingFlag(listing) {
+export async function toggleAdminListingFlag(listing) {
   const isHidden =
     listing.admin_status === "flagged" ||
     listing.admin_status === "hidden_by_reports";
 
   const admin_status = isHidden ? "approved" : "flagged";
+  if (admin_status === "approved") await assertListingPublishableById(listing.id);
 
-  return adminPatch(`/rest/v1/listings?id=eq.${listing.id}`, {
+  await adminPatch(`/rest/v1/listings?id=eq.${listing.id}`, {
     admin_status
-  }).then(async () => {
-    if (admin_status === "approved") {
-      await notifySavedSearchMatchesSafelyForListingId(listing.id, "toggleAdminListingFlag");
-    }
-    return admin_status;
   });
+  if (admin_status === "approved") {
+    await notifySavedSearchMatchesSafelyForListingId(listing.id, "toggleAdminListingFlag");
+  }
+  return admin_status;
 }
 
 export function rejectAdminListing(id, reason) {
@@ -930,7 +940,8 @@ export function rejectAdminListing(id, reason) {
   });
 }
 
-export function extendAdminListing(id, listing, days) {
+export async function extendAdminListing(id, listing, days) {
+  await assertListingPublishableById(id);
   const base = listing?.expires_at
     ? new Date(listing.expires_at)
     : new Date(listing?.created_at || Date.now());
@@ -964,6 +975,7 @@ export async function fetchPendingListings() {
 }
 
 export async function approveListing(listingId) {
+  await assertListingPublishableById(listingId);
   await adminPatch(`/rest/v1/listings?id=eq.${listingId}`, {
     status: "active",
     admin_status: "approved"
