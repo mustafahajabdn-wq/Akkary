@@ -4,22 +4,25 @@
 
 import { getSupabase } from "../../shared/services/supabaseClient.js";
 
-const VERSION = "v9";
-const DAY_MS = 24 * 60 * 60 * 1000;
+const VERSION = "v10";
+// ذاكرة مواقع قصيرة (ساعة) حتى ينعكس تعديل الإدارة على الزائر سريعاً.
+const GEO_CACHE_TTL_MS = 60 * 60 * 1000;
 const KEY_LOCATIONS = `geo_locations_${VERSION}`; // { cities, districts, ... }
 const KEY_VILLAGES = `geo_villages_${VERSION}`;   // { districtId: [{id,name,lat,lng}] }
 const KEY_ALL_COORDS = `geo_all_coords_${VERSION}`;
 
 let locationsMemory = null;
+let locationsMemoryAt = 0;
 let locationsPromise = null;
 let allCoordsMemory = null;
+let allCoordsMemoryAt = 0;
 let allCoordsPromise = null;
 
 function canUseStorage() {
   return typeof window !== "undefined" && typeof window.localStorage !== "undefined";
 }
 
-function loadEnvelope(key, maxAgeMs = DAY_MS) {
+function loadEnvelope(key, maxAgeMs = GEO_CACHE_TTL_MS) {
   if (!canUseStorage()) return null;
   try {
     const raw = window.localStorage.getItem(key);
@@ -63,6 +66,7 @@ function normalizeDistrict(row, cityName = "") {
     lat: toCoord(row?.lat),
     lng: toCoord(row?.lng),
     is_restricted: row?.is_restricted === true,
+    is_suspicious: row?.is_suspicious === true,
   };
 }
 
@@ -120,7 +124,7 @@ async function fetchLocationsFromDB() {
 
   const [citiesRes, districtsRes] = await Promise.all([
     sb.from("cities").select("id,name,sort_order").order("sort_order"),
-    sb.from("districts").select("id,name,city_id,lat,lng,sort_order,is_restricted,cities(name)").order("sort_order"),
+    sb.from("districts").select("id,name,city_id,lat,lng,sort_order,is_restricted,is_suspicious,cities(name)").order("sort_order"),
   ]);
 
   if (citiesRes.error) throw citiesRes.error;
@@ -132,12 +136,13 @@ async function fetchLocationsFromDB() {
 export async function loadLocationCache(options = {}) {
   const force = Boolean(options.force);
 
-  if (!force && locationsMemory) return locationsMemory;
+  if (!force && locationsMemory && Date.now() - locationsMemoryAt < GEO_CACHE_TTL_MS) return locationsMemory;
 
   if (!force) {
     const cached = loadEnvelope(KEY_LOCATIONS);
     if (cached?.cities?.length) {
       locationsMemory = cached;
+      locationsMemoryAt = Date.now();
       return cached;
     }
   }
@@ -147,6 +152,7 @@ export async function loadLocationCache(options = {}) {
   locationsPromise = fetchLocationsFromDB()
     .then((data) => {
       locationsMemory = data;
+      locationsMemoryAt = Date.now();
       if (data?.cities?.length) saveEnvelope(KEY_LOCATIONS, data);
       return data;
     })
@@ -163,8 +169,10 @@ export async function primeGeoCache(options = {}) {
 
 export async function refreshGeoCache() {
   locationsMemory = null;
+  locationsMemoryAt = 0;
   locationsPromise = null;
   allCoordsMemory = null;
+  allCoordsMemoryAt = 0;
   allCoordsPromise = null;
 
   if (canUseStorage()) {
@@ -250,7 +258,7 @@ export async function getVillages(arg1, arg2) {
   const districtId = resolveDistrictId(arg1, arg2);
   if (!districtId) return [];
 
-  const allVillages = loadEnvelope(KEY_VILLAGES, DAY_MS) || {};
+  const allVillages = loadEnvelope(KEY_VILLAGES) || {};
   if (allVillages[districtId]) return allVillages[districtId];
 
   const sb = getSupabase();
@@ -258,7 +266,7 @@ export async function getVillages(arg1, arg2) {
 
   const { data, error } = await sb
     .from("villages")
-    .select("id,name,lat,lng,district_id,is_restricted")
+    .select("id,name,lat,lng,district_id,is_restricted,is_suspicious")
     .eq("district_id", districtId)
     .order("sort_order");
 
@@ -272,6 +280,7 @@ export async function getVillages(arg1, arg2) {
       lat: toCoord(row?.lat),
       lng: toCoord(row?.lng),
       is_restricted: row?.is_restricted === true,
+      is_suspicious: row?.is_suspicious === true,
     }))
     .filter((row) => row.name)
     .sort(byArabicName);
@@ -287,11 +296,12 @@ export async function getVillageNamesByDistrictId(districtId) {
 }
 
 export async function getAllGeoCoords(_sbIgnored) {
-  if (allCoordsMemory) return allCoordsMemory;
+  if (allCoordsMemory && Date.now() - allCoordsMemoryAt < GEO_CACHE_TTL_MS) return allCoordsMemory;
 
   const cached = loadEnvelope(KEY_ALL_COORDS);
   if (cached) {
     allCoordsMemory = cached;
+    allCoordsMemoryAt = Date.now();
     return cached;
   }
 
@@ -321,6 +331,7 @@ export async function getAllGeoCoords(_sbIgnored) {
     }
 
     allCoordsMemory = result;
+    allCoordsMemoryAt = Date.now();
     saveEnvelope(KEY_ALL_COORDS, result);
     return result;
   })().finally(() => {
