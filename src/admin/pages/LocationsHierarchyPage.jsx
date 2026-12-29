@@ -209,6 +209,7 @@ function LocationCard({
   onDelete,
   onToggleRestriction,
 }) {
+  const [menuOpen, setMenuOpen] = React.useState(false);
   const restricted = item?.is_restricted === true;
   const canOpen = kind !== "village" || openable;
   const canRestrict = kind !== "city";
@@ -221,9 +222,15 @@ function LocationCard({
 
   // تنسيق موحد لكل البطاقات (مصطفى 2026-12-29): نفس التخطيط والأزرار في
   // نفس الأماكن لكل سجل، والمحظورة تتميز فقط بشارتها وحدودها الحمراء.
+  const runAction = action => {
+    setMenuOpen(false);
+    action?.();
+  };
+
   return (
     <div
       style={{
+        position: "relative",
         background: DC?.white || "#fff",
         border: `2px solid ${restricted ? "#DC2626" : DC?.border || "#DDE8E1"}`,
         borderRadius: 15,
@@ -233,6 +240,73 @@ function LocationCard({
     >
       <button
         type="button"
+        aria-label={`قائمة إجراءات ${item.name}`}
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        onClick={event => {
+          event.stopPropagation();
+          setMenuOpen(value => !value);
+        }}
+        style={{
+          position: "absolute",
+          top: 9,
+          left: 9,
+          zIndex: 3,
+          width: 34,
+          height: 34,
+          borderRadius: 999,
+          border: `1px solid ${DC?.border || "#DDE8E1"}`,
+          background: DC?.white || "#fff",
+          color: DC?.text || "#17251D",
+          fontFamily: "inherit",
+          fontSize: 20,
+          fontWeight: 900,
+          lineHeight: 1,
+          cursor: "pointer",
+          boxShadow: "0 2px 8px rgba(15,23,42,.08)",
+        }}
+      >
+        ⋯
+      </button>
+      {menuOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="إغلاق قائمة الإجراءات"
+            onClick={() => setMenuOpen(false)}
+            style={{ position: "fixed", inset: 0, zIndex: 1, border: "none", background: "transparent", cursor: "default" }}
+          />
+          <div
+            role="menu"
+            aria-label={`إجراءات ${item.name}`}
+            style={{
+              position: "absolute",
+              top: 47,
+              left: 9,
+              zIndex: 2,
+              width: 178,
+              maxWidth: "calc(100% - 18px)",
+              display: "grid",
+              gap: 6,
+              padding: 8,
+              borderRadius: 13,
+              border: `1px solid ${DC?.border || "#DDE8E1"}`,
+              background: DC?.white || "#fff",
+              boxShadow: "0 12px 32px rgba(15,23,42,.18)",
+            }}
+          >
+            <SmallButton onClick={() => runAction(onEdit)} style={{ width: "100%", textAlign: "right" }}>✏️ تعديل</SmallButton>
+            <SmallButton tone="red" onClick={() => runAction(onDelete)} style={{ width: "100%", textAlign: "right" }}>🗑 حذف</SmallButton>
+            {canRestrict ? (
+              <SmallButton tone={restricted ? "redSolid" : "green"} onClick={() => runAction(onToggleRestriction)} style={{ width: "100%", textAlign: "right" }}>
+                {restricted ? "إلغاء الحظر" : "تفعيل الحظر"}
+              </SmallButton>
+            ) : null}
+          </div>
+        </>
+      ) : null}
+      <button
+        type="button"
         onClick={canOpen ? onOpen : undefined}
         style={{
           display: "block",
@@ -240,7 +314,8 @@ function LocationCard({
           minWidth: 0,
           border: "none",
           background: "transparent",
-          padding: 0,
+          padding: "0 0 0 42px",
+          boxSizing: "border-box",
           textAlign: "right",
           fontFamily: "inherit",
           cursor: canOpen ? "pointer" : "default",
@@ -305,17 +380,6 @@ function LocationCard({
         ) : null}
       </button>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 7, marginTop: 10 }}>
-        <SmallButton onClick={onEdit} style={{ width: "100%" }}>✏️ تعديل</SmallButton>
-        <SmallButton tone="red" onClick={onDelete} style={{ width: "100%" }}>🗑 حذف</SmallButton>
-        {canRestrict ? (
-          <SmallButton tone={restricted ? "redSolid" : "green"} onClick={onToggleRestriction} style={{ width: "100%" }}>
-            {restricted ? "إلغاء الحظر" : "تفعيل الحظر"}
-          </SmallButton>
-        ) : (
-          <SmallButton disabled style={{ width: "100%", visibility: "hidden" }}>الحظر</SmallButton>
-        )}
-      </div>
     </div>
   );
 }
