@@ -103,7 +103,7 @@ async function fetchDistrictContext(id) {
 export async function fetchLocationsAdminData() {
   let schemaReady = true;
   const districtsPromise = adminGet(
-    "/rest/v1/districts?select=id,name,city_id,parent_id,level_type,lat,lng,sort_order,is_restricted,restriction_reason&order=sort_order.asc,name.asc&limit=2000",
+    "/rest/v1/districts?select=id,name,city_id,parent_id,level_type,lat,lng,sort_order,is_restricted,restriction_reason,is_suspicious,suspicion_reason&order=sort_order.asc,name.asc&limit=2000",
     []
   ).catch(async () => {
     // عمودا parent_id وlevel_type لم يُضافا بعد: نقرأ بالشكل القديم ونصنّف في الواجهة.
@@ -120,9 +120,12 @@ export async function fetchLocationsAdminData() {
     ),
     districtsPromise,
     adminGet(
+      "/rest/v1/villages?select=id,name,district_id,lat,lng,sort_order,is_restricted,restriction_reason,is_suspicious,suspicion_reason&order=sort_order.asc,name.asc&limit=5000",
+      []
+    ).catch(() => adminGet(
       "/rest/v1/villages?select=id,name,district_id,lat,lng,sort_order,is_restricted,restriction_reason&order=sort_order.asc,name.asc&limit=5000",
       []
-    ),
+    )),
   ]);
 
   if (!Array.isArray(cities) || !Array.isArray(districts) || !Array.isArray(villages)) {
