@@ -11,6 +11,7 @@ import {
 } from "../../shared/services/restrictedAreaRulesService.js";
 import { refreshGeoCache } from "../../app/services/geoCache.js";
 import {
+  deleteLocation,
   fetchLocationsAdminData,
   saveCity,
   saveDistrict,
@@ -97,44 +98,6 @@ function SmallButton({ children, onClick, tone = "blue", disabled = false }) {
   );
 }
 
-function StepButton({ active, completed, label, value, onClick, disabled }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      style={{
-        minWidth: 0,
-        flex: 1,
-        border: active
-          ? `2px solid ${C.primary}`
-          : `1px solid ${completed ? "#86C7A5" : "#D8E0DA"}`,
-        background: active ? "#E8F4F0" : completed ? "#F0FDF4" : "#fff",
-        color: active || completed ? C.primary : "#64748B",
-        borderRadius: 13,
-        padding: "9px 5px",
-        fontFamily: "inherit",
-        cursor: disabled ? "not-allowed" : "pointer",
-        opacity: disabled ? 0.55 : 1,
-      }}
-    >
-      <div style={{ fontSize: 10, fontWeight: 900 }}>{label}</div>
-      <div
-        style={{
-          marginTop: 3,
-          fontSize: 11,
-          fontWeight: 800,
-          overflow: "hidden",
-          whiteSpace: "nowrap",
-          textOverflow: "ellipsis",
-        }}
-      >
-        {value || "اختر"}
-      </div>
-    </button>
-  );
-}
-
 function LocationCard({
   item,
   kind,
@@ -142,6 +105,7 @@ function LocationCard({
   DC,
   onOpen,
   onEdit,
+  onDelete,
   onToggleRestriction,
 }) {
   const restricted = item?.is_restricted === true;
@@ -203,9 +167,11 @@ function LocationCard({
 
           {item?.lat != null && item?.lng != null ? (
             <div dir="ltr" style={{ marginTop: 5, textAlign: "right", color: DC?.text3 || "#64748B", fontSize: 10 }}>
-              {item.lat}, {item.lng}
+              📍 {item.lat}, {item.lng}
             </div>
-          ) : null}
+          ) : (
+            <div style={{ marginTop: 5, color: "#B45309", fontSize: 10, fontWeight: 800 }}>⚠️ بلا إحداثيات في الجدول</div>
+          )}
 
           {restricted ? (
             <div style={{ marginTop: 7, color: "#991B1B", fontSize: 11, lineHeight: 1.7 }}>
@@ -216,6 +182,7 @@ function LocationCard({
 
         <div style={{ display: "flex", flexDirection: "column", gap: 7, flexShrink: 0 }}>
           <SmallButton onClick={onEdit}>✏️ تعديل</SmallButton>
+          <SmallButton tone="red" onClick={onDelete}>🗑 حذف</SmallButton>
           {canRestrict ? (
             <SmallButton tone={restricted ? "red" : "green"} onClick={onToggleRestriction}>
               {restricted ? "إلغاء الحظر" : "تفعيل الحظر"}
@@ -235,6 +202,9 @@ export default function LocationsHierarchyPage({ DC }) {
   const [selectedDistrictId, setSelectedDistrictId] = React.useState("");
   const [search, setSearch] = React.useState("");
   const [restrictedOnly, setRestrictedOnly] = React.useState(false);
+  const [missingCoordsOnly, setMissingCoordsOnly] = React.useState(false);
+  const [selectedVillageId, setSelectedVillageId] = React.useState("");
+  const [confirmDelete, setConfirmDelete] = React.useState(null);
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState("");
@@ -293,9 +263,50 @@ export default function LocationsHierarchyPage({ DC }) {
   const normalizedSearch = normalizeArabicText(search);
   const visibleItems = sourceItems.filter(item => {
     if (restrictedOnly && level !== "city" && item.is_restricted !== true) return false;
+    if (missingCoordsOnly && item.lat != null && item.lng != null) return false;
     if (!normalizedSearch) return true;
     return normalizeArabicText(`${item.name} ${item.restriction_reason || ""}`).includes(normalizedSearch);
   });
+
+  const stats = React.useMemo(() => {
+    const missing = rows => rows.filter(r => r.lat == null || r.lng == null).length;
+    return {
+      cities: data.cities.length,
+      districts: data.districts.length,
+      villages: data.villages.length,
+      restricted: data.districts.filter(r => r.is_restricted).length + data.villages.filter(r => r.is_restricted).length,
+      missingCoords: missing(data.cities) + missing(data.districts) + missing(data.villages),
+    };
+  }, [data]);
+
+  const globalResults = React.useMemo(() => {
+    if (!normalizedSearch) return [];
+    const out = [];
+    data.cities.forEach(r => { if (normalizeArabicText(r.name).includes(normalizedSearch)) out.push({ kind: "city", item: r, path: r.name }); });
+    data.districts.forEach(r => { if (normalizeArabicText(r.name).includes(normalizedSearch)) out.push({ kind: "district", item: r, path: `${cityById.get(String(r.city_id))?.name || ""} ← ${r.name}` }); });
+    data.villages.forEach(r => {
+      if (!normalizeArabicText(r.name).includes(normalizedSearch)) return;
+      const d = districtById.get(String(r.district_id));
+      out.push({ kind: "village", item: r, path: `${cityById.get(String(d?.city_id))?.name || ""} ← ${d?.name || ""} ← ${r.name}` });
+    });
+    return out.slice(0, 30);
+  }, [normalizedSearch, data, cityById, districtById]);
+
+  function jumpTo(result) {
+    if (result.kind === "city") { openCity(result.item); return; }
+    if (result.kind === "district") {
+      setSelectedCityId(String(result.item.city_id));
+      openDistrict(result.item);
+      return;
+    }
+    const d = districtById.get(String(result.item.district_id));
+    if (d) setSelectedCityId(String(d.city_id));
+    setSelectedDistrictId(String(result.item.district_id));
+    setSelectedVillageId(String(result.item.id));
+    setLevel("village");
+    setSearch(result.item.name);
+    setForm(emptyForm());
+  }
 
   async function refreshCaches() {
     clearRestrictedAreaRulesCache();
@@ -411,7 +422,7 @@ export default function LocationsHierarchyPage({ DC }) {
     setSaving(true);
     try {
       if (form.kind === "city") {
-        await saveCity({ id: form.id, name: form.name, sortOrder: form.sortOrder });
+        await saveCity({ id: form.id, name: form.name, lat: form.lat, lng: form.lng, sortOrder: form.sortOrder });
       } else if (form.kind === "district") {
         await saveDistrict({
           id: form.id,
@@ -472,6 +483,39 @@ export default function LocationsHierarchyPage({ DC }) {
     }
   }
 
+  function askDelete(item) {
+    const kind = currentKind();
+    const children = kind === "city"
+      ? data.districts.filter(r => String(r.city_id) === String(item.id)).length
+      : kind === "district"
+        ? data.villages.filter(r => String(r.district_id) === String(item.id)).length
+        : 0;
+    if (children) {
+      setError(`لا يُحذف «${item.name}» وفيه ${children} ${kind === "city" ? "منطقة / حي" : "قرية"}. انقلها أو احذفها أولاً.`);
+      return;
+    }
+    setError("");
+    setConfirmDelete({ kind, item });
+  }
+
+  async function doDelete() {
+    if (!confirmDelete) return;
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      await deleteLocation(confirmDelete.kind, confirmDelete.item.id);
+      await refreshCaches();
+      await load();
+      setNotice(`حُذف «${confirmDelete.item.name}» من الجدول.`);
+      setConfirmDelete(null);
+    } catch (deleteError) {
+      setError(deleteError?.message || "تعذر الحذف، قد تكون إعلانات مرتبطة بهذا الموقع");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const title = level === "city"
     ? "المدينة"
     : level === "district"
@@ -499,39 +543,83 @@ export default function LocationsHierarchyPage({ DC }) {
       </div>
 
       <div style={{ padding: "12px 14px 90px" }}>
-        <div style={{ display: "flex", gap: 7 }}>
-          <StepButton
-            active={level === "city"}
-            completed={Boolean(selectedCity)}
-            label="المدينة"
-            value={selectedCity?.name}
-            onClick={goToCities}
-          />
-          <StepButton
-            active={level === "district"}
-            completed={Boolean(selectedDistrict)}
-            label="المنطقة / الحي"
-            value={selectedDistrict?.name}
-            disabled={!selectedCity}
-            onClick={() => {
-              setLevel("district");
-              setSelectedDistrictId("");
-              setSearch("");
-              setForm(emptyForm());
-            }}
-          />
-          <StepButton
-            active={level === "village"}
-            completed={false}
-            label="القرية"
-            value={level === "village" ? "القائمة" : ""}
-            disabled={!selectedDistrict}
-            onClick={() => {
-              setLevel("village");
-              setSearch("");
-              setForm(emptyForm());
-            }}
-          />
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 6, textAlign: "center" }}>
+          {[
+            ["مدينة", stats.cities],
+            ["منطقة / حي", stats.districts],
+            ["قرية", stats.villages],
+            ["محظورة", stats.restricted],
+            ["بلا إحداثيات", stats.missingCoords],
+          ].map(([label, value]) => (
+            <div key={label} style={{ background: DC?.white || "#fff", border: `1px solid ${DC?.border || "#DDE8E1"}`, borderRadius: 12, padding: "8px 2px" }}>
+              <div style={{ fontSize: 16, fontWeight: 900, color: C.primary }}>{loading ? "…" : value}</div>
+              <div style={{ fontSize: 9, fontWeight: 800, color: DC?.text3 || "#64748B" }}>{label}</div>
+            </div>
+          ))}
+        </div>
+        <div style={{ marginTop: 6, fontSize: 10, color: DC?.text3 || "#64748B" }}>
+          المصدر: جداول cities وdistricts وvillages في قاعدة البيانات، وهي نفسها التي يقرأها الموقع والبحث والسايت ماب.
+        </div>
+
+        <div style={{ display: "grid", gap: 8, marginTop: 12 }}>
+          <label style={{ fontSize: 11, fontWeight: 900, color: DC?.text || "#17251D" }}>
+            المدينة ({stats.cities})
+            <select
+              value={selectedCityId}
+              onChange={event => {
+                const city = cityById.get(String(event.target.value));
+                if (city) openCity(city); else goToCities();
+              }}
+              style={{ ...inputStyle(DC), marginTop: 4 }}
+            >
+              <option value="">اختر المدينة من الجدول</option>
+              {data.cities.map(city => (
+                <option key={city.id} value={city.id}>
+                  {city.name} ({data.districts.filter(r => String(r.city_id) === String(city.id)).length} منطقة)
+                </option>
+              ))}
+            </select>
+          </label>
+          <label style={{ fontSize: 11, fontWeight: 900, color: DC?.text || "#17251D" }}>
+            المنطقة / الحي {selectedCity ? `في ${selectedCity.name} (${cityDistricts.length})` : ""}
+            <select
+              value={selectedDistrictId}
+              disabled={!selectedCity}
+              onChange={event => {
+                const district = districtById.get(String(event.target.value));
+                if (district) openDistrict(district);
+              }}
+              style={{ ...inputStyle(DC), marginTop: 4, opacity: selectedCity ? 1 : 0.55 }}
+            >
+              <option value="">{selectedCity ? "اختر المنطقة / الحي من الجدول" : "اختر المدينة أولاً"}</option>
+              {cityDistricts.map(district => (
+                <option key={district.id} value={district.id}>
+                  {district.name}{district.is_restricted ? " 🛡️" : ""} ({data.villages.filter(r => String(r.district_id) === String(district.id)).length} قرية)
+                </option>
+              ))}
+            </select>
+          </label>
+          <label style={{ fontSize: 11, fontWeight: 900, color: DC?.text || "#17251D" }}>
+            القرية / الموقع {selectedDistrict ? `في ${selectedDistrict.name} (${districtVillages.length})` : ""}
+            <select
+              value={selectedVillageId}
+              disabled={!selectedDistrict}
+              onChange={event => {
+                setSelectedVillageId(event.target.value);
+                const village = districtVillages.find(r => String(r.id) === String(event.target.value));
+                setLevel("village");
+                setSearch(village?.name || "");
+              }}
+              style={{ ...inputStyle(DC), marginTop: 4, opacity: selectedDistrict ? 1 : 0.55 }}
+            >
+              <option value="">{selectedDistrict ? "كل القرى / اختر قرية من الجدول" : "اختر المنطقة / الحي أولاً"}</option>
+              {districtVillages.map(village => (
+                <option key={village.id} value={village.id}>
+                  {village.name}{village.is_restricted ? " 🛡️" : ""}{village.lat == null ? " ⚠️" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
 
         <div style={{ marginTop: 13, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
@@ -560,7 +648,7 @@ export default function LocationsHierarchyPage({ DC }) {
           <input
             value={search}
             onChange={event => setSearch(event.target.value)}
-            placeholder={`بحث في ${title}...`}
+            placeholder="بحث في كل الجداول: مدينة أو حي أو قرية..."
             style={{ ...inputStyle(DC), flex: 1 }}
           />
           {level !== "city" ? (
@@ -585,9 +673,57 @@ export default function LocationsHierarchyPage({ DC }) {
           ) : null}
         </div>
 
+        {normalizedSearch && globalResults.length ? (
+          <div style={{ marginTop: 10, display: "grid", gap: 6 }}>
+            <div style={{ fontSize: 11, fontWeight: 900, color: DC?.text3 || "#64748B" }}>نتائج من كل الجداول ({globalResults.length})، اضغط للانتقال:</div>
+            {globalResults.map(result => (
+              <button
+                key={`${result.kind}-${result.item.id}`}
+                type="button"
+                onClick={() => jumpTo(result)}
+                style={{ textAlign: "right", border: `1px solid ${DC?.border || "#DDE8E1"}`, background: DC?.white || "#fff", borderRadius: 11, padding: "8px 10px", fontFamily: "inherit", fontSize: 12, fontWeight: 800, color: DC?.text || "#17251D", cursor: "pointer" }}
+              >
+                {result.kind === "city" ? "🏙️" : result.kind === "district" ? "🏘️" : "🏡"} {result.path}
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        <button
+          type="button"
+          onClick={() => setMissingCoordsOnly(value => !value)}
+          style={{
+            marginTop: 10,
+            border: `1px solid ${missingCoordsOnly ? "#F59E0B" : DC?.border || "#CBD5E1"}`,
+            borderRadius: 11,
+            padding: "8px 10px",
+            background: missingCoordsOnly ? "#FFFBEB" : DC?.white || "#fff",
+            color: missingCoordsOnly ? "#B45309" : DC?.text2 || "#475569",
+            fontFamily: "inherit",
+            fontSize: 11,
+            fontWeight: 900,
+            cursor: "pointer",
+          }}
+        >
+          ⚠️ بلا إحداثيات فقط ({stats.missingCoords})
+        </button>
+
+        {confirmDelete ? (
+          <div style={{ marginTop: 10, padding: 12, borderRadius: 12, background: "#FEF2F2", border: "1px solid #FECACA", color: "#991B1B", fontSize: 12, fontWeight: 800 }}>
+            حذف «{confirmDelete.item.name}» نهائياً من الجدول؟ لا يمكن التراجع.
+            <div style={{ display: "flex", gap: 8, marginTop: 9 }}>
+              <SmallButton tone="red" disabled={saving} onClick={doDelete}>{saving ? "جارٍ الحذف..." : "نعم، احذف"}</SmallButton>
+              <SmallButton tone="gray" disabled={saving} onClick={() => setConfirmDelete(null)}>إلغاء</SmallButton>
+            </div>
+          </div>
+        ) : null}
+
         {error ? (
           <div style={{ marginTop: 10, padding: 10, borderRadius: 11, background: "#FEF2F2", color: "#B91C1C", fontSize: 12, fontWeight: 800 }}>
             {error}
+            <div style={{ marginTop: 8 }}>
+              <SmallButton tone="red" onClick={load}>↻ إعادة المحاولة</SmallButton>
+            </div>
           </div>
         ) : null}
         {notice ? (
@@ -666,9 +802,7 @@ export default function LocationsHierarchyPage({ DC }) {
               style={inputStyle(DC)}
             />
 
-            {form.kind !== "city" ? (
-              <>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                   <input
                     value={form.lat}
                     onChange={event => setForm(current => ({ ...current, lat: event.target.value }))}
@@ -689,6 +823,8 @@ export default function LocationsHierarchyPage({ DC }) {
                   />
                 </div>
 
+            {form.kind !== "city" ? (
+              <>
                 <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 900, color: DC?.text || "#17251D" }}>
                   <input
                     type="checkbox"
@@ -697,7 +833,6 @@ export default function LocationsHierarchyPage({ DC }) {
                   />
                   محظورة وتحتاج مراجعة الملكية
                 </label>
-
                 {form.isRestricted ? (
                   <textarea
                     value={form.reason}
@@ -732,7 +867,7 @@ export default function LocationsHierarchyPage({ DC }) {
 
         <div style={{ marginTop: 14, display: "grid", gap: 9 }}>
           {loading ? (
-            <div style={S.emptyStateCentered}>⏳</div>
+            <div style={S.emptyStateCentered}>⏳ جارٍ قراءة جداول المدن والمناطق والقرى...</div>
           ) : visibleItems.length ? (
             visibleItems.map(item => {
               const kind = currentKind();
@@ -750,12 +885,13 @@ export default function LocationsHierarchyPage({ DC }) {
                   DC={DC}
                   onOpen={() => kind === "city" ? openCity(item) : kind === "district" ? openDistrict(item) : null}
                   onEdit={() => openEdit(item)}
+                  onDelete={() => askDelete(item)}
                   onToggleRestriction={() => toggleRestriction(item)}
                 />
               );
             })
           ) : (
-            <div style={S.emptyStateCentered}>لا توجد نتائج</div>
+            <div style={S.emptyStateCentered}>{search || restrictedOnly || missingCoordsOnly ? "لا نتائج مطابقة في هذا المستوى، جرّب البحث الشامل أعلاه" : "هذا المستوى فارغ في الجدول، أضف أول سجل من زر الإضافة"}</div>
           )}
         </div>
       </div>
