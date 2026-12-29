@@ -4,7 +4,7 @@ import { C } from "../../shared/constants/colors.js";
 import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import { IslamicPattern, Wave } from "../../shared/components/icons.jsx";
 import { S } from "../../shared/styles/primitives.js";
-import { injusticeAreaAliases, normalizeArabicText } from "../../shared/utils/restrictedAreas.js";
+import { injusticeAreaAliases, isClusterAreaName, normalizeArabicText } from "../../shared/utils/restrictedAreas.js";
 import {
   clearRestrictedAreaRulesCache,
   primeRestrictedAreaRules,
@@ -108,16 +108,19 @@ function SmallButton({ children, onClick, tone = "blue", disabled = false, style
 // في جدول injustice_areas (وملفه الاحتياطي قبل لصق SQL)، ومشبوه بعلم
 // is_suspicious أو بمطابقة منطقة مراجعة، وما عداه نظيف.
 function recordStatus(name, cityName, isRestricted, isSuspicious, placeNames = null, injusticeAreas = [], recordRef = null) {
-  if (isRestricted) return "banned";
+  // الحظر على أدنى مستوى فقط: سجل منطقة/حي في districts لا يكون محظوراً
+  // كاملاً أبداً، وعلم حظره القديم أو مطابقة منطقة محظورة يجعله مشبوهاً.
+  const lowestLevel = recordRef?.type === "village";
+  if (isRestricted && lowestLevel) return "banned";
   const normalized = normalizeArabicText(name);
-  let suspicious = isSuspicious === true;
+  let suspicious = isSuspicious === true || isRestricted === true;
   // الرابط الصريح بمعرّف أولاً: منطقة ظلم مرتبطة بهذا السجل نفسه تحسم
   // حالته، والمطابقة بالاسم احتياطاً للمناطق بلا رابط فقط.
   if (recordRef) {
     for (const area of injusticeAreas) {
       const linkedId = recordRef.type === "district" ? area.district_id : area.village_id;
       if (linkedId == null || String(linkedId) !== String(recordRef.id)) continue;
-      if (area.level === "banned") return "banned";
+      if (area.level === "banned" && lowestLevel) return "banned";
       suspicious = true;
     }
   }
@@ -131,7 +134,7 @@ function recordStatus(name, cityName, isRestricted, isSuspicious, placeNames = n
       // «مساكن برزة» محظورة، و«القابون» لا يُحسب محظوراً لأن الصناعية محظورة.
       const hit = injusticeAreaAliases(area).some(alias => normalizeArabicText(alias) === normalized);
       if (!hit) continue;
-      if (area.level === "banned") return "banned";
+      if (area.level === "banned" && lowestLevel) return "banned";
       suspicious = true;
     }
   }
@@ -218,14 +221,16 @@ function LocationCard({
   linkedAreas = [],
 }) {
   const [menuOpen, setMenuOpen] = React.useState(false);
-  const restricted = item?.is_restricted === true;
+  const restricted = kind === "village" && item?.is_restricted === true;
+  const suspicious = item?.is_suspicious === true || (kind !== "village" && item?.is_restricted === true);
+  const cluster = kind === "village" && isClusterAreaName(item?.name);
   const canOpen = kind !== "village" || openable;
-  const canRestrict = kind !== "city";
+  const canRestrict = kind === "village";
   const label = kind === "city" ? "المدينة" : kind === "region" ? "المنطقة" : kind === "neighborhood" ? "الحي" : "قرى / أحياء";
   const reason = restricted
     ? item.restriction_reason || DEFAULT_REASON
-    : item?.is_suspicious
-      ? item.suspicion_reason || ""
+    : suspicious
+      ? item.suspicion_reason || item.restriction_reason || ""
       : "";
 
   // تنسيق موحد لكل البطاقات (مصطفى 2026-12-29): نفس التخطيط والأزرار في
@@ -347,9 +352,14 @@ function LocationCard({
             <span style={{ borderRadius: 999, padding: "3px 8px", background: "#DC2626", color: "#FFFFFF", fontSize: 9, fontWeight: 900 }}>
               محظورة
             </span>
-          ) : item?.is_suspicious ? (
+          ) : suspicious ? (
             <span style={{ borderRadius: 999, padding: "3px 8px", background: "#F97316", color: "#FFFFFF", fontSize: 9, fontWeight: 900 }}>
               مشبوهة
+            </span>
+          ) : null}
+          {cluster ? (
+            <span title="سجل عنقود في أدنى مستوى: يجمع أكثر من قرية/حي، ولا يُحظر بسببه ما حوله" style={{ borderRadius: 999, padding: "3px 8px", background: "#EDE9FE", color: "#6D28D9", fontSize: 9, fontWeight: 900 }}>
+              عنقود
             </span>
           ) : null}
         </div>
@@ -594,10 +604,7 @@ export default function LocationsHierarchyPage({ DC }) {
           ? data.districts.filter(item => item.level_type !== "region").map(item => ({ item, kind: "neighborhood" }))
           : statView === "village"
             ? data.villages.map(item => ({ item, kind: "village" }))
-            : [
-                ...data.districts.filter(item => item.is_restricted).map(item => ({ item, kind: item.level_type === "region" ? "region" : "neighborhood" })),
-                ...data.villages.filter(item => item.is_restricted).map(item => ({ item, kind: "village" })),
-              ];
+            : data.villages.filter(item => item.is_restricted).map(item => ({ item, kind: "village" }));
   const sourceEntries = statEntries || [
     ...sourceItems.map(item => ({ item, kind: hierarchyKind })),
     ...(level === "region" && cityRegions.length
@@ -687,7 +694,7 @@ export default function LocationsHierarchyPage({ DC }) {
       regions: data.districts.filter(r => r.level_type === "region").length,
       neighborhoods: data.districts.filter(r => r.level_type !== "region").length,
       villages: data.villages.length,
-      restricted: data.districts.filter(r => r.is_restricted).length + data.villages.filter(r => r.is_restricted).length,
+      restricted: data.villages.filter(r => r.is_restricted).length,
       missingCoords: missing(data.cities) + missing(data.districts) + missing(data.villages),
     };
   }, [data]);
@@ -993,7 +1000,7 @@ export default function LocationsHierarchyPage({ DC }) {
         return;
       }
     }
-    if (form.kind !== "city" && form.isRestricted !== form.origRestricted && !formRestrictConfirm) {
+    if (form.kind === "village" && form.isRestricted !== form.origRestricted && !formRestrictConfirm) {
       setFormRestrictConfirm(true);
       setError("");
       return;
@@ -1029,7 +1036,7 @@ export default function LocationsHierarchyPage({ DC }) {
           lat: form.lat,
           lng: form.lng,
           sortOrder: form.sortOrder,
-          isRestricted: form.isRestricted,
+          isRestricted: false,
           reason: form.reason,
         });
       } else {
@@ -1060,7 +1067,7 @@ export default function LocationsHierarchyPage({ DC }) {
   }
 
   function askToggleRestriction(item, kind = currentKind()) {
-    if (kind === "city") return;
+    if (kind !== "village") return;
     setError("");
     setConfirmRestrict({ kind, item, nextRestricted: item.is_restricted !== true });
   }
@@ -1073,11 +1080,7 @@ export default function LocationsHierarchyPage({ DC }) {
     setError("");
     setNotice("");
     try {
-      if (kind === "region" || kind === "neighborhood") {
-        await updateDistrictRestriction(item.id, nextRestricted, item.restriction_reason || DEFAULT_REASON);
-      } else {
-        await updateVillageRestriction(item.id, nextRestricted, item.restriction_reason || DEFAULT_REASON);
-      }
+      await updateVillageRestriction(item.id, nextRestricted, item.restriction_reason || DEFAULT_REASON);
       await refreshCaches();
       await load();
       setConfirmRestrict(null);
@@ -1208,7 +1211,7 @@ export default function LocationsHierarchyPage({ DC }) {
           })}
         </div>
         <div style={{ marginTop: 6, fontSize: 10, color: DC?.text3 || "#64748B" }}>
-          المصدر: جداول cities وdistricts وvillages في قاعدة البيانات، وهي نفسها التي يقرأها الموقع والبحث والسايت ماب. المنطقة أكبر من الحي، والحي يتبع منطقة أو المدينة مباشرة.
+          المصدر: جداول cities وdistricts وvillages في قاعدة البيانات، وهي نفسها التي يقرأها الموقع والبحث والسايت ماب. المنطقة أكبر من الحي، والحي يتبع منطقة أو المدينة مباشرة. الحظر على أدنى مستوى فقط (قرى / أحياء)، وما فوقه مشبوه، وسجل العنقود موسوم «عنقود» ولا يُحظر بسببه ما حوله.
           <div style={{ marginTop: 5, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
             <StatusCircles counts={{ clean: "ن", suspicious: "م", banned: "ح" }} />
             <span>بجانب كل سجل: خضراء بعدد النظيف، برتقالية بعدد المشبوه، حمراء بعدد المحظور، للسجل وما تحته.</span>
@@ -1253,7 +1256,7 @@ export default function LocationsHierarchyPage({ DC }) {
               <option value="">كل المناطق / اختر منطقة من الجدول</option>
               {regionOptions.map(region => (
                 <option key={region.id} value={region.id}>
-                  {selectedCity ? "" : `${cityById.get(String(region.city_id))?.name || ""} ← `}{region.name}{region.is_restricted ? " 🛡️" : ""} ({data.districts.filter(r => String(r.parent_id || "") === String(region.id)).length} حي، {data.villages.filter(r => String(r.district_id) === String(region.id)).length} قرى / أحياء)
+                  {selectedCity ? "" : `${cityById.get(String(region.city_id))?.name || ""} ← `}{region.name}{region.is_restricted || region.is_suspicious ? " ★" : ""} ({data.districts.filter(r => String(r.parent_id || "") === String(region.id)).length} حي، {data.villages.filter(r => String(r.district_id) === String(region.id)).length} قرى / أحياء)
                 </option>
               ))}
             </select>
@@ -1273,7 +1276,7 @@ export default function LocationsHierarchyPage({ DC }) {
               <option value="">كل الأحياء / اختر حياً من الجدول</option>
               {neighborhoodOptions.map(neighborhood => (
                 <option key={neighborhood.id} value={neighborhood.id}>
-                  {selectedCity ? "" : `${cityById.get(String(neighborhood.city_id))?.name || ""} ← `}{neighborhood.name}{neighborhood.is_restricted ? " 🛡️" : ""} ({data.villages.filter(r => String(r.district_id) === String(neighborhood.id)).length} قرى / أحياء)
+                  {selectedCity ? "" : `${cityById.get(String(neighborhood.city_id))?.name || ""} ← `}{neighborhood.name}{neighborhood.is_restricted || neighborhood.is_suspicious ? " ★" : ""} ({data.villages.filter(r => String(r.district_id) === String(neighborhood.id)).length} قرى / أحياء)
                 </option>
               ))}
             </select>
@@ -1296,7 +1299,7 @@ export default function LocationsHierarchyPage({ DC }) {
               <option value="">كل القرى والأحياء / اختر من الجدول</option>
               {villageOptions.map(village => (
                 <option key={village.id} value={village.id}>
-                  {selectedDistrict ? "" : `${districtById.get(String(village.district_id))?.name || ""} ← `}{village.name}{village.is_restricted ? " 🛡️" : ""}{village.lat == null ? " ⚠️" : ""}
+                  {selectedDistrict ? "" : `${districtById.get(String(village.district_id))?.name || ""} ← `}{village.name}{village.is_restricted ? " ×" : village.is_suspicious ? " ★" : ""}{village.lat == null ? " ⚠️" : ""}
                 </option>
               ))}
             </select>
@@ -1587,7 +1590,7 @@ export default function LocationsHierarchyPage({ DC }) {
                   />
                 </div>
 
-            {form.kind !== "city" ? (
+            {form.kind === "village" ? (
               <>
                 <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 900, color: DC?.text || "#17251D" }}>
                   <input
