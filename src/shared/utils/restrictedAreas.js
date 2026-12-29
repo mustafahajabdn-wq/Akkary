@@ -73,6 +73,7 @@ export function buildRestrictedAreaIndex({
       name: String(district?.name || "").trim(),
       cityName: cityById.get(String(district?.city_id)) || "",
       reason: String(district?.restriction_reason || "").trim(),
+      aliases: Array.isArray(district?.restricted_aliases) ? district.restricted_aliases : [],
       level: "district",
     }))
     .filter((district) => district.name);
@@ -88,6 +89,7 @@ export function buildRestrictedAreaIndex({
         cityName: parent.cityName || "",
         districtName: parent.name || "",
         reason: String(village?.restriction_reason || "").trim(),
+        aliases: Array.isArray(village?.restricted_aliases) ? village.restricted_aliases : [],
         level: "village",
       };
     })
@@ -118,9 +120,13 @@ export function findRestrictedAreaDetail(
   for (const district of index?.restrictedDistricts || []) {
     if (!matchesLocationContext(listing, district.cityName)) continue;
 
-    const matched =
-      exactMatch(listing?.district, district.name) ||
-      phraseMatch(listing?.location_detail, district.name);
+    const names = [district.name, ...(district.aliases || [])];
+    const matched = names.some(
+      (name) =>
+        exactMatch(listing?.district, name) ||
+        exactMatch(listing?.village, name) ||
+        phraseMatch(listing?.location_detail, name)
+    );
 
     if (matched) {
       return {
@@ -133,14 +139,18 @@ export function findRestrictedAreaDetail(
   }
 
   for (const village of index?.restrictedVillages || []) {
-    if (!matchesLocationContext(listing, village.cityName, village.districtName)) {
-      continue;
-    }
+    if (!matchesLocationContext(listing, village.cityName)) continue;
 
-    const directVillageMatch = exactMatch(listing?.village, village.name);
-    const explicitLocationMatch = phraseMatch(
-      listing?.location_detail,
-      `قرية ${village.name}`
+    const names = [village.name, ...(village.aliases || [])];
+    // الإعلانات المستوردة تضع اسم القرية في حقل الحي غالباً، فتُطابَق الحقول كلها.
+    const directVillageMatch = names.some(
+      (name) =>
+        exactMatch(listing?.village, name) || exactMatch(listing?.district, name)
+    );
+    const explicitLocationMatch = names.some(
+      (name) =>
+        phraseMatch(listing?.location_detail, `قرية ${name}`) ||
+        phraseMatch(listing?.location_detail, name)
     );
 
     if (directVillageMatch || explicitLocationMatch) {
