@@ -122,7 +122,7 @@ function RestrictedModal({ detail, supportNumber, onClose }) {
             fontSize: 24,
           }}
         >
-          {isReview ? "🟡" : "🛡️"}
+          {isReview ? "★" : "🛡️"}
         </div>
 
         <h2
@@ -134,7 +134,7 @@ function RestrictedModal({ detail, supportNumber, onClose }) {
             fontSize: 20,
           }}
         >
-          {isReview ? "منطقة تحتاج مراجعة" : "لا يمكن نشر الإعلان"}
+          {isReview ? "★" : "لا يمكن نشر الإعلان"}
         </h2>
 
         <div
@@ -159,7 +159,7 @@ function RestrictedModal({ detail, supportNumber, onClose }) {
           }}
         >
           {isReview
-            ? "هذه المنطقة مشبوهة الملكية عندنا، فيدخل إعلانك معلقاً لمراجعة الإدارة والتحقق من أصل الملكية قبل نشره."
+            ? "سيظهر إعلانك بعد اعتماد الإدارة والتحقق من وثائق الملكية."
             : RESTRICTED_AREA_MESSAGE}
         </p>
 
