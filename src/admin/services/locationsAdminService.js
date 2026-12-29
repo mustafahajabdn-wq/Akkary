@@ -63,6 +63,24 @@ async function fetchDistrictById(id) {
   return firstRow(rows);
 }
 
+// تصنيف أولي قبل لصق SQL المستويات: المنطقة أكبر من الحي.
+// دمشق كلها أحياء، وريف دمشق والمحافظات الصغيرة كلها مناطق،
+// وفي حلب وحمص وحماة المناطق الإدارية معروفة بالاسم والباقي أحياء.
+const REGION_NAMES_BY_CITY = {
+  "حلب": ["اعزاز", "الباب", "السفيرة", "جبل سمعان", "عين العرب (كوباني)", "منبج", "عفرين"],
+  "حمص": ["الرستن", "تدمر", "تلدو", "تلكلخ", "المخرم", "القصير"],
+  "حماة": ["صوران", "طيبة الإمام", "السقيلبية", "السلمية", "اللطامنة", "قمحانة", "كفرزيتا", "محردة", "مصياف", "مورك"],
+};
+const ALL_REGION_CITIES = new Set(["ريف دمشق", "اللاذقية", "طرطوس", "درعا", "السويداء", "القنيطرة", "دير الزور", "الرقة", "إدلب", "الحسكة"]);
+
+export function classifyDistrictLevel(district, cityName) {
+  if (district?.level_type === "region" || district?.level_type === "neighborhood") {
+    return district.level_type;
+  }
+  if (ALL_REGION_CITIES.has(cityName)) return "region";
+  return (REGION_NAMES_BY_CITY[cityName] || []).includes(district?.name) ? "region" : "neighborhood";
+}
+
 async function fetchVillageById(id) {
   if (!id) return null;
   const rows = await adminGet(
@@ -83,15 +101,24 @@ async function fetchDistrictContext(id) {
 }
 
 export async function fetchLocationsAdminData() {
+  let schemaReady = true;
+  const districtsPromise = adminGet(
+    "/rest/v1/districts?select=id,name,city_id,parent_id,level_type,lat,lng,sort_order,is_restricted,restriction_reason&order=sort_order.asc,name.asc&limit=2000",
+    []
+  ).catch(async () => {
+    // عمودا parent_id وlevel_type لم يُضافا بعد: نقرأ بالشكل القديم ونصنّف في الواجهة.
+    schemaReady = false;
+    return adminGet(
+      "/rest/v1/districts?select=id,name,city_id,lat,lng,sort_order,is_restricted,restriction_reason&order=sort_order.asc,name.asc&limit=2000",
+      []
+    );
+  });
   const [cities, districts, villages] = await Promise.all([
     adminGet(
       "/rest/v1/cities?select=id,name,lat,lng,sort_order&order=sort_order.asc,name.asc&limit=200",
       []
     ),
-    adminGet(
-      "/rest/v1/districts?select=id,name,city_id,lat,lng,sort_order,is_restricted,restriction_reason&order=sort_order.asc,name.asc&limit=2000",
-      []
-    ),
+    districtsPromise,
     adminGet(
       "/rest/v1/villages?select=id,name,district_id,lat,lng,sort_order,is_restricted,restriction_reason&order=sort_order.asc,name.asc&limit=5000",
       []
@@ -101,7 +128,13 @@ export async function fetchLocationsAdminData() {
   if (!Array.isArray(cities) || !Array.isArray(districts) || !Array.isArray(villages)) {
     throw new Error("رد غير متوقع من جداول المواقع");
   }
-  return { cities, districts, villages };
+  const cityNameById = new Map(cities.map(city => [String(city.id), city.name]));
+  const normalizedDistricts = districts.map(district => ({
+    ...district,
+    parent_id: district.parent_id ?? null,
+    level_type: classifyDistrictLevel(district, cityNameById.get(String(district.city_id))),
+  }));
+  return { cities, districts: normalizedDistricts, villages, schemaReady };
 }
 
 export async function saveCity({ id = null, name, lat = null, lng = null, sortOrder = 0 }) {
@@ -134,6 +167,9 @@ export async function saveDistrict({
   id = null,
   name,
   cityId,
+  parentId = null,
+  levelType = "neighborhood",
+  schemaReady = false,
   lat = null,
   lng = null,
   sortOrder = 0,
@@ -143,6 +179,12 @@ export async function saveDistrict({
   const payload = {
     name: text(name),
     city_id: cityId,
+    ...(schemaReady
+      ? {
+          level_type: levelType === "region" ? "region" : "neighborhood",
+          parent_id: levelType === "neighborhood" && parentId ? parentId : null,
+        }
+      : {}),
     lat: coordinate(lat),
     lng: coordinate(lng),
     sort_order: integer(sortOrder),
