@@ -26,6 +26,12 @@ export function buildAdminProfileMenu(user, counts = {}) {
       show: isFullAdmin
     },
     {
+      icon: "🗺️",
+      label: "خريطة مناطق الظلم",
+      action: "adminInjusticeMap",
+      show: isFullAdmin
+    },
+    {
       icon: "⏳",
       label: "قيد المراجعة",
       action: "pending",
