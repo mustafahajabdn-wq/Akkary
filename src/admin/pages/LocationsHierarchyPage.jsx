@@ -4,13 +4,13 @@ import { C } from "../../shared/constants/colors.js";
 import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import { IslamicPattern, Wave } from "../../shared/components/icons.jsx";
 import { S } from "../../shared/styles/primitives.js";
-import { normalizeArabicText } from "../../shared/utils/restrictedAreas.js";
+import { injusticeAreaAliases, normalizeArabicText } from "../../shared/utils/restrictedAreas.js";
 import {
   clearRestrictedAreaRulesCache,
   primeRestrictedAreaRules,
 } from "../../shared/services/restrictedAreaRulesService.js";
 import { refreshGeoCache } from "../../app/services/geoCache.js";
-import { INJUSTICE_AREAS } from "../../shared/data/injusticeAreas.js";
+import { loadInjusticeAreas } from "../../shared/services/injusticeAreasService.js";
 import {
   countListingsForLocation,
   deleteLocation,
@@ -104,27 +104,21 @@ function SmallButton({ children, onClick, tone = "blue", disabled = false, style
   );
 }
 
-// حالة السجل: محظور بعلم الجدول أو بمطابقة منطقة محظورة في خريطة الظلم،
-// ومشبوه بمطابقة منطقة مراجعة في الخريطة، وما عداه نظيف.
-function areaSegments(area) {
-  return String(area?.name || "")
-    .split(/[/،]/)
-    .map(part => normalizeArabicText(part.replace(/^\s*و/, "")))
-    .filter(part => part.length >= 4);
-}
-
-function recordStatus(name, cityName, isRestricted, isSuspicious, placeNames = null) {
+// حالة السجل من المصدر الموحد: محظور بعلم الجدول أو بمطابقة منطقة محظورة
+// في جدول injustice_areas (وملفه الاحتياطي قبل لصق SQL)، ومشبوه بعلم
+// is_suspicious أو بمطابقة منطقة مراجعة، وما عداه نظيف.
+function recordStatus(name, cityName, isRestricted, isSuspicious, placeNames = null, injusticeAreas = []) {
   if (isRestricted) return "banned";
   const normalized = normalizeArabicText(name);
   let suspicious = isSuspicious === true;
   // اسم مدينة أو منطقة أم (مثل «جبلة» في «عرب الملك / جبلة») ليس مرادفاً للمنطقة المحظورة.
-  if (normalized.length >= 4 && !(placeNames && placeNames.has(normalized))) {
-    for (const area of INJUSTICE_AREAS) {
+  if (normalized.length >= 3 && !(placeNames && placeNames.has(normalized) && normalized === normalizeArabicText(cityName))) {
+    for (const area of injusticeAreas) {
       const gov = String(area.governorate || "");
       if (cityName && !gov.includes(cityName) && !(gov.includes("دمشق") && cityName.includes("دمشق"))) continue;
-      // تطابق تام مع جزء من الاسم فقط: «برزة» لا تُحسب محظورة لأن «مساكن برزة»
-      // محظورة، و«القابون» السكني لا يُحسب محظوراً لأن الصناعية محظورة.
-      const hit = areaSegments(area).some(segment => segment === normalized);
+      // تطابق تام مع اسم المنطقة أو مرادفها فقط: «برزة» لا تُحسب محظورة لأن
+      // «مساكن برزة» محظورة، و«القابون» لا يُحسب محظوراً لأن الصناعية محظورة.
+      const hit = injusticeAreaAliases(area).some(alias => normalizeArabicText(alias) === normalized);
       if (!hit) continue;
       if (area.level === "banned") return "banned";
       suspicious = true;
@@ -389,6 +383,7 @@ function LocationCard({
 export default function LocationsHierarchyPage({ DC }) {
   const navigate = useNavigate();
   const [data, setData] = React.useState({ cities: [], districts: [], villages: [], schemaReady: true });
+  const [injusticeAreas, setInjusticeAreas] = React.useState([]);
   const [level, setLevel] = React.useState("city");
   // قائمة مسطحة من بطاقة إحصاء: كل المدن/المناطق/الأحياء/القرى/المحظورة.
   const [statView, setStatView] = React.useState(null);
@@ -408,6 +403,14 @@ export default function LocationsHierarchyPage({ DC }) {
   const [form, setForm] = React.useState(() => emptyForm());
   const [formRestrictConfirm, setFormRestrictConfirm] = React.useState(false);
   const formRef = React.useRef(null);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    loadInjusticeAreas()
+      .then(({ areas }) => { if (!cancelled) setInjusticeAreas(areas); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
   const confirmRef = React.useRef(null);
   // مكدس الرجوع داخل التسلسل: قرية ← حي ← منطقة ← مدينة ← الصفحة السابقة
   const backStackRef = React.useRef([]);
@@ -601,13 +604,13 @@ export default function LocationsHierarchyPage({ DC }) {
       const parent = districtById.get(String(village.district_id));
       const cityName = cityById.get(String(parent?.city_id))?.name || "";
       const counts = blank();
-      add(counts, recordStatus(village.name, cityName, village.is_restricted === true, village.is_suspicious === true, placeNames));
+      add(counts, recordStatus(village.name, cityName, village.is_restricted === true, village.is_suspicious === true, placeNames, injusticeAreas));
       villageCounts.set(String(village.id), counts);
     }
     for (const district of data.districts) {
       const cityName = cityById.get(String(district.city_id))?.name || "";
       const counts = blank();
-      add(counts, recordStatus(district.name, cityName, district.is_restricted === true, district.is_suspicious === true, cityNames));
+      add(counts, recordStatus(district.name, cityName, district.is_restricted === true, district.is_suspicious === true, cityNames, injusticeAreas));
       for (const village of data.villages) {
         if (String(village.district_id) === String(district.id)) merge(counts, villageCounts.get(String(village.id)));
       }
@@ -626,7 +629,7 @@ export default function LocationsHierarchyPage({ DC }) {
     }
     for (const city of data.cities) {
       const counts = blank();
-      add(counts, recordStatus(city.name, city.name, false, false, cityNames));
+      add(counts, recordStatus(city.name, city.name, false, false, cityNames, injusticeAreas));
       for (const district of data.districts) {
         if (String(district.city_id) !== String(city.id)) continue;
         if (district.level_type === "neighborhood" && validParent(district)) continue;
@@ -635,7 +638,7 @@ export default function LocationsHierarchyPage({ DC }) {
       byCity.set(String(city.id), counts);
     }
     return { byCity, byDistrict, villageCounts };
-  }, [data, cityById, districtById]);
+  }, [data, cityById, districtById, injusticeAreas]);
 
   const normalizedSearch = normalizeArabicText(search);
   const visibleEntries = sourceEntries.filter(({ item }) => {
