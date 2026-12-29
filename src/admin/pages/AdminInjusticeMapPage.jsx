@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { BackButton } from "../../shared/components/common/BackButton.jsx";
+import { isClusterInjusticeArea } from "../../shared/utils/restrictedAreas.js";
 import { loadInjusticeAreas } from "../../shared/services/injusticeAreasService.js";
 import { ensureLeafletLoaded } from "../../shared/utils/leafletLoader.js";
 
@@ -100,7 +101,7 @@ export default function AdminInjusticeMapPage({ DC }) {
       }).addTo(layerRef.current);
       circle.bindPopup(
         `<div dir="rtl" style="font-family:inherit;min-width:200px">` +
-        `<b>${esc(a.name)}</b><br/>${esc(a.governorate)} — ${esc(LEVELS[a.level].label)} — ${esc(CATEGORIES[a.category] || a.category)}<br/>` +
+        `<b>${esc(a.name)}</b>${isClusterInjusticeArea(a) ? " — عنقود" : ""}<br/>${esc(a.governorate)} — ${esc(LEVELS[a.level].label)} — ${esc(CATEGORIES[a.category] || a.category)}<br/>` +
         `<span>${esc(a.reason)}</span><br/>` +
         ((a.district_id != null || a.village_id != null)
           ? `<span>🔗 مرتبطة بمعرّف بسجل موقع: ${esc(a.linkedName || "")} (${a.district_id != null ? "منطقة/حي" : "قرية"} #${esc(a.district_id ?? a.village_id)})</span><br/>`
@@ -140,7 +141,7 @@ export default function AdminInjusticeMapPage({ DC }) {
       <h2 style={{ margin: "8px 0 4px" }}>🗺️ خريطة مناطق الظلم العقاري</h2>
       <p style={{ margin: "0 0 12px", fontSize: 13, opacity: 0.8 }}>
         المواقع دوائر تقريبية على مستوى الحي/البلدة، ليست حدوداً قانونية دقيقة ولا حكماً قانونياً نهائياً؛
-        الحسم لكل عقار بسجله وأصل أرضه.
+        الحسم لكل عقار بسجله وأصل أرضه. الحظر على أدنى مستوى فقط، وما فوقه مشبوه، والعنقود موسوم ولا يُحظر بسببه ما حوله.
         {areasLoading
           ? " جارٍ تحميل المناطق…"
           : areasSource === "database"
@@ -188,7 +189,7 @@ export default function AdminInjusticeMapPage({ DC }) {
 
       {selected && (
         <div style={card}>
-          <b>{selected.name}</b> — {selected.governorate} — {LEVELS[selected.level].label} — {CATEGORIES[selected.category] || selected.category}
+          <b>{selected.name}</b>{isClusterInjusticeArea(selected) ? " — عنقود" : ""} — {selected.governorate} — {LEVELS[selected.level].label} — {CATEGORIES[selected.category] || selected.category}
           <div style={{ fontSize: 13, marginTop: 6 }}>{selected.reason}</div>
           <div style={{ fontSize: 13, marginTop: 6 }}>
             {selected.district_id != null || selected.village_id != null
@@ -214,7 +215,7 @@ export default function AdminInjusticeMapPage({ DC }) {
                 background: "transparent", borderRadius: 999, padding: "4px 10px",
                 fontSize: 12, cursor: "pointer",
               }}>
-              {a.name}
+              {a.name}{isClusterInjusticeArea(a) ? " · عنقود" : ""}
             </button>
           ))}
         </div>
