@@ -1713,7 +1713,7 @@ async function validateCategoryAndLocation(patch, current) {
     fail(400, "الحي أو المنطقة لا يتبع المدينة المختارة.");
   }
   if (district?.is_restricted) {
-    fail(400, "لا يمكن نقل الإعلان إلى منطقة محظورة في طابو أخضر.");
+    fail(400, "لا يمكن نقل الإعلان إلى هذا الموقع × في طابو أخضر.");
   }
   const village = final.village
     ? villages.find(
@@ -1724,7 +1724,7 @@ async function validateCategoryAndLocation(patch, current) {
     fail(400, "القرية لا تتبع الحي أو المنطقة المختارة.");
   }
   if (village?.is_restricted) {
-    fail(400, "لا يمكن نقل الإعلان إلى قرية محظورة في طابو أخضر.");
+    fail(400, "لا يمكن نقل الإعلان إلى هذا الموقع × في طابو أخضر.");
   }
 
   const detail = normalizeArabicForRisk(final.location_detail || "");
@@ -1737,7 +1737,7 @@ async function validateCategoryAndLocation(patch, current) {
     for (const name of restrictedNames) {
       const normalizedName = normalizeArabicForRisk(name);
       if (normalizedName && padded.includes(` ${normalizedName} `)) {
-        fail(400, "تفاصيل الموقع تشير إلى منطقة محظورة في طابو أخضر.");
+        fail(400, "تفاصيل الموقع تشير إلى موقع × في طابو أخضر.");
       }
     }
   }
@@ -1757,7 +1757,7 @@ async function validateCategoryAndLocation(patch, current) {
   const areas = await loadInjusticeAreasServer();
   const status = findInjusticeAreaStatus({ ...final, lat: patch.lat, lng: patch.lng }, areas);
   if (status.status === "banned") {
-    fail(400, `لا يمكن نقل الإعلان إلى منطقة محظورة في طابو أخضر: ${status.area}.`);
+    fail(400, `لا يمكن نقل الإعلان إلى هذا الموقع × في طابو أخضر: ${status.area}.`);
   }
   const flagReview = village?.is_suspicious
     ? { area: village.name, reason: village.suspicion_reason || "" }
@@ -1829,7 +1829,7 @@ async function advertiserToggleListing(req, res, body) {
     const areas = await loadInjusticeAreasServer();
     const areaStatus = findInjusticeAreaStatus(current, areas);
     if (areaStatus.status === "banned") {
-      fail(400, `لا يمكن إظهار إعلان في منطقة محظورة في طابو أخضر: ${areaStatus.area}.`);
+      fail(400, `لا يمكن إظهار إعلان في هذا الموقع × في طابو أخضر: ${areaStatus.area}.`);
     }
     if (areaStatus.status === "review") {
       await annotateAreaReviewPatch(patch, current.id, areaStatus);
@@ -1864,7 +1864,7 @@ async function advertiserRenewListing(req, res, body) {
   const areas = await loadInjusticeAreasServer();
   const areaStatus = findInjusticeAreaStatus(current, areas);
   if (areaStatus.status === "banned") {
-    fail(400, `لا يمكن تجديد إعلان في منطقة محظورة في طابو أخضر: ${areaStatus.area}.`);
+    fail(400, `لا يمكن تجديد إعلان في هذا الموقع × في طابو أخضر: ${areaStatus.area}.`);
   }
   if (areaStatus.status === "review") {
     await annotateAreaReviewPatch(patch, current.id, areaStatus);
