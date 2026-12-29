@@ -92,7 +92,7 @@ export async function findRestrictedAreaResolved(listing = {}) {
   } catch (error) {
     console.error("[restrictedAreaRulesService] failed to load database rules", error);
     throw new Error(
-      "تعذر التحقق من المناطق المحظورة حاليًا. يرجى المحاولة مرة أخرى بعد قليل."
+      "تعذر التحقق من الموقع حاليًا. يرجى المحاولة مرة أخرى بعد قليل."
     );
   }
 
@@ -106,7 +106,7 @@ export async function findListingAreaStatusResolved(listing = {}) {
   } catch (error) {
     console.error("[restrictedAreaRulesService] failed to load database rules", error);
     throw new Error(
-      "تعذر التحقق من المناطق المحظورة حاليًا. يرجى المحاولة مرة أخرى بعد قليل."
+      "تعذر التحقق من الموقع حاليًا. يرجى المحاولة مرة أخرى بعد قليل."
     );
   }
   return findListingAreaStatus(listing, databaseIndex);
