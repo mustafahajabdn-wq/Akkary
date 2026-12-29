@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  applyLowestLevelBan,
   buildInjusticeAreaRows,
   installInjusticeAreas,
   linkInjusticeAreas,
@@ -157,5 +158,59 @@ assert.match(linked.patches.find((p) => p.path.includes("cluster")).body.locatio
 const noColumns = await runLinkScenario({ columnsMissing: true });
 assert.match(noColumns.result.error, /tabu-akhdar-injustice-location-links\.sql/);
 assert.equal(noColumns.patches.length, 0);
+
+// الحظر على أدنى مستوى فقط: عفرين/الكيلانية تصيران مشبوهتين، والعنقود
+// يُفكك إلى مفرداته المحظورة ويصير سجله مشبوهاً.
+async function runLowestScenario() {
+  const cities = [{ id: 1, name: "حلب" }, { id: 2, name: "حماة" }, { id: 3, name: "الحسكة" }];
+  const districts = [
+    { id: 10, name: "عفرين", city_id: 1, is_restricted: true, restriction_reason: "استيلاء", is_suspicious: false, suspicion_reason: null },
+    { id: 11, name: "الكيلانية", city_id: 2, is_restricted: true, restriction_reason: "استملاك", is_suspicious: false, suspicion_reason: null },
+    { id: 12, name: "الحسكة", city_id: 3, is_restricted: false, is_suspicious: false },
+  ];
+  const villages = [
+    { id: 20, name: "جنديرس", district_id: 10, is_restricted: true, is_suspicious: false },
+  ];
+  let nextId = 100;
+  const fetchImpl = async (url, options = {}) => {
+    const path = new URL(url).pathname + new URL(url).search;
+    const body = options.body ? JSON.parse(options.body) : null;
+    if (path.startsWith("/rest/v1/cities?")) return jsonResponse(cities, 200);
+    if (path.startsWith("/rest/v1/districts?") && options.method === "PATCH") {
+      const id = Number(path.split("id=eq.")[1]);
+      Object.assign(districts.find((row) => row.id === id), body);
+      return jsonResponse(null, 204);
+    }
+    if (path.startsWith("/rest/v1/districts?")) return jsonResponse(districts, 200);
+    if (path === "/rest/v1/villages" && options.method === "POST") {
+      const row = { id: nextId++, ...body };
+      villages.push(row);
+      return jsonResponse([row], 201);
+    }
+    if (path.startsWith("/rest/v1/villages?") && options.method === "PATCH") {
+      const id = Number(path.split("id=eq.")[1]);
+      Object.assign(villages.find((row) => row.id === id), body);
+      return jsonResponse(null, 204);
+    }
+    if (path.startsWith("/rest/v1/villages?")) return jsonResponse(villages, 200);
+    throw new Error(`unexpected request ${path}`);
+  };
+  const result = await applyLowestLevelBan({
+    supabaseUrl: "https://example.supabase.co",
+    serviceRoleKey: "test-service-key",
+    fetchImpl,
+  });
+  return { result, districts, villages };
+}
+
+const lowest = await runLowestScenario();
+assert.equal(lowest.result.before.districtsRestricted, 2);
+assert.equal(lowest.result.after.districtsRestricted, 0);
+assert.equal(lowest.result.districtsConverted, 2);
+assert.ok(lowest.districts.every((row) => !row.is_restricted));
+assert.ok(lowest.villages.some((row) => row.name === "عفرين المركز" && row.is_restricted));
+assert.ok(lowest.villages.some((row) => row.name === "شران" && row.is_restricted));
+assert.ok(lowest.villages.some((row) => row.name === "الكيلانية" && row.district_id === 11 && row.is_restricted));
+assert.ok(lowest.villages.some((row) => row.name === "مساكن الشهداء" && row.is_restricted));
 
 console.log("injustice areas install tests passed");
