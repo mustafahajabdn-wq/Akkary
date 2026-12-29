@@ -2,11 +2,17 @@ import { getSupabase } from "./supabaseClient.js";
 import {
   buildRestrictedAreaIndex,
   dispatchRestrictedAreaEvent,
+  findListingAreaStatus,
   findRestrictedAreaDetail,
+  findSuspiciousAreaDetail,
   RESTRICTED_AREA_MESSAGE,
   RestrictedAreaError,
   setRestrictedAreaIndex,
 } from "../utils/restrictedAreas.js";
+import {
+  clearInjusticeAreasCache,
+  loadInjusticeAreas,
+} from "./injusticeAreasService.js";
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
@@ -17,18 +23,26 @@ let loadingPromise = null;
 async function fetchRestrictionRows() {
   const supabase = getSupabase();
 
-  const [citiesResult, districtsResult, villagesResult] = await Promise.all([
-    supabase.from("cities").select("id,name").limit(500),
-    supabase
-      .from("districts")
-      .select("id,name,city_id,is_restricted,restriction_reason,restricted_aliases")
-      .limit(5000),
-    supabase
-      .from("villages")
-      .select("id,name,district_id,is_restricted,restriction_reason,restricted_aliases")
-      .eq("is_restricted", true)
-      .limit(5000),
-  ]);
+  // مصدر واحد للحالة: أعلام جداول المواقع (is_restricted/is_suspicious)
+  // إلى جانب جدول injustice_areas الموحد (وملفه الاحتياطي قبل لصق SQL).
+  const [citiesResult, districtsResult, villagesResult, injustice] =
+    await Promise.all([
+      supabase.from("cities").select("id,name").limit(500),
+      supabase
+        .from("districts")
+        .select(
+          "id,name,city_id,is_restricted,restriction_reason,restricted_aliases,is_suspicious,suspicion_reason"
+        )
+        .limit(5000),
+      supabase
+        .from("villages")
+        .select(
+          "id,name,district_id,is_restricted,restriction_reason,restricted_aliases,is_suspicious,suspicion_reason"
+        )
+        .or("is_restricted.eq.true,is_suspicious.eq.true")
+        .limit(5000),
+      loadInjusticeAreas(),
+    ]);
 
   if (citiesResult.error) throw citiesResult.error;
   if (districtsResult.error) throw districtsResult.error;
@@ -38,6 +52,8 @@ async function fetchRestrictionRows() {
     cities: citiesResult.data || [],
     districts: districtsResult.data || [],
     villages: villagesResult.data || [],
+    injusticeAreas: injustice.areas,
+    injusticeSource: injustice.source,
   };
 }
 
@@ -64,6 +80,7 @@ export function clearRestrictedAreaRulesCache() {
   cachedIndex = null;
   cachedAt = 0;
   loadingPromise = null;
+  clearInjusticeAreasCache();
   setRestrictedAreaIndex({});
 }
 
@@ -82,12 +99,41 @@ export async function findRestrictedAreaResolved(listing = {}) {
   return findRestrictedAreaDetail(listing, databaseIndex);
 }
 
+export async function findListingAreaStatusResolved(listing = {}) {
+  let databaseIndex;
+  try {
+    databaseIndex = await loadRestrictedAreaIndex();
+  } catch (error) {
+    console.error("[restrictedAreaRulesService] failed to load database rules", error);
+    throw new Error(
+      "تعذر التحقق من المناطق المحظورة حاليًا. يرجى المحاولة مرة أخرى بعد قليل."
+    );
+  }
+  return findListingAreaStatus(listing, databaseIndex);
+}
+
+// يرمي عند المحظور، ويرجع تفصيل المشبوه (أو null) ليوسم الإعلان
+// area_review ويدخل معلقاً لمراجعة الإدارة بدل نشره مباشرة.
 export async function assertListingAreaAllowedAsync(
   listing,
   source = "add"
 ) {
   const restriction = await findRestrictedAreaResolved(listing);
-  if (!restriction) return null;
+  if (!restriction) {
+    const suspicious = findSuspiciousAreaDetail(listing, cachedIndex || undefined);
+    if (suspicious) {
+      dispatchRestrictedAreaEvent({
+        kind: "review",
+        source,
+        listing,
+        area: suspicious.area,
+        reason: suspicious.reason || "",
+        restrictionLevel: suspicious.level,
+        restrictionSource: suspicious.source,
+      });
+    }
+    return suspicious;
+  }
 
   dispatchRestrictedAreaEvent({
     kind: "restricted",
