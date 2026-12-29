@@ -41,6 +41,11 @@ import {
   stripJpegMetadata,
   validateListingPatch,
 } from "./_lib/advertiserAccessLogic.js";
+import {
+  fallbackInjusticeAreas,
+  findInjusticeAreaStatus,
+  normalizeInjusticeAreaRow,
+} from "./_lib/injusticeAreasLogic.js";
 
 // تعديل المعلن إعلاناته برقم واتساب دون نموذج تسجيل.
 // بعد تأكيد الرابط ينشئ الخادم هوية Supabase داخلية تلقائية مرتبطة
@@ -1595,11 +1600,11 @@ async function advertiserOptions(req, res) {
       "تعذر تحميل المدن."
     ),
     fetchRows(
-      "/rest/v1/districts?select=id,name,city_id,lat,lng,is_restricted,sort_order&order=sort_order.asc,name.asc&limit=1000",
+      "/rest/v1/districts?select=id,name,city_id,lat,lng,is_restricted,is_suspicious,sort_order&order=sort_order.asc,name.asc&limit=1000",
       "تعذر تحميل الأحياء والمناطق."
     ),
     fetchRows(
-      "/rest/v1/villages?select=id,name,district_id,lat,lng,is_restricted,sort_order&order=sort_order.asc,name.asc&limit=2000",
+      "/rest/v1/villages?select=id,name,district_id,lat,lng,is_restricted,is_suspicious,sort_order&order=sort_order.asc,name.asc&limit=2000",
       "تعذر تحميل القرى."
     ),
   ]);
@@ -1627,6 +1632,42 @@ async function assertAdvertiserActionLimit(phone, action, limit) {
   }
 }
 
+
+// المصدر الموحد خادمياً: جدول injustice_areas المنشور، وقبل لصق SQL
+// ملف الخريطة احتياطاً، بذاكرة خمس دقائق.
+let injusticeCache = null;
+let injusticeCacheAt = 0;
+async function loadInjusticeAreasServer() {
+  if (injusticeCache && Date.now() - injusticeCacheAt < 5 * 60 * 1000) {
+    return injusticeCache;
+  }
+  const rows = await fetchRows(
+    "/rest/v1/injustice_areas?select=slug,name,governorate,level,lat,lng,radius_m,category,reason,source,source_url,aliases&is_published=eq.true&limit=5000",
+    "تعذر تحميل مناطق الظلم."
+  ).catch(() => []);
+  injusticeCache = rows.length
+    ? rows.map(normalizeInjusticeAreaRow).filter(area => area.name)
+    : fallbackInjusticeAreas();
+  injusticeCacheAt = Date.now();
+  return injusticeCache;
+}
+
+async function annotateAreaReviewPatch(patch, listingId, review) {
+  const current = await fetchOne(
+    `/rest/v1/listings?select=extra_fields&id=eq.${encodeURIComponent(listingId)}&limit=1`,
+    "تعذر قراءة بيانات الإعلان."
+  ).catch(() => null);
+  const extra = current?.extra_fields && typeof current.extra_fields === "object"
+    ? current.extra_fields
+    : {};
+  patch.admin_status = "pending";
+  patch.extra_fields = {
+    ...extra,
+    area_review: review.reason ? `${review.area} — ${review.reason}` : review.area,
+    visibility: { ...(extra.visibility || {}), area_review: "admin" },
+  };
+}
+
 async function validateCategoryAndLocation(patch, current) {
   if (patch.category) {
     if (patch.category === "شقة/بيت") patch.category = "شقة";
@@ -1646,11 +1687,11 @@ async function validateCategoryAndLocation(patch, current) {
   const [cities, districts, villages] = await Promise.all([
     fetchRows("/rest/v1/cities?select=id,name,lat,lng&limit=100", "تعذر التحقق من المدينة."),
     fetchRows(
-      "/rest/v1/districts?select=id,name,city_id,lat,lng,is_restricted&limit=1000",
+      "/rest/v1/districts?select=id,name,city_id,lat,lng,is_restricted,is_suspicious,suspicion_reason&limit=1000",
       "تعذر التحقق من الحي أو المنطقة."
     ),
     fetchRows(
-      "/rest/v1/villages?select=id,name,district_id,lat,lng,is_restricted&limit=2000",
+      "/rest/v1/villages?select=id,name,district_id,lat,lng,is_restricted,is_suspicious,suspicion_reason&limit=2000",
       "تعذر التحقق من القرية."
     ),
   ]);
@@ -1702,6 +1743,21 @@ async function validateCategoryAndLocation(patch, current) {
   patch.map_lng = patch.lng;
   patch.location_accuracy = "approx";
   patch.geo_source = "estimated";
+
+  // مناطق الظلم من المصدر الموحد إلى جانب علم is_restricted: المحظورة
+  // تمنع النقل، والمشبوهة تعلّق الإعلان موسوماً لمراجعة الإدارة.
+  const areas = await loadInjusticeAreasServer();
+  const status = findInjusticeAreaStatus({ ...final, lat: patch.lat, lng: patch.lng }, areas);
+  if (status.status === "banned") {
+    fail(400, `لا يمكن نقل الإعلان إلى منطقة محظورة في طابو أخضر: ${status.area}.`);
+  }
+  const flagReview = village?.is_suspicious
+    ? { area: village.name, reason: village.suspicion_reason || "" }
+    : district?.is_suspicious
+      ? { area: district.name, reason: district.suspicion_reason || "" }
+      : null;
+  const review = status.status === "review" ? status : flagReview;
+  if (review) await annotateAreaReviewPatch(patch, current.id, review);
 }
 
 async function advertiserUpdateListing(req, res, body) {
@@ -1760,9 +1816,20 @@ async function advertiserToggleListing(req, res, body) {
     fail(409, "لا يمكن إخفاء هذا الإعلان أو إظهاره من هنا بسبب حالته الإدارية.");
   }
   const status = current.status === "active" ? "hidden" : "active";
+  const patch = { status };
+  if (status === "active") {
+    const areas = await loadInjusticeAreasServer();
+    const areaStatus = findInjusticeAreaStatus(current, areas);
+    if (areaStatus.status === "banned") {
+      fail(400, `لا يمكن إظهار إعلان في منطقة محظورة في طابو أخضر: ${areaStatus.area}.`);
+    }
+    if (areaStatus.status === "review") {
+      await annotateAreaReviewPatch(patch, current.id, areaStatus);
+    }
+  }
   const rows = await patchRows(
     `/rest/v1/listings?id=eq.${encodeURIComponent(current.id)}&select=${encodeURIComponent(LISTING_COLUMNS)}`,
-    { status },
+    patch,
     "تعذر تغيير ظهور الإعلان."
   );
   await logEvent({
@@ -1772,7 +1839,7 @@ async function advertiserToggleListing(req, res, body) {
     actorType: "advertiser",
     action: status === "hidden" ? "listing_hidden" : "listing_shown",
   });
-  return { ok: true, ready: true, listing: publicAdvertiserListing(rows[0] || { ...current, status }) };
+  return { ok: true, ready: true, listing: publicAdvertiserListing(rows[0] || { ...current, ...patch }) };
 }
 
 async function advertiserRenewListing(req, res, body) {
@@ -1786,6 +1853,14 @@ async function advertiserRenewListing(req, res, body) {
   const patch = {
     expires_at: renewedExpiry(current.expires_at, current.type, new Date()),
   };
+  const areas = await loadInjusticeAreasServer();
+  const areaStatus = findInjusticeAreaStatus(current, areas);
+  if (areaStatus.status === "banned") {
+    fail(400, `لا يمكن تجديد إعلان في منطقة محظورة في طابو أخضر: ${areaStatus.area}.`);
+  }
+  if (areaStatus.status === "review") {
+    await annotateAreaReviewPatch(patch, current.id, areaStatus);
+  }
   const rows = await patchRows(
     `/rest/v1/listings?id=eq.${encodeURIComponent(current.id)}&select=${encodeURIComponent(LISTING_COLUMNS)}`,
     patch,
