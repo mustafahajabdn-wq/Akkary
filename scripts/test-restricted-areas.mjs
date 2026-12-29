@@ -128,6 +128,40 @@ assertAllowed(
   "العنوان والوصف لا يدخلان في الفحص"
 );
 
+// مدينة فارغة أو رقعة تعديل جزئية لا تُلغي الحظر
+assertRestricted(
+  { district: "المزة 86" },
+  "المزة 86",
+  "بلا مدينة يبقى اسم الحي المحظور محظوراً"
+);
+assertRestricted(
+  { location_detail: "قرب المزة 86" },
+  "المزة 86",
+  "تفصيل موقع وحده بلا مدينة يُحظر، وبأل التعريف أيضاً"
+);
+// دمشق وريفها سياق واحد
+assertRestricted(
+  { city: "دمشق", district: "السومرية" },
+  "السومرية",
+  "إعلان ريف دمشق موسوم بدمشق لا يفلت"
+);
+// اسم القرية المحظورة داخل عبارة في حقل الحي
+assertRestricted(
+  { city: "الحسكة", district: "قرية القحطانية" },
+  "القحطانية",
+  "اسم القرية داخل عبارة في حقل الحي يُحظر"
+);
+assertRestricted(
+  { city: "دمشق", district: "حي الورود", village: "" },
+  "حي الورود",
+  "حي الورود بصيغة العبارة يُحظر"
+);
+// الاسم نفسه في محافظة بعيدة يبقى مسموحاً
+assertAllowed(
+  { city: "اللاذقية", district: "حي الورود" },
+  "حي الورود خارج دمشق مسموح"
+);
+
 const batch = partitionRestrictedListings([
   { title: "مسموح 1", city: "ريف دمشق", district: "معضمية الشام" },
   { title: "مسموح 2", city: "دمشق", district: "المزة" },
@@ -176,6 +210,6 @@ assert.match(rulesServiceSource, /restricted_aliases/);
 assert.match(rulesServiceSource, /is_restricted,restriction_reason/);
 assert.match(userGuardSource, /await assertListingAreaAllowedAsync/);
 assert.match(importerServiceSource, /await assertListingAreaAllowedAsync/);
-assert.doesNotMatch(adminServiceSource, /assertListingAreaAllowedAsync|findRestrictedAreaResolved/);
+assert.match(adminServiceSource, /assertListingPublishableById/);
 
 console.log("restricted area tests passed: database tables only, no JSON aliases");
