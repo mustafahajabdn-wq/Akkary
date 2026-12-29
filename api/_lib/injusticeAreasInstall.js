@@ -11,9 +11,8 @@ export const INJUSTICE_AREAS_EXPECTED = Object.freeze({
   review: 144,
 });
 
-// عبارات الإنشاء نفسها في supabase/injustice_areas.sql (الجزء الأول)،
-// مقسمة عبارة عبارة لأن دوال RPC الحالية لا تقبل ملفاً متعدد العبارات
-// مع begin/commit. كلها آمنة لإعادة التشغيل.
+// عبارات الإنشاء نفسها في supabase/injustice_areas.sql (الجزء الأول).
+// مرجع موثق فقط: لا تُنفَّذ من التطبيق، فلا دالة DDL في القاعدة.
 export const INJUSTICE_AREAS_DDL = Object.freeze([
   `create table if not exists public.injustice_areas (
   id bigint generated always as identity primary key,
@@ -151,36 +150,29 @@ export async function installInjusticeAreas({
     return payload;
   }
 
-  async function executePreparedStatement(statement) {
-    // exec_sql هي دالة التنفيذ الموجودة أصلاً، وrun_admin_query هي
-    // التي يستعملها زر الصفحة الحالي. العبارات كلها آمنة للإعادة،
-    // فعند تعذر الأولى تُجرَّب الثانية للعبارة نفسها فقط.
-    try {
-      await supabaseRequest("/rest/v1/rpc/exec_sql", {
-        method: "POST",
-        body: { query: statement },
-      });
-      return "exec_sql";
-    } catch (execError) {
-      try {
-        await supabaseRequest("/rest/v1/rpc/run_admin_query", {
-          method: "POST",
-          body: { query_sql: statement },
-        });
-        return "run_admin_query";
-      } catch (rpcError) {
-        throw new Error(
-          `تعذر تنفيذ إنشاء جدول مناطق الظلم: exec_sql: ${execError.message} | run_admin_query: ${rpcError.message}`
-        );
-      }
-    }
-  }
-
   const rows = buildInjusticeAreaRows(now);
   const expectedSlugs = new Set(rows.map((row) => row.slug));
 
-  for (const statement of INJUSTICE_AREAS_DDL) {
-    await executePreparedStatement(statement);
+  // إنشاء جدول (DDL) مستحيل من التطبيق: لا توجد دالة exec_sql في
+  // قاعدة البيانات، وrun_admin_query تلفّ الاستعلام داخل SELECT فلا
+  // تقبل CREATE، ولا امتداد DDL مثبتاً. لذلك يُنشأ الجدول مرة واحدة
+  // بلصق injustice-1.sql الصغير في Supabase، وبعدها هذا الزر يعبّئ
+  // وينشر عبر REST بمفتاح الخدمة. إن غاب الجدول نوقف برسالة واضحة
+  // بدل محاولة RPC محكوم عليها بالفشل.
+  try {
+    await supabaseRequest("/rest/v1/injustice_areas?select=slug&limit=1");
+  } catch (probeError) {
+    const missing =
+      probeError.status === 404 ||
+      /injustice_areas|schema cache|does not exist|PGRST205/i.test(
+        probeError.message || ""
+      );
+    if (missing) {
+      throw new Error(
+        "جدول مناطق الظلم غير موجود بعد، وإنشاؤه من التطبيق مستحيل: الصق ملف injustice-1.sql وحده في Supabase SQL Editor ثم اضغط هذا الزر مجدداً ليعبّئ الـ210 وينشرها"
+      );
+    }
+    throw probeError;
   }
 
   // التعبئة عبر REST بمفتاح الخدمة، دون لمس is_published: الصفوف
