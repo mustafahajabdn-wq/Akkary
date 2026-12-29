@@ -22,6 +22,7 @@ const ALLOWED_REST_TABLES = new Set([
   "districts",
   "error_logs",
   "favorites",
+  "injustice_areas",
   "listing_engagement_events",
   "listing_images",
   "listings",
@@ -181,6 +182,10 @@ function assertAllowedAdminRequest({ path, method, role, allowedPages }) {
       if (upperMethod !== "GET") {
         fail(405, "Visitor analytics are read-only");
       }
+    }
+    // مناطق الظلم الموحدة: قراءة للإدارة، والكتابة للمدير الكامل فقط.
+    if (tableName === "injustice_areas" && upperMethod !== "GET" && !isFullAdmin) {
+      fail(403, "Injustice areas require a full admin role");
     }
     // الحالات: إشراف المدير الكامل فقط، قراءة وحذفاً.
     if (tableName === "stories" && !isFullAdmin) {
