@@ -18,14 +18,16 @@ async function fetchRestrictionRows() {
   const supabase = getSupabase();
 
   const [citiesResult, districtsResult, villagesResult] = await Promise.all([
-    supabase.from("cities").select("id,name"),
+    supabase.from("cities").select("id,name").limit(500),
     supabase
       .from("districts")
-      .select("id,name,city_id,is_restricted,restriction_reason,restricted_aliases"),
+      .select("id,name,city_id,is_restricted,restriction_reason,restricted_aliases")
+      .limit(5000),
     supabase
       .from("villages")
       .select("id,name,district_id,is_restricted,restriction_reason,restricted_aliases")
-      .eq("is_restricted", true),
+      .eq("is_restricted", true)
+      .limit(5000),
   ]);
 
   if (citiesResult.error) throw citiesResult.error;
