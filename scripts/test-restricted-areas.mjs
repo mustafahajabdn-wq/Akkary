@@ -26,10 +26,13 @@ const restrictionIndex = buildRestrictedAreaIndex({
   ],
   districts: [
     { id: 10, name: "معضمية الشام", city_id: 2, is_restricted: false },
-    { id: 11, name: "السومرية", city_id: 2, is_restricted: true, restriction_reason: "مراجعة الملكية" },
-    { id: 12, name: "المزة 86", city_id: 1, is_restricted: true, restriction_reason: "مراجعة الملكية" },
-    { id: 13, name: "حي الورود", city_id: 1, is_restricted: true, restriction_reason: "مراجعة الملكية" },
-    { id: 14, name: "ماروتا سيتي", city_id: 1, is_restricted: true, restriction_reason: "مراجعة الملكية" },
+    { id: 11, name: "المعضمية", city_id: 2, is_restricted: false },
+    { id: 12, name: "المزة جبل", city_id: 1, is_restricted: false },
+    { id: 13, name: "دمر", city_id: 1, is_restricted: false },
+    { id: 14, name: "كفرسوسة", city_id: 1, is_restricted: false },
+    // الحظر على أدنى مستوى فقط: منطقة/حي بعلم حظر قديم مشبوه لا محظور.
+    { id: 19, name: "عفرين", city_id: 4, is_restricted: true, restriction_reason: "استيلاء" },
+    { id: 20, name: "الكيلانية", city_id: 1, is_restricted: true, restriction_reason: "استملاك" },
     { id: 15, name: "المزة", city_id: 1, is_restricted: false },
     { id: 16, name: "القامشلي", city_id: 3, is_restricted: false },
     { id: 17, name: "حي الزهراء", city_id: 4, is_restricted: false },
@@ -38,6 +41,11 @@ const restrictionIndex = buildRestrictedAreaIndex({
   villages: [
     { id: 100, name: "القحطانية", district_id: 16, is_restricted: true, restriction_reason: "قرية تحتاج إلى مراجعة" },
     { id: 101, name: "الشراشير", district_id: 18, is_restricted: true, restriction_reason: "قرية تحتاج إلى مراجعة" },
+    { id: 102, name: "السومرية", district_id: 11, is_restricted: true, restriction_reason: "مراجعة الملكية" },
+    { id: 103, name: "المزة 86", district_id: 12, is_restricted: true, restriction_reason: "مراجعة الملكية" },
+    { id: 104, name: "حي الورود", district_id: 13, is_restricted: true, restriction_reason: "مراجعة الملكية" },
+    { id: 105, name: "ماروتا سيتي", district_id: 14, is_restricted: true, restriction_reason: "مراجعة الملكية" },
+    { id: 106, name: "جنديرس", district_id: 19, is_restricted: true, restriction_reason: "استيلاء" },
   ],
 });
 
@@ -64,7 +72,7 @@ assertAllowed(
 assertRestricted(
   { city: "ريف دمشق", district: "السومرية" },
   "السومرية",
-  "السومرية يجب أن تُحظر من سجل district"
+  "السومرية يجب أن تُحظر من سجل قرية/حي في أدنى مستوى"
 );
 
 assertRestricted(
@@ -98,6 +106,15 @@ assertAllowed(
 assertAllowed(
   { city: "الحسكة", district: "القامشلي" },
   "القامشلي ليست محظورة كاملة"
+);
+
+// عفرين والكيلانية: مشبوهتان لا محظورتان كاملتين، وفروعهما محظورة.
+assert.equal(findListingAreaStatus({ city: "حلب", district: "عفرين" }, restrictionIndex).status, "review");
+assert.equal(findListingAreaStatus({ city: "دمشق", district: "الكيلانية" }, restrictionIndex).status, "review");
+assertRestricted(
+  { city: "حلب", district: "عفرين", village: "جنديرس" },
+  "جنديرس",
+  "فرع عفرين المحظور في أدنى مستوى يُحظر"
 );
 
 assertRestricted(
