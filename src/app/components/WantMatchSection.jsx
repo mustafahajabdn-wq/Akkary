@@ -6,23 +6,45 @@ import { getSupabase } from "../../shared/services/supabaseClient.js";
 import { areaOf, matchScore } from "../../shared/utils/wantMatching.js";
 import { formatListingPrice } from "../../shared/utils/listingFormatters.js";
 
-// قسم مطابقة تلقائي يظهر للجميع عند فتح إعلان مطلوب (want_buy/want_rent)،
-// تحت قسم الأسئلة والأجوبة في صفحة التفاصيل.
-// الإدارة تتحكم بإظهاره وإخفائه فقط من الإعدادات العامة:
-// want_match_section_enabled = false يخفيه، وافتراضياً مفعّل.
+// قسم مطابقة تحت الأسئلة: إعلان المطلوب يعرض العروض المطابقة كما كان
+// (want_match_section_enabled يخفيه، وافتراضياً مفعّل). إعلان العرض
+// (بيع/إيجار) يعرض الطلبات المطابقة فقط إن فعّلت الإدارة خيار
+// show_want_matches لحساب صاحب الإعلان (الافتراضي غير مفعّل)،
+// والتحقق والجلب خادمياً عبر /api/match-action حتى لا تظهر
+// المطابقات لحساب غير مفعّل.
 // لا تُجلب ولا تُعرض أي بيانات إدارية: لا هواتف ولا روابط مجموعات
 // ولا extra_fields؛ الجلب مقيد بالحقول العامة للإعلان فقط.
 const SUPPLY_TYPES = {
   want_buy: ["sell", "للبيع"],
   want_rent: ["rent", "للإيجار", "للايجار"]
 };
+const WANT_TYPES = {
+  sell: "want_buy", "للبيع": "want_buy",
+  rent: "want_rent", "للإيجار": "want_rent", "للايجار": "want_rent"
+};
 
 export default function WantMatchSection({ item, DC, enabled = true }) {
   if (!DC) DC = C;
   const [matches, setMatches] = useState(null); // null = جارٍ التحميل
   const supplyTypes = SUPPLY_TYPES[item?.type];
+  const isSupply = Boolean(WANT_TYPES[item?.type]);
+  const [supplyEnabled, setSupplyEnabled] = useState(false);
 
   useEffect(() => {
+    if (isSupply) {
+      if (!item?.id) { setMatches([]); return; }
+      let cancelled = false;
+      setMatches(null);
+      fetch(`/api/match-action?a=supply_matches&d=${encodeURIComponent(item.id)}`)
+        .then(r => r.json())
+        .then(data => {
+          if (cancelled) return;
+          setSupplyEnabled(Boolean(data?.enabled));
+          setMatches(Array.isArray(data?.matches) ? data.matches : []);
+        })
+        .catch(() => { if (!cancelled) { setSupplyEnabled(false); setMatches([]); } });
+      return () => { cancelled = true; };
+    }
     if (!enabled || !supplyTypes || !item?.city) {
       setMatches([]);
       return;
@@ -59,7 +81,9 @@ export default function WantMatchSection({ item, DC, enabled = true }) {
     return () => { cancelled = true; };
   }, [enabled, item?.id, item?.type, item?.city]);
 
-  if (!enabled || !supplyTypes) return null;
+  if (isSupply) {
+    if (!supplyEnabled) return null;
+  } else if (!enabled || !supplyTypes) return null;
 
   // نفس نمط بطاقة الأسئلة والأجوبة في صفحة التفاصيل:
   // بطاقة بيضاء بحدود DC.border، وعنوان 15/800، وبطاقات داخلية بخلفية DC.bg.
@@ -103,13 +127,13 @@ export default function WantMatchSection({ item, DC, enabled = true }) {
   return (
     <div style={sx.card}>
       <div style={sx.header}>
-        <div style={sx.title}>{"عروض مطابقة لهذا الطلب 🔗"}</div>
+        <div style={sx.title}>{isSupply ? "طلبات مطابقة لهذا العرض 🔗" : "عروض مطابقة لهذا الطلب 🔗"}</div>
         {matches?.length > 0 && <span style={sx.count}>{matches.length}</span>}
       </div>
       {matches === null ? (
-        <div style={sx.empty}>⏳ جارٍ البحث عن عروض مطابقة...</div>
+        <div style={sx.empty}>{isSupply ? "⏳ جارٍ البحث عن طلبات مطابقة..." : "⏳ جارٍ البحث عن عروض مطابقة..."}</div>
       ) : matches.length === 0 ? (
-        <div style={sx.empty}>لا توجد عروض مطابقة حالياً</div>
+        <div style={sx.empty}>{isSupply ? "لا توجد طلبات مطابقة حالياً" : "لا توجد عروض مطابقة حالياً"}</div>
       ) : (
         matches.map(({ supply, result }, index) => (
           <Link
