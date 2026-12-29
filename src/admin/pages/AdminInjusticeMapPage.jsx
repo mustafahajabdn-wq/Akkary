@@ -59,6 +59,7 @@ export default function AdminInjusticeMapPage({ DC }) {
   const counts = useMemo(() => ({
     banned: areas.filter(a => a.level === "banned").length,
     review: areas.filter(a => a.level === "review").length,
+    linked: areas.filter(a => a.district_id != null || a.village_id != null).length,
   }), [areas]);
 
   const catCounts = useMemo(() => {
@@ -101,6 +102,9 @@ export default function AdminInjusticeMapPage({ DC }) {
         `<div dir="rtl" style="font-family:inherit;min-width:200px">` +
         `<b>${esc(a.name)}</b><br/>${esc(a.governorate)} — ${esc(LEVELS[a.level].label)} — ${esc(CATEGORIES[a.category] || a.category)}<br/>` +
         `<span>${esc(a.reason)}</span><br/>` +
+        ((a.district_id != null || a.village_id != null)
+          ? `<span>🔗 مرتبطة بمعرّف بسجل موقع: ${esc(a.linkedName || "")} (${a.district_id != null ? "منطقة/حي" : "قرية"} #${esc(a.district_id ?? a.village_id)})</span><br/>`
+          : `<span>بلا رابط موقع: ${esc(a.location_link_note || "عنقود واسع أو لا سجل مطابق مؤكد")}</span><br/>`) +
         (a.sourceUrl
           ? `<a href="${esc(a.sourceUrl)}" target="_blank" rel="noreferrer">المصدر: ${esc(a.source)}</a>`
           : `<span>المصدر: ${esc(a.source)}</span>`) +
@@ -187,6 +191,11 @@ export default function AdminInjusticeMapPage({ DC }) {
           <b>{selected.name}</b> — {selected.governorate} — {LEVELS[selected.level].label} — {CATEGORIES[selected.category] || selected.category}
           <div style={{ fontSize: 13, marginTop: 6 }}>{selected.reason}</div>
           <div style={{ fontSize: 13, marginTop: 6 }}>
+            {selected.district_id != null || selected.village_id != null
+              ? <>🔗 مرتبطة بمعرّف بسجل موقع: {selected.linkedName || "—"} ({selected.district_id != null ? "منطقة/حي" : "قرية"} #{selected.district_id ?? selected.village_id})</>
+              : <>بلا رابط موقع: {selected.location_link_note || "عنقود واسع أو لا سجل مطابق مؤكد"}</>}
+          </div>
+          <div style={{ fontSize: 13, marginTop: 6 }}>
             {selected.sourceUrl
               ? <a href={selected.sourceUrl} target="_blank" rel="noreferrer">المصدر: {selected.source}</a>
               : <>المصدر: {selected.source}</>}
@@ -196,6 +205,7 @@ export default function AdminInjusticeMapPage({ DC }) {
 
       <div style={card}>
         <b>المناطق المعروضة: {visible.length}</b>
+        <span style={{ fontSize: 12, opacity: 0.8 }}> — مرتبطة بمعرّف بسجل موقع: {counts.linked} من {areas.length}، والباقي عناقيد واسعة أو بلا سجل مطابق</span>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
           {visible.map(a => (
             <button key={a.id} onClick={() => focusArea(a)}
