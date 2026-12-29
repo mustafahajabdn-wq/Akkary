@@ -298,7 +298,7 @@ function LocationCard({
             <SmallButton onClick={() => runAction(onEdit)} style={{ width: "100%", textAlign: "right" }}>✏️ تعديل</SmallButton>
             <SmallButton tone="red" onClick={() => runAction(onDelete)} style={{ width: "100%", textAlign: "right" }}>🗑 حذف</SmallButton>
             {canRestrict ? (
-              <SmallButton tone={restricted ? "redSolid" : "green"} onClick={() => runAction(onToggleRestriction)} style={{ width: "100%", textAlign: "right" }}>
+              <SmallButton tone={restricted ? "gray" : "green"} onClick={() => runAction(onToggleRestriction)} style={{ width: "100%", textAlign: "right" }}>
                 {restricted ? "إلغاء الحظر" : "تفعيل الحظر"}
               </SmallButton>
             ) : null}
