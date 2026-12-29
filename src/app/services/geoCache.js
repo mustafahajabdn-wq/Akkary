@@ -4,7 +4,7 @@
 
 import { getSupabase } from "../../shared/services/supabaseClient.js";
 
-const VERSION = "v8";
+const VERSION = "v9";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KEY_LOCATIONS = `geo_locations_${VERSION}`; // { cities, districts, ... }
 const KEY_VILLAGES = `geo_villages_${VERSION}`;   // { districtId: [{id,name,lat,lng}] }
@@ -62,6 +62,7 @@ function normalizeDistrict(row, cityName = "") {
     city_name: normalizeText(cityName || row?.cities?.name || row?.city_name),
     lat: toCoord(row?.lat),
     lng: toCoord(row?.lng),
+    is_restricted: row?.is_restricted === true,
   };
 }
 
@@ -119,7 +120,7 @@ async function fetchLocationsFromDB() {
 
   const [citiesRes, districtsRes] = await Promise.all([
     sb.from("cities").select("id,name,sort_order").order("sort_order"),
-    sb.from("districts").select("id,name,city_id,lat,lng,sort_order,cities(name)").order("sort_order"),
+    sb.from("districts").select("id,name,city_id,lat,lng,sort_order,is_restricted,cities(name)").order("sort_order"),
   ]);
 
   if (citiesRes.error) throw citiesRes.error;
@@ -257,7 +258,7 @@ export async function getVillages(arg1, arg2) {
 
   const { data, error } = await sb
     .from("villages")
-    .select("id,name,lat,lng,district_id")
+    .select("id,name,lat,lng,district_id,is_restricted")
     .eq("district_id", districtId)
     .order("sort_order");
 
@@ -270,6 +271,7 @@ export async function getVillages(arg1, arg2) {
       district_id: row?.district_id ?? districtId,
       lat: toCoord(row?.lat),
       lng: toCoord(row?.lng),
+      is_restricted: row?.is_restricted === true,
     }))
     .filter((row) => row.name)
     .sort(byArabicName);
