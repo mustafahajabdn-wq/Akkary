@@ -1262,9 +1262,7 @@ function DetailPage({
               user={user}
             />
             <PriceAnalysisSection item={item} DC={DC} />
-            {(item?.type === "want_buy" || item?.type === "want_rent") && (
-              <WantMatchSection item={item} DC={DC} enabled={wantMatchEnabled} />
-            )}
+            <WantMatchSection item={item} DC={DC} enabled={wantMatchEnabled} />
           </div>
         )}
 
