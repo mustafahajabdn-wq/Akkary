@@ -110,8 +110,9 @@ function areaSegments(area) {
     .filter(part => part.length >= 4);
 }
 
-function recordStatus(name, cityName, isRestricted) {
+function recordStatus(name, cityName, isRestricted, isSuspicious) {
   if (isRestricted) return "banned";
+  if (isSuspicious) return "suspicious";
   const normalized = normalizeArabicText(name);
   if (normalized.length < 4) return "clean";
   let suspicious = false;
@@ -218,6 +219,11 @@ function LocationCard({
             {restricted ? (
               <span style={{ borderRadius: 999, padding: "3px 8px", background: "#DC2626", color: "#FFFFFF", fontSize: 9, fontWeight: 900 }}>
                 محظورة
+              </span>
+            ) : null}
+            {!restricted && item?.is_suspicious ? (
+              <span style={{ borderRadius: 999, padding: "3px 8px", background: "#F97316", color: "#FFFFFF", fontSize: 9, fontWeight: 900 }}>
+                مشبوهة
               </span>
             ) : null}
             {counts ? <StatusCircles counts={counts} /> : null}
@@ -412,13 +418,13 @@ export default function LocationsHierarchyPage({ DC }) {
       const parent = districtById.get(String(village.district_id));
       const cityName = cityById.get(String(parent?.city_id))?.name || "";
       const counts = blank();
-      add(counts, recordStatus(village.name, cityName, village.is_restricted === true));
+      add(counts, recordStatus(village.name, cityName, village.is_restricted === true, village.is_suspicious === true));
       villageCounts.set(String(village.id), counts);
     }
     for (const district of data.districts) {
       const cityName = cityById.get(String(district.city_id))?.name || "";
       const counts = blank();
-      add(counts, recordStatus(district.name, cityName, district.is_restricted === true));
+      add(counts, recordStatus(district.name, cityName, district.is_restricted === true, district.is_suspicious === true));
       for (const village of data.villages) {
         if (String(village.district_id) === String(district.id)) merge(counts, villageCounts.get(String(village.id)));
       }
