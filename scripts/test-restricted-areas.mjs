@@ -6,7 +6,9 @@ import {
   findListingAreaStatus,
   findRestrictedArea,
   findSuspiciousAreaDetail,
+  findRestrictedAreaDetail,
   injusticeAreaAliases,
+  matchInjusticeAreaLocation,
   normalizeArabicText,
   partitionRestrictedListings,
   setRestrictedAreaIndex,
@@ -265,4 +267,39 @@ for (const area of INJUSTICE_AREAS) {
   assert.ok(!aliases.includes("ريفها"), area.name);
 }
 
-console.log("restricted area tests passed: location flags + unified injustice source");
+// ربط صريح بمعرّف: مطابقة مؤكدة داخل المحافظة، والعنقود بلا رابط.
+const linkCities = [{ id: 1, name: "حمص" }, { id: 2, name: "دمشق" }];
+const linkDistricts = [
+  { id: 10, name: "القصير", city_id: 1, is_restricted: false, is_suspicious: true },
+  { id: 11, name: "القدم", city_id: 2, is_restricted: false, is_suspicious: true },
+];
+const linkVillages = [
+  { id: 20, name: "القصير", district_id: 10, is_restricted: true, is_suspicious: false },
+  { id: 21, name: "العسالي", district_id: 11, is_restricted: true, is_suspicious: false },
+  { id: 22, name: "اللوان", district_id: 11, is_restricted: true, is_suspicious: false },
+];
+const qusayrLink = matchInjusticeAreaLocation(
+  { name: "القصير وغرب العاصي", governorate: "حمص", level: "banned", aliases: ["القصير"] },
+  { cities: linkCities, districts: linkDistricts, villages: linkVillages }
+);
+assert.equal(qusayrLink.village_id, 20);
+assert.equal(qusayrLink.district_id, null);
+const basiliaLink = matchInjusticeAreaLocation(
+  { name: "باسيليا سيتي / اللوان والقدم والعسالي", governorate: "دمشق", level: "banned", aliases: ["اللوان", "القدم", "العسالي"] },
+  { cities: linkCities, districts: linkDistricts, villages: linkVillages }
+);
+assert.equal(basiliaLink.district_id, null);
+assert.equal(basiliaLink.village_id, null);
+assert.match(basiliaLink.location_link_note, /واسعة/);
+// الإنفاذ يستعمل الرابط أولاً: اسم السجل المرتبط يحسم ولو اختلف اسم المنطقة.
+const linkedIndex = buildRestrictedAreaIndex({
+  cities: linkCities,
+  districts: linkDistricts,
+  villages: linkVillages,
+  injusticeAreas: [{ slug: "x", name: "اسم مختلف تماماً", governorate: "حمص", level: "banned", aliases: [], district_id: null, village_id: 20, lat: 0, lng: 0, radius: 0 }],
+  injusticeSource: "database",
+});
+const linkedHit = findRestrictedAreaDetail({ city: "حمص", district: "القصير" }, linkedIndex);
+assert.equal(linkedHit?.village_id, 20);
+
+console.log("restricted area tests passed: location flags + unified injustice source + explicit links");
