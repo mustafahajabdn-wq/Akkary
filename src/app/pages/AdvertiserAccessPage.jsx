@@ -38,7 +38,7 @@ function formatDate(value) {
 }
 
 function listingStatus(listing) {
-  if (listing.admin_status === "pending") return { label: "قيد المراجعة", tone: "warn" };
+  if (listing.admin_status === "pending") return { label: "بانتظار الاعتماد", tone: "warn" };
   if (listing.admin_status === "rejected") return { label: "مرفوض", tone: "danger" };
   if (listing.admin_status === "flagged") return { label: "مخفي إدارياً", tone: "danger" };
   if (listing.admin_status === "hidden_by_reports") return { label: "مخفي بسبب البلاغات", tone: "danger" };
@@ -224,7 +224,7 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
       if (statusFilter === "active" && status !== "نشط") return false;
       if (statusFilter === "hidden" && !status.includes("مخفي")) return false;
       if (statusFilter === "expired" && !listing.expired) return false;
-      if (statusFilter === "review" && !["قيد المراجعة", "مرفوض"].includes(status)) return false;
+      if (statusFilter === "review" && !["بانتظار الاعتماد", "مرفوض"].includes(status)) return false;
       if (!text) return true;
       return [listing.title, listing.city, listing.district, listing.village, listing.category, listing.id]
         .filter(Boolean)
@@ -556,7 +556,7 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
               <option value="active">نشط</option>
               <option value="hidden">مخفي</option>
               <option value="expired">منتهٍ</option>
-              <option value="review">مراجعة / مرفوض</option>
+              <option value="review">بانتظار الاعتماد / مرفوض</option>
             </select>
             <button type="button" onClick={logout} disabled={busy === "logout"} style={buttonStyle(false)}>
               تسجيل خروج المعلن
