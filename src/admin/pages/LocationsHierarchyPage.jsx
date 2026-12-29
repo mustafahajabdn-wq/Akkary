@@ -364,6 +364,7 @@ export default function LocationsHierarchyPage({ DC }) {
   const selectedCity = cityById.get(String(selectedCityId));
   const selectedRegion = districtById.get(String(selectedRegionId));
   const selectedDistrict = districtById.get(String(selectedDistrictId));
+  const selectedVillage = data.villages.find(item => String(item.id) === String(selectedVillageId));
 
   const cityDistricts = React.useMemo(
     () => data.districts.filter(item => String(item.city_id) === String(selectedCityId)),
@@ -571,6 +572,41 @@ export default function LocationsHierarchyPage({ DC }) {
     setLevel("village");
     setSearch(village.name || "");
     setForm(emptyForm());
+  }
+
+  // مسار التنقل تحت البحث: المدينة > المنطقة > الحي > القرية، وكل جزء يرجع لمستواه.
+  const breadcrumb = [{ key: "root", label: "كل المدن", current: level === "city", onClick: () => { if (level !== "city") goToCities(); } }];
+  if (selectedCity && level !== "city") {
+    breadcrumb.push({
+      key: "city",
+      label: selectedCity.name,
+      current: (level === "region" || level === "neighborhood") && !selectedRegion && !selectedDistrict,
+      onClick: () => { if (!((level === "region" || level === "neighborhood") && !selectedRegion && !selectedDistrict)) openCity(selectedCity); },
+    });
+  }
+  if (selectedRegion && level !== "city" && level !== "region") {
+    breadcrumb.push({
+      key: "region",
+      label: selectedRegion.name,
+      current: level === "neighborhood" && !selectedDistrict,
+      onClick: () => { if (!(level === "neighborhood" && !selectedDistrict)) openRegion(selectedRegion); },
+    });
+  }
+  if (selectedDistrict && level === "village" && String(selectedDistrict.id) !== String(selectedRegionId)) {
+    breadcrumb.push({
+      key: "district",
+      label: selectedDistrict.name,
+      current: !selectedVillage,
+      onClick: () => {
+        if (selectedVillage) {
+          if (selectedDistrict.level_type === "region") openRegion(selectedDistrict);
+          else openNeighborhood(selectedDistrict);
+        }
+      },
+    });
+  }
+  if (selectedVillage && level === "village") {
+    breadcrumb.push({ key: "village", label: selectedVillage.name, current: true, onClick: () => {} });
   }
 
   function currentKind() {
@@ -986,6 +1022,32 @@ export default function LocationsHierarchyPage({ DC }) {
             </button>
           ) : null}
         </div>
+
+        <nav aria-label="مسار التنقل" style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", fontSize: 12, fontWeight: 800 }}>
+          {breadcrumb.map((crumb, index) => (
+            <React.Fragment key={crumb.key}>
+              {index > 0 ? <span aria-hidden="true" style={{ color: DC?.text3 || "#64748B" }}>&gt;</span> : null}
+              <button
+                type="button"
+                onClick={crumb.onClick}
+                aria-current={crumb.current ? "page" : undefined}
+                style={{
+                  border: `1px solid ${crumb.current ? C.primary : DC?.border || "#DDE8E1"}`,
+                  borderRadius: 999,
+                  padding: "4px 10px",
+                  background: crumb.current ? C.primary : DC?.white || "#fff",
+                  color: crumb.current ? "#fff" : C.primary,
+                  fontFamily: "inherit",
+                  fontSize: 12,
+                  fontWeight: 900,
+                  cursor: crumb.current ? "default" : "pointer",
+                }}
+              >
+                {crumb.label}
+              </button>
+            </React.Fragment>
+          ))}
+        </nav>
 
         {normalizedSearch && globalResults.length ? (
           <div style={{ marginTop: 10, display: "grid", gap: 6 }}>
