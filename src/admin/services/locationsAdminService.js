@@ -1,4 +1,4 @@
-import { adminGet, adminPatch, adminPost } from "./adminApi.js";
+import { adminDelete, adminGet, adminPatch, adminPost } from "./adminApi.js";
 
 function text(value) {
   return String(value || "").trim();
@@ -85,29 +85,30 @@ async function fetchDistrictContext(id) {
 export async function fetchLocationsAdminData() {
   const [cities, districts, villages] = await Promise.all([
     adminGet(
-      "/rest/v1/cities?select=id,name,sort_order&order=sort_order.asc,name.asc",
+      "/rest/v1/cities?select=id,name,lat,lng,sort_order&order=sort_order.asc,name.asc&limit=200",
       []
     ),
     adminGet(
-      "/rest/v1/districts?select=id,name,city_id,lat,lng,sort_order,is_restricted,restriction_reason&order=sort_order.asc,name.asc",
+      "/rest/v1/districts?select=id,name,city_id,lat,lng,sort_order,is_restricted,restriction_reason&order=sort_order.asc,name.asc&limit=2000",
       []
     ),
     adminGet(
-      "/rest/v1/villages?select=id,name,district_id,lat,lng,sort_order,is_restricted,restriction_reason&order=sort_order.asc,name.asc",
+      "/rest/v1/villages?select=id,name,district_id,lat,lng,sort_order,is_restricted,restriction_reason&order=sort_order.asc,name.asc&limit=5000",
       []
     ),
   ]);
 
-  return {
-    cities: Array.isArray(cities) ? cities : [],
-    districts: Array.isArray(districts) ? districts : [],
-    villages: Array.isArray(villages) ? villages : [],
-  };
+  if (!Array.isArray(cities) || !Array.isArray(districts) || !Array.isArray(villages)) {
+    throw new Error("رد غير متوقع من جداول المواقع");
+  }
+  return { cities, districts, villages };
 }
 
-export async function saveCity({ id = null, name, sortOrder = 0 }) {
+export async function saveCity({ id = null, name, lat = null, lng = null, sortOrder = 0 }) {
   const payload = {
     name: text(name),
+    lat: coordinate(lat),
+    lng: coordinate(lng),
     sort_order: integer(sortOrder),
   };
 
@@ -252,4 +253,10 @@ export function updateVillageRestriction(id, isRestricted, reason = "") {
     is_restricted: Boolean(isRestricted),
     restriction_reason: isRestricted ? nullableText(reason) : null,
   });
+}
+
+// حذف سجل موقع. الصفحة تمنع الحذف عند وجود أبناء، وقاعدة البيانات ترفض إن بقيت روابط.
+export function deleteLocation(kind, id) {
+  const table = kind === "city" ? "cities" : kind === "district" ? "districts" : "villages";
+  return adminDelete(`/rest/v1/${table}?id=eq.${encodeURIComponent(id)}`);
 }
