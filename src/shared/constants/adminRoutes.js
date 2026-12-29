@@ -6,6 +6,7 @@ export const adminRoutePaths = {
   pending: "/admin/pending",
   adminDashboard: "/admin/dashboard",
   adminVisitors: "/admin/visitors",
+  adminInjusticeMap: "/admin/injustice-map",
   adminUsers: "/admin/users",
   adminAdvertiserPhones: "/admin/advertiser-phones",
   adminAdvertiserAccess: "/admin/advertiser-access",
