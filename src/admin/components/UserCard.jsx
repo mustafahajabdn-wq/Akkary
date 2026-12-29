@@ -2,6 +2,7 @@ import React, { useState, useRef } from "react";
 import { C } from "../../shared/constants/colors.js";
 import { fetchAdminUserStats } from "../services/adminService.js";
 import ProfileImageBanButton from "./ProfileImageBanButton.jsx";
+import SupplyWantMatchToggle from "./SupplyWantMatchToggle.jsx";
 import { fDate } from "../../shared/utils/formatters.js";
 
 export function lastSeen(dateStr) {
@@ -751,6 +752,11 @@ export default function UserCard({
                   adminId={user?.id || null}
                   isAdmin={user?.role === "admin"}
                   onChange={onImageBanChange}
+                />
+                <SupplyWantMatchToggle
+                  userId={u.id}
+                  adminId={user?.id || null}
+                  isAdmin={user?.role === "admin"}
                 />
               </div>
 
