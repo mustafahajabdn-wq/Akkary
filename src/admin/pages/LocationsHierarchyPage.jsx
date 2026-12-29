@@ -202,13 +202,15 @@ function LocationCard({
   childCount,
   counts,
   DC,
+  pathLabel = "",
+  openable = false,
   onOpen,
   onEdit,
   onDelete,
   onToggleRestriction,
 }) {
   const restricted = item?.is_restricted === true;
-  const canOpen = kind !== "village";
+  const canOpen = kind !== "village" || openable;
   const canRestrict = kind !== "city";
   const label = kind === "city" ? "المدينة" : kind === "region" ? "المنطقة" : kind === "neighborhood" ? "الحي" : "قرى / أحياء";
   const reason = restricted
@@ -269,6 +271,10 @@ function LocationCard({
           ) : null}
         </div>
 
+        {pathLabel ? (
+          <div style={{ marginTop: 5, color: DC?.text3 || "#64748B", fontSize: 10, fontWeight: 800 }}>{pathLabel}</div>
+        ) : null}
+
         {counts ? (
           <div style={{ marginTop: 7 }}>
             <StatusCircles counts={counts} />
@@ -277,9 +283,11 @@ function LocationCard({
         {counts ? <StatusRatioBar counts={counts} /> : null}
 
         <div style={{ marginTop: 6, color: DC?.text3 || "#64748B", fontSize: 11 }}>
-          {canOpen
-            ? `${childCount} ${kind === "city" ? "منطقة وحي" : kind === "region" ? "حي وقرى / أحياء" : "قرى / أحياء"} · اضغط للفتح`
-            : "لا مستوى تحتها في التسلسل"}
+          {kind === "village" && openable
+            ? "اضغط للانتقال إليها في التسلسل"
+            : canOpen
+              ? `${childCount} ${kind === "city" ? "منطقة وحي" : kind === "region" ? "حي وقرى / أحياء" : "قرى / أحياء"} · اضغط للفتح`
+              : "لا مستوى تحتها في التسلسل"}
         </div>
 
         {item?.lat != null && item?.lng != null ? (
@@ -316,6 +324,8 @@ export default function LocationsHierarchyPage({ DC }) {
   const navigate = useNavigate();
   const [data, setData] = React.useState({ cities: [], districts: [], villages: [], schemaReady: true });
   const [level, setLevel] = React.useState("city");
+  // قائمة مسطحة من بطاقة إحصاء: كل المدن/المناطق/الأحياء/القرى/المحظورة.
+  const [statView, setStatView] = React.useState(null);
   const [selectedCityId, setSelectedCityId] = React.useState("");
   const [selectedRegionId, setSelectedRegionId] = React.useState("");
   const [selectedDistrictId, setSelectedDistrictId] = React.useState("");
@@ -333,7 +343,7 @@ export default function LocationsHierarchyPage({ DC }) {
   // مكدس الرجوع داخل التسلسل: قرية ← حي ← منطقة ← مدينة ← الصفحة السابقة
   const backStackRef = React.useRef([]);
   const stateRef = React.useRef({});
-  stateRef.current = { level, selectedCityId, selectedRegionId, selectedDistrictId, selectedVillageId, search, restrictedOnly, missingCoordsOnly };
+  stateRef.current = { level, statView, selectedCityId, selectedRegionId, selectedDistrictId, selectedVillageId, search, restrictedOnly, missingCoordsOnly };
 
   function pushSnapshot() {
     backStackRef.current.push({ ...stateRef.current });
@@ -341,6 +351,7 @@ export default function LocationsHierarchyPage({ DC }) {
 
   function restoreSnapshot(snapshot) {
     setLevel(snapshot.level);
+    setStatView(snapshot.statView || null);
     setSelectedCityId(snapshot.selectedCityId);
     setSelectedRegionId(snapshot.selectedRegionId);
     setSelectedDistrictId(snapshot.selectedDistrictId);
@@ -452,6 +463,13 @@ export default function LocationsHierarchyPage({ DC }) {
         ? data.villages.filter(item => cityDistricts.some(district => String(district.id) === String(item.district_id)))
         : data.villages;
 
+  const hierarchyKind = level === "city"
+    ? "city"
+    : level === "region"
+      ? (cityRegions.length ? "region" : "neighborhood")
+      : level === "neighborhood"
+        ? "neighborhood"
+        : "village";
   const sourceItems = level === "city"
     ? data.cities
     : level === "region"
@@ -459,6 +477,22 @@ export default function LocationsHierarchyPage({ DC }) {
       : level === "neighborhood"
         ? regionNeighborhoods
         : districtVillages;
+  // بطاقات الإحصاء تفتح كل سجلات المستوى/النوع، لا أبناء الاختيار الحالي فقط.
+  const statEntries = !statView
+    ? null
+    : statView === "city"
+      ? data.cities.map(item => ({ item, kind: "city" }))
+      : statView === "region"
+        ? data.districts.filter(item => item.level_type === "region").map(item => ({ item, kind: "region" }))
+        : statView === "neighborhood"
+          ? data.districts.filter(item => item.level_type !== "region").map(item => ({ item, kind: "neighborhood" }))
+          : statView === "village"
+            ? data.villages.map(item => ({ item, kind: "village" }))
+            : [
+                ...data.districts.filter(item => item.is_restricted).map(item => ({ item, kind: item.level_type === "region" ? "region" : "neighborhood" })),
+                ...data.villages.filter(item => item.is_restricted).map(item => ({ item, kind: "village" })),
+              ];
+  const sourceEntries = statEntries || sourceItems.map(item => ({ item, kind: hierarchyKind }));
 
   // عدّادات الدوائر: نظيف/مشبوه/محظور للسجل وما تحته من سجلات الجداول.
   const statusCounts = React.useMemo(() => {
@@ -508,8 +542,8 @@ export default function LocationsHierarchyPage({ DC }) {
   }, [data, cityById, districtById]);
 
   const normalizedSearch = normalizeArabicText(search);
-  const visibleItems = sourceItems.filter(item => {
-    if (restrictedOnly && level !== "city" && item.is_restricted !== true) return false;
+  const visibleEntries = sourceEntries.filter(({ item }) => {
+    if (!statView && restrictedOnly && level !== "city" && item.is_restricted !== true) return false;
     if (missingCoordsOnly && item.lat != null && item.lng != null) return false;
     if (!normalizedSearch) return true;
     return normalizeArabicText(`${item.name} ${item.restriction_reason || ""}`).includes(normalizedSearch);
@@ -582,7 +616,22 @@ export default function LocationsHierarchyPage({ DC }) {
   function goToCities() {
     pushSnapshot();
     clearFilters();
+    setStatView(null);
     setLevel("city");
+    setSelectedCityId("");
+    setSelectedRegionId("");
+    setSelectedDistrictId("");
+    setSelectedVillageId("");
+    setSearch("");
+    setForm(emptyForm());
+  }
+
+  function openStatView(view) {
+    if (loading || statView === view) return;
+    pushSnapshot();
+    clearFilters();
+    setStatView(view);
+    setLevel(view === "restricted" ? "city" : view);
     setSelectedCityId("");
     setSelectedRegionId("");
     setSelectedDistrictId("");
@@ -594,6 +643,7 @@ export default function LocationsHierarchyPage({ DC }) {
   function openCity(city) {
     pushSnapshot();
     clearFilters();
+    setStatView(null);
     setSelectedCityId(String(city.id));
     setSelectedRegionId("");
     setSelectedDistrictId("");
@@ -607,6 +657,7 @@ export default function LocationsHierarchyPage({ DC }) {
   function openRegion(region) {
     pushSnapshot();
     clearFilters();
+    setStatView(null);
     setSelectedCityId(String(region.city_id));
     setSelectedRegionId(String(region.id));
     setSelectedVillageId("");
@@ -628,6 +679,7 @@ export default function LocationsHierarchyPage({ DC }) {
   function openNeighborhood(neighborhood) {
     pushSnapshot();
     clearFilters();
+    setStatView(null);
     setSelectedCityId(String(neighborhood.city_id));
     setSelectedRegionId(String(neighborhood.parent_id || ""));
     setSelectedDistrictId(String(neighborhood.id));
@@ -640,6 +692,7 @@ export default function LocationsHierarchyPage({ DC }) {
   function openVillage(village) {
     pushSnapshot();
     clearFilters();
+    setStatView(null);
     const district = districtById.get(String(village.district_id));
     if (district) {
       setSelectedCityId(String(district.city_id));
@@ -653,8 +706,18 @@ export default function LocationsHierarchyPage({ DC }) {
   }
 
   // مسار التنقل تحت البحث: المدينة > المنطقة > الحي > قرى / أحياء، وكل جزء يرجع لمستواه.
-  const breadcrumb = [{ key: "root", label: "كل المدن", current: level === "city", onClick: () => { if (level !== "city") goToCities(); } }];
-  if (selectedCity && level !== "city") {
+  const statViewLabels = {
+    city: `كل المدن (${stats.cities})`,
+    region: `كل المناطق (${stats.regions})`,
+    neighborhood: `كل الأحياء (${stats.neighborhoods})`,
+    village: `كل القرى / الأحياء (${stats.villages})`,
+    restricted: `كل المحظورة (${stats.restricted})`,
+  };
+  const breadcrumb = [{ key: "root", label: "كل المدن", current: level === "city" && !statView, onClick: () => { if (level !== "city" || statView) goToCities(); } }];
+  if (statView) {
+    breadcrumb.push({ key: "stat", label: statViewLabels[statView], current: true, onClick: () => {} });
+  }
+  if (!statView && selectedCity && level !== "city") {
     breadcrumb.push({
       key: "city",
       label: selectedCity.name,
@@ -662,7 +725,7 @@ export default function LocationsHierarchyPage({ DC }) {
       onClick: () => { if (!((level === "region" || level === "neighborhood") && !selectedRegion && !selectedDistrict)) openCity(selectedCity); },
     });
   }
-  if (selectedRegion && level !== "city" && level !== "region") {
+  if (!statView && selectedRegion && level !== "city" && level !== "region") {
     breadcrumb.push({
       key: "region",
       label: selectedRegion.name,
@@ -675,7 +738,7 @@ export default function LocationsHierarchyPage({ DC }) {
       },
     });
   }
-  if (selectedDistrict && level === "village" && String(selectedDistrict.id) !== String(selectedRegionId)) {
+  if (!statView && selectedDistrict && level === "village" && String(selectedDistrict.id) !== String(selectedRegionId)) {
     breadcrumb.push({
       key: "district",
       label: selectedDistrict.name,
@@ -688,11 +751,12 @@ export default function LocationsHierarchyPage({ DC }) {
       },
     });
   }
-  if (selectedVillage && level === "village") {
+  if (!statView && selectedVillage && level === "village") {
     breadcrumb.push({ key: "village", label: selectedVillage.name, current: true, onClick: () => {} });
   }
 
   function currentKind() {
+    if (statView && statView !== "restricted") return statView;
     if (level === "city") return "city";
     if (level === "region") return cityRegions.length ? "region" : "neighborhood";
     if (level === "neighborhood") return "neighborhood";
@@ -910,7 +974,9 @@ export default function LocationsHierarchyPage({ DC }) {
     }
   }
 
-  const title = level === "city"
+  const title = statView
+    ? statViewLabels[statView]
+    : level === "city"
     ? "المدينة"
     : level === "region"
       ? cityRegions.length
@@ -922,7 +988,9 @@ export default function LocationsHierarchyPage({ DC }) {
           : `الأحياء في ${selectedCity?.name || ""}`
         : `قرى / أحياء في ${selectedDistrict?.name || ""}`;
 
-  const addLabel = level === "city"
+  const addLabel = statView
+    ? statView === "city" ? "+ إضافة مدينة" : statView === "region" ? "+ إضافة منطقة" : statView === "neighborhood" ? "+ إضافة حي" : "+ إضافة قرية / حي"
+    : level === "city"
     ? "+ إضافة مدينة"
     : level === "region"
       ? cityRegions.length ? "+ إضافة منطقة" : "+ إضافة حي"
@@ -947,18 +1015,29 @@ export default function LocationsHierarchyPage({ DC }) {
       <div style={{ padding: "12px 14px 90px" }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, textAlign: "center" }}>
           {[
-            ["مدينة", stats.cities],
-            ["منطقة", stats.regions],
-            ["حي", stats.neighborhoods],
-            ["قرى / أحياء", stats.villages],
-            ["محظورة", stats.restricted],
-          ].map(([label, value]) => {
-            const danger = label === "محظورة";
+            ["city", "مدينة", stats.cities],
+            ["region", "منطقة", stats.regions],
+            ["neighborhood", "حي", stats.neighborhoods],
+            ["village", "قرى / أحياء", stats.villages],
+            ["restricted", "محظورة", stats.restricted],
+          ].map(([view, label, value]) => {
+            const danger = view === "restricted";
+            const active = statView === view;
             return (
-            <div key={label} style={{ background: danger ? "#FEE2E2" : DC?.white || "#fff", border: danger ? "2px solid #DC2626" : `1px solid ${DC?.border || "#DDE8E1"}`, borderRadius: 12, padding: "8px 2px", gridColumn: danger ? "span 2" : undefined }}>
+            <button
+              key={view}
+              type="button"
+              onClick={() => openStatView(view)}
+              disabled={loading}
+              aria-pressed={active}
+              aria-label={`فتح بطاقات ${label}`}
+              title={`اضغط لفتح بطاقات ${label}`}
+              style={{ background: danger ? "#FEE2E2" : DC?.white || "#fff", border: danger || active ? `2px solid ${danger ? "#DC2626" : C.primary}` : `1px solid ${DC?.border || "#DDE8E1"}`, borderRadius: 12, padding: "8px 2px", gridColumn: danger ? "span 2" : undefined, fontFamily: "inherit", cursor: loading ? "wait" : "pointer", boxShadow: active ? `0 0 0 2px ${danger ? "#FECACA" : "#BBF7D0"}` : "none" }}
+            >
               <div style={{ fontSize: 16, fontWeight: 900, color: danger ? "#B91C1C" : C.primary }}>{loading ? "…" : value}</div>
               <div style={{ fontSize: 9, fontWeight: 800, color: danger ? "#991B1B" : DC?.text3 || "#64748B" }}>{label}</div>
-            </div>
+              <div style={{ marginTop: 2, fontSize: 8, fontWeight: 800, color: danger ? "#B91C1C" : C.primary }}>اضغط للفتح</div>
+            </button>
             );
           })}
         </div>
@@ -1087,10 +1166,11 @@ export default function LocationsHierarchyPage({ DC }) {
 
         <div style={{ marginTop: 13, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           <div style={{ fontSize: 14, fontWeight: 900, color: DC?.text || "#17251D" }}>{title}</div>
+          {statView === "restricted" ? null : (
           <button
             type="button"
             onClick={openCreate}
-            disabled={loading || saving || ((level === "region" || level === "neighborhood") && !selectedCity) || (level === "village" && !selectedDistrict)}
+            disabled={loading || saving || (!statView && ((level === "region" || level === "neighborhood") && !selectedCity) || (!statView && level === "village" && !selectedDistrict))}
             style={{
               border: "none",
               borderRadius: 11,
@@ -1105,6 +1185,7 @@ export default function LocationsHierarchyPage({ DC }) {
           >
             {addLabel}
           </button>
+          )}
         </div>
 
         <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
@@ -1124,7 +1205,7 @@ export default function LocationsHierarchyPage({ DC }) {
               ✕
             </button>
           ) : null}
-          {level !== "city" ? (
+          {!statView && level !== "city" ? (
             <button
               type="button"
               onClick={() => setRestrictedOnly(value => !value)}
@@ -1370,7 +1451,7 @@ export default function LocationsHierarchyPage({ DC }) {
           </form>
         ) : null}
 
-        {level === "neighborhood" && selectedRegion && data.villages.some(r => String(r.district_id) === String(selectedRegion.id)) ? (
+        {!statView && level === "neighborhood" && selectedRegion && data.villages.some(r => String(r.district_id) === String(selectedRegion.id)) ? (
           <button
             type="button"
             onClick={() => { pushSnapshot(); clearFilters(); setSelectedDistrictId(String(selectedRegion.id)); setSelectedVillageId(""); setLevel("village"); setSearch(""); }}
@@ -1383,9 +1464,8 @@ export default function LocationsHierarchyPage({ DC }) {
         <div style={{ marginTop: 14, display: "grid", gap: 9 }}>
           {loading ? (
             <div style={S.emptyStateCentered}>⏳ جارٍ قراءة جداول المدن والمناطق والقرى...</div>
-          ) : visibleItems.length ? (
-            visibleItems.map(item => {
-              const kind = currentKind();
+          ) : visibleEntries.length ? (
+            visibleEntries.map(({ item, kind }) => {
               const childCount = kind === "city"
                 ? data.districts.filter(row => String(row.city_id) === String(item.id)).length
                 : kind === "region"
@@ -1399,6 +1479,11 @@ export default function LocationsHierarchyPage({ DC }) {
                 : kind === "village"
                   ? statusCounts.villageCounts.get(String(item.id))
                   : statusCounts.byDistrict.get(String(item.id));
+              const pathLabel = !statView || kind === "city"
+                ? ""
+                : kind === "village"
+                  ? (() => { const d = districtById.get(String(item.district_id)); return d ? districtPath(d) : ""; })()
+                  : districtPath(item);
               return (
                 <LocationCard
                   key={`${kind}-${item.id}`}
@@ -1407,7 +1492,9 @@ export default function LocationsHierarchyPage({ DC }) {
                   childCount={childCount}
                   counts={counts}
                   DC={DC}
-                  onOpen={() => kind === "city" ? openCity(item) : kind === "region" ? openRegion(item) : kind === "neighborhood" ? openNeighborhood(item) : null}
+                  pathLabel={pathLabel}
+                  openable={Boolean(statView)}
+                  onOpen={() => kind === "city" ? openCity(item) : kind === "region" ? openRegion(item) : kind === "neighborhood" ? openNeighborhood(item) : openVillage(item)}
                   onEdit={() => openEdit(item, kind)}
                   onDelete={() => askDelete(item, kind)}
                   onToggleRestriction={() => askToggleRestriction(item, kind)}
