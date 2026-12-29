@@ -451,9 +451,9 @@ export default function AdminSQLPage({
               🗺️ جدول مناطق الظلم الموحد
             </div>
             <div style={{ fontSize: 12, color: DC.text3, lineHeight: 1.7, marginBottom: 10 }}>
-              تنفيذ معدّ مسبقاً بضغطة واحدة: إنشاء الجدول وتعبئة 210 مناطق
-              (66 محظورة و144 مشبوهة) ونشرها بعد التحقق من العدد. لا حاجة
-              للصق أي SQL.
+              تعبئة 210 مناطق (66 محظورة و144 مشبوهة) ونشرها بعد التحقق من
+              العدد. إن لم يكن الجدول موجوداً بعد، الصق injustice-1.sql وحده
+              في Supabase أولاً ثم اضغط الزر.
             </div>
             <button
               onClick={() => {
@@ -498,8 +498,8 @@ export default function AdminSQLPage({
                     marginBottom: 10
                   }}
                 >
-                  تنفيذ جدول مناطق الظلم الآن؟ سيُنشأ الجدول وتُعبَّأ المناطق
-                  الـ210 وتُنشر بعد التحقق من العدد.
+                  تنفيذ جدول مناطق الظلم الآن؟ ستُعبَّأ المناطق الـ210 وتُنشر بعد
+                  التحقق من العدد.
                 </div>
                 <div style={{ display: "flex", gap: 8 }}>
                   <button
@@ -551,7 +551,7 @@ export default function AdminSQLPage({
                   lineHeight: 1.7
                 }}
               >
-                ⏳ جارٍ إنشاء الجدول وتعبئة المناطق والتحقق من العدد...
+                ⏳ جارٍ تعبئة المناطق والتحقق من العدد...
               </div>
             )}
             {injusticeInstallResult && (
