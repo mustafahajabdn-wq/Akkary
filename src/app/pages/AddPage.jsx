@@ -32,8 +32,8 @@ const FORCE_NUMBER_FIELDS = new Set(["price","net_area"]);
 const FORCE_INTEGER_FIELDS = new Set(["salle"]);
 const DIGITS_ONLY_TEXT_FIELDS = new Set(["phone","phone2"]);
 const REQUIRED_FIELDS = new Set(["title", "city"]);
-const REVIEW_MESSAGE = "تم إرسال إعلانك بنجاح، وهو الآن قيد المراجعة. سيظهر للعامة بعد موافقة الإدارة.";
-const REVIEW_MESSAGE_WITH_IMAGE_WARNING = "تم إرسال إعلانك بنجاح، وهو الآن قيد المراجعة. فشل رفع بعض الصور، ويمكنك تعديل الإعلان لاحقاً.";
+const REVIEW_MESSAGE = "تم إرسال إعلانك بنجاح، وسيظهر للعامة بعد اعتماد الإدارة.";
+const REVIEW_MESSAGE_WITH_IMAGE_WARNING = "تم إرسال إعلانك بنجاح، فشل رفع بعض الصور، ويمكنك تعديل الإعلان لاحقاً.";
 
 function normalizeDigits(value) {
   return String(value ?? "").replace(/[٠-٩]/g, d => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[۰-۹]/g, d => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)));
@@ -1152,7 +1152,7 @@ function AddPage({ user, onPublished }) {
       setUploadProgress(96);
 
       // 5) تفعيل ثم تنظيف حالة الاستئناف والمسودة.
-      setPublishStage("إرسال الإعلان للمراجعة…");
+      setPublishStage("إرسال الإعلان…");
       await listingService.activateListing(listingId);
       setUploadProgress(100);
       publishRef.current = null;
