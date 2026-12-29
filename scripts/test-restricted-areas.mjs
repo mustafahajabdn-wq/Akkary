@@ -3,11 +3,16 @@ import { readFileSync } from "node:fs";
 import {
   assertListingAreaAllowed,
   buildRestrictedAreaIndex,
+  findListingAreaStatus,
   findRestrictedArea,
+  findSuspiciousAreaDetail,
+  injusticeAreaAliases,
   normalizeArabicText,
   partitionRestrictedListings,
   setRestrictedAreaIndex,
+  withAreaReview,
 } from "../src/shared/utils/restrictedAreas.js";
+import { INJUSTICE_AREAS } from "../src/shared/data/injusticeAreas.js";
 
 const restrictionIndex = buildRestrictedAreaIndex({
   cities: [
@@ -212,4 +217,52 @@ assert.match(userGuardSource, /await assertListingAreaAllowedAsync/);
 assert.match(importerServiceSource, /await assertListingAreaAllowedAsync/);
 assert.match(adminServiceSource, /assertListingPublishableById/);
 
-console.log("restricted area tests passed: database tables only, no JSON aliases");
+// المصدر الموحد: مناطق الظلم إلى جانب أعلام جداول المواقع.
+const unifiedIndex = buildRestrictedAreaIndex({
+  cities: [
+    { id: 1, name: "دمشق" },
+    { id: 2, name: "ريف دمشق" },
+    { id: 5, name: "اللاذقية" },
+    { id: 6, name: "حلب" },
+  ],
+  districts: [
+    { id: 20, name: "حرستا", city_id: 2, is_restricted: false, is_suspicious: true, suspicion_reason: "مختلطة" },
+  ],
+  villages: [],
+  injusticeAreas: INJUSTICE_AREAS,
+  injusticeSource: "fallback",
+});
+setRestrictedAreaIndex(unifiedIndex);
+
+// محظورة بلا سجل في جداول المواقع تُمنع بالاسم من المصدر الموحد.
+assert.equal(
+  findRestrictedArea({ city: "اللاذقية", district: "جبلة", location_detail: "عرب الملك" }),
+  "أرض وقفية ساحلية في عرب الملك / جبلة"
+);
+// جبلة كلها لا تُحظر باسم الأم.
+assert.equal(findRestrictedArea({ city: "اللاذقية", district: "جبلة" }), null);
+// جمعية الزهراء لا تُحظر كاملة قبل قرار مصطفى؛ موقع سرايا مول وحده محظور.
+assert.equal(findRestrictedArea({ city: "حلب", district: "جمعية الزهراء" }), null);
+assert.ok(findRestrictedArea({ city: "حلب", district: "جمعية الزهراء", location_detail: "سرايا مول" }));
+// المشبوه يُكتشف ولا يُمنع كالمحظور، ويوسم معلقاً.
+const review = findSuspiciousAreaDetail({ city: "ريف دمشق", district: "حرستا" });
+assert.ok(review);
+assert.equal(findRestrictedArea({ city: "ريف دمشق", district: "حرستا" }), null);
+const annotated = withAreaReview({ title: "x", admin_status: "approved", extra_fields: {} }, review);
+assert.equal(annotated.admin_status, "pending");
+assert.ok(annotated.extra_fields.area_review.includes("حرستا"));
+assert.equal(annotated.extra_fields.visibility.area_review, "admin");
+// إحداثيات داخل دائرة محظورة صغيرة تحظر ولو غاب الاسم.
+const kiwan = INJUSTICE_AREAS.find((a) => a.id === "kiwan");
+assert.equal(
+  findListingAreaStatus({ city: "دمشق", district: "المالكي", lat: kiwan.lat, lng: kiwan.lng }).status,
+  "banned"
+);
+// مرادفات الاشتقاق لا تصنع اسم أمّ ولا عمومية.
+for (const area of INJUSTICE_AREAS) {
+  const aliases = injusticeAreaAliases(area).map(normalizeArabicText);
+  assert.ok(!aliases.includes("جبله"), area.name);
+  assert.ok(!aliases.includes("ريفها"), area.name);
+}
+
+console.log("restricted area tests passed: location flags + unified injustice source");
