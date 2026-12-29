@@ -1,0 +1,85 @@
+import { getSupabase } from "./supabaseClient.js";
+import { INJUSTICE_AREAS } from "../data/injusticeAreas.js";
+import { injusticeAreaAliases } from "../utils/restrictedAreas.js";
+
+// المصدر الموحد لمناطق الظلم العقاري: جدول injustice_areas في قاعدة
+// البيانات هو المرجع بعد لصق SQL تعبئته ونشره (is_published). قبل ذلك —
+// أو إن تعذرت القراءة — يعمل ملف injusticeAreas.js احتياطاً حتى لا ينكسر
+// شيء ولا تختفي منطقة محظورة. أجزاء SQL تدخل غير منشورة، والجزء الأخير
+// وحده ينشرها بعد عدّادات التحقق، فلا تُقرأ تعبئة ناقصة أبداً.
+
+const CACHE_TTL_MS = 5 * 60 * 1000;
+
+let cached = null;
+let cachedAt = 0;
+let loadingPromise = null;
+
+export function normalizeInjusticeAreaRow(row = {}) {
+  const area = {
+    id: row.slug || row.id || "",
+    slug: row.slug || row.id || "",
+    name: String(row.name || "").trim(),
+    governorate: String(row.governorate || "").trim(),
+    category: String(row.category || "").trim(),
+    level: row.level === "banned" ? "banned" : "review",
+    lat: row.lat === null || row.lat === undefined ? null : Number(row.lat),
+    lng: row.lng === null || row.lng === undefined ? null : Number(row.lng),
+    radius: Number(row.radius_m ?? row.radius ?? 0) || 0,
+    reason: String(row.reason || "").trim(),
+    source: String(row.source || "").trim(),
+    sourceUrl: String(row.source_url || row.sourceUrl || "").trim(),
+    aliases: Array.isArray(row.aliases) ? row.aliases : [],
+  };
+  if (!area.aliases.length) area.aliases = injusticeAreaAliases(area);
+  return area;
+}
+
+export function fallbackInjusticeAreas() {
+  return INJUSTICE_AREAS.map((area) => normalizeInjusticeAreaRow(area));
+}
+
+async function fetchPublishedAreas() {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from("injustice_areas")
+    .select(
+      "slug,name,governorate,level,lat,lng,radius_m,category,reason,source,source_url,aliases"
+    )
+    .eq("is_published", true)
+    .order("governorate", { ascending: true })
+    .order("name", { ascending: true })
+    .limit(5000);
+  if (error) return null;
+  const rows = (data || []).map(normalizeInjusticeAreaRow).filter((area) => area.name);
+  return rows.length ? rows : null;
+}
+
+// يرجع { areas, source } حيث source: "database" من الجدول المنشور،
+// أو "fallback" من الملف الاحتياطي قبل لصق SQL.
+export async function loadInjusticeAreas({ force = false } = {}) {
+  const fresh = cached && Date.now() - cachedAt < CACHE_TTL_MS;
+  if (!force && fresh) return cached;
+  if (!force && loadingPromise) return loadingPromise;
+
+  loadingPromise = fetchPublishedAreas()
+    .catch(() => null)
+    .then((rows) => {
+      cached = rows
+        ? { areas: rows, source: "database" }
+        : { areas: fallbackInjusticeAreas(), source: "fallback" };
+      cachedAt = Date.now();
+      return cached;
+    })
+    .finally(() => {
+      loadingPromise = null;
+    });
+
+  return loadingPromise;
+}
+
+export function clearInjusticeAreasCache() {
+  cached = null;
+  cachedAt = 0;
+  loadingPromise = null;
+}
