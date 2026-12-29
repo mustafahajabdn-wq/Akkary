@@ -3,6 +3,7 @@ import {
   listingService,
 } from "../../app/services/listingService.js";
 import { assertListingAreaAllowedAsync } from "../services/restrictedAreaRulesService.js";
+import { withAreaReview } from "./restrictedAreas.js";
 
 let installed = false;
 
@@ -18,7 +19,14 @@ export function installRestrictedAreaGuards() {
     payload,
     options
   ) {
-    await assertListingAreaAllowedAsync(payload, "add");
+    const review = await assertListingAreaAllowedAsync(payload, "add");
+    // المشبوه يدخل معلقاً موسوماً area_review، لا منشوراً مباشرة.
+    if (review) {
+      return originalCreateListing(withAreaReview(payload, review), {
+        ...(options || {}),
+        adminStatus: "pending",
+      });
+    }
     return originalCreateListing(payload, options);
   };
 
@@ -36,10 +44,22 @@ export function installRestrictedAreaGuards() {
       LOCATION_FIELDS.some((field) => field in patch)
     ) {
       const missing = LOCATION_FIELDS.some((field) => !(field in patch));
-      const current = missing
-        ? await fetchListingRow(listingId).catch(() => null)
-        : null;
-      await assertListingAreaAllowedAsync({ ...(current || {}), ...patch }, "add");
+      const current = await fetchListingRow(listingId).catch(() => null);
+      const review = await assertListingAreaAllowedAsync(
+        { ...(current || {}), ...patch },
+        "add"
+      );
+      if (review) {
+        const annotated = withAreaReview(
+          { ...(current || {}), ...patch },
+          review
+        );
+        patch = {
+          ...patch,
+          admin_status: "pending",
+          extra_fields: annotated.extra_fields,
+        };
+      }
     }
     return originalUpdateListing(listingId, patch);
   };
@@ -52,7 +72,16 @@ export function installRestrictedAreaGuards() {
   ) {
     // مسودة أُنشئت قبل حظر منطقتها لا تُفعَّل بعد الحظر.
     const current = await fetchListingRow(listingId).catch(() => null);
-    if (current) await assertListingAreaAllowedAsync(current, "add");
+    if (current) {
+      const review = await assertListingAreaAllowedAsync(current, "add");
+      if (review && current.admin_status === "approved") {
+        const annotated = withAreaReview(current, review);
+        await originalUpdateListing(listingId, {
+          admin_status: "pending",
+          extra_fields: annotated.extra_fields,
+        });
+      }
+    }
     return originalActivateListing(listingId);
   };
 }
