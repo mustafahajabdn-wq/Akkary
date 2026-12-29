@@ -467,14 +467,29 @@ export default function LocationsHierarchyPage({ DC }) {
     };
   }, [data]);
 
+  const districtPath = React.useCallback(r => {
+    const parent = r.parent_id ? districtById.get(String(r.parent_id)) : null;
+    return `${cityById.get(String(r.city_id))?.name || ""} ← ${parent ? `${parent.name} ← ` : ""}${r.name}`;
+  }, [cityById, districtById]);
+
+  // السجلات الناقصة إحداثياتها بمسارها الكامل، لقسم «بلا إحداثيات» تحت التسلسل.
+  const missingCoordsList = React.useMemo(() => {
+    const missing = r => r.lat == null || r.lng == null;
+    const out = [];
+    data.cities.forEach(r => { if (missing(r)) out.push({ kind: "city", item: r, path: r.name }); });
+    data.districts.forEach(r => { if (missing(r)) out.push({ kind: r.level_type === "region" ? "region" : "neighborhood", item: r, path: districtPath(r) }); });
+    data.villages.forEach(r => {
+      if (!missing(r)) return;
+      const d = districtById.get(String(r.district_id));
+      out.push({ kind: "village", item: r, path: `${d ? districtPath(d) : ""} ← ${r.name}` });
+    });
+    return out;
+  }, [data, districtById, districtPath]);
+
   const globalResults = React.useMemo(() => {
     if (!normalizedSearch) return [];
     const out = [];
     data.cities.forEach(r => { if (normalizeArabicText(r.name).includes(normalizedSearch)) out.push({ kind: "city", item: r, path: r.name }); });
-    const districtPath = r => {
-      const parent = r.parent_id ? districtById.get(String(r.parent_id)) : null;
-      return `${cityById.get(String(r.city_id))?.name || ""} ← ${parent ? `${parent.name} ← ` : ""}${r.name}`;
-    };
     data.districts.forEach(r => { if (normalizeArabicText(r.name).includes(normalizedSearch)) out.push({ kind: r.level_type === "region" ? "region" : "neighborhood", item: r, path: districtPath(r) }); });
     data.villages.forEach(r => {
       if (!normalizeArabicText(r.name).includes(normalizedSearch)) return;
@@ -482,7 +497,7 @@ export default function LocationsHierarchyPage({ DC }) {
       out.push({ kind: "village", item: r, path: `${d ? districtPath(d) : ""} ← ${r.name}` });
     });
     return out.slice(0, 30);
-  }, [normalizedSearch, data, cityById, districtById]);
+  }, [normalizedSearch, data, districtById, districtPath]);
 
   function jumpTo(result) {
     if (result.kind === "city") { openCity(result.item); return; }
@@ -788,7 +803,6 @@ export default function LocationsHierarchyPage({ DC }) {
             ["حي", stats.neighborhoods],
             ["قرية / موقع", stats.villages],
             ["محظورة", stats.restricted],
-            ["بلا إحداثيات", stats.missingCoords],
           ].map(([label, value]) => {
             const danger = label === "محظورة";
             return (
@@ -895,6 +909,33 @@ export default function LocationsHierarchyPage({ DC }) {
           </label>
         </div>
 
+        <div style={{ marginTop: 10, border: `1px solid ${missingCoordsOnly ? "#F59E0B" : DC?.border || "#CBD5E1"}`, borderRadius: 12, background: missingCoordsOnly ? "#FFFBEB" : DC?.white || "#fff", padding: 10 }}>
+          <button
+            type="button"
+            onClick={() => setMissingCoordsOnly(value => !value)}
+            style={{ width: "100%", border: "none", background: "transparent", padding: 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontFamily: "inherit", fontSize: 12, fontWeight: 900, color: "#B45309", cursor: "pointer" }}
+          >
+            <span>⚠️ بلا إحداثيات ({stats.missingCoords})</span>
+            <span>{missingCoordsOnly ? "إغلاق ▲" : "فتح ▼"}</span>
+          </button>
+          {missingCoordsOnly ? (
+            <div style={{ marginTop: 9, display: "grid", gap: 6 }}>
+              {missingCoordsList.length ? missingCoordsList.map(result => (
+                <button
+                  key={`${result.kind}-${result.item.id}`}
+                  type="button"
+                  onClick={() => jumpTo(result)}
+                  style={{ textAlign: "right", border: "1px solid #FDE68A", background: DC?.white || "#fff", borderRadius: 11, padding: "8px 10px", fontFamily: "inherit", fontSize: 12, fontWeight: 800, color: DC?.text || "#17251D", cursor: "pointer" }}
+                >
+                  {result.kind === "city" ? "🏙️" : result.kind === "region" ? "🗺️" : result.kind === "neighborhood" ? "🏘️" : "🏡"} {result.path}
+                </button>
+              )) : (
+                <div style={{ fontSize: 11, fontWeight: 800, color: DC?.text3 || "#64748B" }}>لا سجلات بلا إحداثيات.</div>
+              )}
+            </div>
+          ) : null}
+        </div>
+
         <div style={{ marginTop: 13, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           <div style={{ fontSize: 14, fontWeight: 900, color: DC?.text || "#17251D" }}>{title}</div>
           <button
@@ -961,25 +1002,6 @@ export default function LocationsHierarchyPage({ DC }) {
             ))}
           </div>
         ) : null}
-
-        <button
-          type="button"
-          onClick={() => setMissingCoordsOnly(value => !value)}
-          style={{
-            marginTop: 10,
-            border: `1px solid ${missingCoordsOnly ? "#F59E0B" : DC?.border || "#CBD5E1"}`,
-            borderRadius: 11,
-            padding: "8px 10px",
-            background: missingCoordsOnly ? "#FFFBEB" : DC?.white || "#fff",
-            color: missingCoordsOnly ? "#B45309" : DC?.text2 || "#475569",
-            fontFamily: "inherit",
-            fontSize: 11,
-            fontWeight: 900,
-            cursor: "pointer",
-          }}
-        >
-          ⚠️ بلا إحداثيات فقط ({stats.missingCoords})
-        </button>
 
         {confirmDelete ? (
           <div style={{ marginTop: 10, padding: 12, borderRadius: 12, background: "#FEF2F2", border: "1px solid #FECACA", color: "#991B1B", fontSize: 12, fontWeight: 800 }}>
