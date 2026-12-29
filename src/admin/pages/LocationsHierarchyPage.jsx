@@ -12,6 +12,7 @@ import {
 import { refreshGeoCache } from "../../app/services/geoCache.js";
 import { INJUSTICE_AREAS } from "../../shared/data/injusticeAreas.js";
 import {
+  countListingsForLocation,
   deleteLocation,
   fetchLocationsAdminData,
   saveCity,
@@ -110,19 +111,22 @@ function areaSegments(area) {
     .filter(part => part.length >= 4);
 }
 
-function recordStatus(name, cityName, isRestricted, isSuspicious) {
+function recordStatus(name, cityName, isRestricted, isSuspicious, placeNames = null) {
   if (isRestricted) return "banned";
-  if (isSuspicious) return "suspicious";
   const normalized = normalizeArabicText(name);
-  if (normalized.length < 4) return "clean";
-  let suspicious = false;
-  for (const area of INJUSTICE_AREAS) {
-    const gov = String(area.governorate || "");
-    if (cityName && !gov.includes(cityName) && !(gov.includes("دمشق") && cityName.includes("دمشق"))) continue;
-    const hit = areaSegments(area).some(segment => segment === normalized || segment.includes(normalized));
-    if (!hit) continue;
-    if (area.level === "banned") return "banned";
-    suspicious = true;
+  let suspicious = isSuspicious === true;
+  // اسم مدينة أو منطقة أم (مثل «جبلة» في «عرب الملك / جبلة») ليس مرادفاً للمنطقة المحظورة.
+  if (normalized.length >= 4 && !(placeNames && placeNames.has(normalized))) {
+    for (const area of INJUSTICE_AREAS) {
+      const gov = String(area.governorate || "");
+      if (cityName && !gov.includes(cityName) && !(gov.includes("دمشق") && cityName.includes("دمشق"))) continue;
+      // تطابق تام مع جزء من الاسم فقط: «برزة» لا تُحسب محظورة لأن «مساكن برزة»
+      // محظورة، و«القابون» السكني لا يُحسب محظوراً لأن الصناعية محظورة.
+      const hit = areaSegments(area).some(segment => segment === normalized);
+      if (!hit) continue;
+      if (area.level === "banned") return "banned";
+      suspicious = true;
+    }
   }
   return suspicious ? "suspicious" : "clean";
 }
@@ -288,6 +292,10 @@ function LocationCard({
             <div style={{ marginTop: 7, color: "#991B1B", fontSize: 11, fontWeight: 800, lineHeight: 1.7 }}>
               {item.restriction_reason || DEFAULT_REASON}
             </div>
+          ) : item?.is_suspicious && item?.suspicion_reason ? (
+            <div style={{ marginTop: 7, color: "#9A3412", fontSize: 11, fontWeight: 800, lineHeight: 1.7 }}>
+              {item.suspicion_reason}
+            </div>
           ) : null}
         </button>
 
@@ -317,6 +325,7 @@ export default function LocationsHierarchyPage({ DC }) {
   const [missingCoordsOnly, setMissingCoordsOnly] = React.useState(false);
   const [selectedVillageId, setSelectedVillageId] = React.useState("");
   const [confirmDelete, setConfirmDelete] = React.useState(null);
+  const [confirmRestrict, setConfirmRestrict] = React.useState(null);
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState("");
@@ -325,7 +334,7 @@ export default function LocationsHierarchyPage({ DC }) {
   // مكدس الرجوع داخل التسلسل: قرية ← حي ← منطقة ← مدينة ← الصفحة السابقة
   const backStackRef = React.useRef([]);
   const stateRef = React.useRef({});
-  stateRef.current = { level, selectedCityId, selectedRegionId, selectedDistrictId, selectedVillageId };
+  stateRef.current = { level, selectedCityId, selectedRegionId, selectedDistrictId, selectedVillageId, search, restrictedOnly, missingCoordsOnly };
 
   function pushSnapshot() {
     backStackRef.current.push({ ...stateRef.current });
@@ -337,7 +346,11 @@ export default function LocationsHierarchyPage({ DC }) {
     setSelectedRegionId(snapshot.selectedRegionId);
     setSelectedDistrictId(snapshot.selectedDistrictId);
     setSelectedVillageId(snapshot.selectedVillageId);
-    setSearch("");
+    setSearch(snapshot.search || "");
+    setRestrictedOnly(snapshot.restrictedOnly === true);
+    setMissingCoordsOnly(snapshot.missingCoordsOnly === true);
+    setConfirmDelete(null);
+    setConfirmRestrict(null);
     setForm(emptyForm());
   }
 
@@ -456,17 +469,22 @@ export default function LocationsHierarchyPage({ DC }) {
     const byDistrict = new Map();
     const byCity = new Map();
     const villageCounts = new Map();
+    const cityNames = new Set(data.cities.map(item => normalizeArabicText(item.name)));
+    const placeNames = new Set([
+      ...cityNames,
+      ...data.districts.map(item => normalizeArabicText(item.name)),
+    ]);
     for (const village of data.villages) {
       const parent = districtById.get(String(village.district_id));
       const cityName = cityById.get(String(parent?.city_id))?.name || "";
       const counts = blank();
-      add(counts, recordStatus(village.name, cityName, village.is_restricted === true, village.is_suspicious === true));
+      add(counts, recordStatus(village.name, cityName, village.is_restricted === true, village.is_suspicious === true, placeNames));
       villageCounts.set(String(village.id), counts);
     }
     for (const district of data.districts) {
       const cityName = cityById.get(String(district.city_id))?.name || "";
       const counts = blank();
-      add(counts, recordStatus(district.name, cityName, district.is_restricted === true, district.is_suspicious === true));
+      add(counts, recordStatus(district.name, cityName, district.is_restricted === true, district.is_suspicious === true, cityNames));
       for (const village of data.villages) {
         if (String(village.district_id) === String(district.id)) merge(counts, villageCounts.get(String(village.id)));
       }
@@ -479,6 +497,7 @@ export default function LocationsHierarchyPage({ DC }) {
     }
     for (const city of data.cities) {
       const counts = blank();
+      add(counts, recordStatus(city.name, city.name, false, false, cityNames));
       for (const district of data.districts) {
         if (String(district.city_id) !== String(city.id)) continue;
         if (district.level_type === "neighborhood" && district.parent_id) continue;
@@ -529,7 +548,7 @@ export default function LocationsHierarchyPage({ DC }) {
   }, [data, districtById, districtPath]);
 
   const globalResults = React.useMemo(() => {
-    if (!normalizedSearch) return [];
+    if (!normalizedSearch) return { items: [], total: 0 };
     const out = [];
     data.cities.forEach(r => { if (normalizeArabicText(r.name).includes(normalizedSearch)) out.push({ kind: "city", item: r, path: r.name }); });
     data.districts.forEach(r => { if (normalizeArabicText(r.name).includes(normalizedSearch)) out.push({ kind: r.level_type === "region" ? "region" : "neighborhood", item: r, path: districtPath(r) }); });
@@ -538,7 +557,7 @@ export default function LocationsHierarchyPage({ DC }) {
       const d = districtById.get(String(r.district_id));
       out.push({ kind: "village", item: r, path: `${d ? districtPath(d) : ""} ← ${r.name}` });
     });
-    return out.slice(0, 30);
+    return { items: out.slice(0, 30), total: out.length };
   }, [normalizedSearch, data, districtById, districtPath]);
 
   function jumpTo(result) {
@@ -556,8 +575,14 @@ export default function LocationsHierarchyPage({ DC }) {
     ]);
   }
 
+  function clearFilters() {
+    setRestrictedOnly(false);
+    setMissingCoordsOnly(false);
+  }
+
   function goToCities() {
     pushSnapshot();
+    clearFilters();
     setLevel("city");
     setSelectedCityId("");
     setSelectedRegionId("");
@@ -569,6 +594,7 @@ export default function LocationsHierarchyPage({ DC }) {
 
   function openCity(city) {
     pushSnapshot();
+    clearFilters();
     setSelectedCityId(String(city.id));
     setSelectedRegionId("");
     setSelectedDistrictId("");
@@ -581,6 +607,7 @@ export default function LocationsHierarchyPage({ DC }) {
 
   function openRegion(region) {
     pushSnapshot();
+    clearFilters();
     setSelectedCityId(String(region.city_id));
     setSelectedRegionId(String(region.id));
     setSelectedDistrictId("");
@@ -592,6 +619,7 @@ export default function LocationsHierarchyPage({ DC }) {
 
   function openNeighborhood(neighborhood) {
     pushSnapshot();
+    clearFilters();
     setSelectedCityId(String(neighborhood.city_id));
     setSelectedRegionId(String(neighborhood.parent_id || ""));
     setSelectedDistrictId(String(neighborhood.id));
@@ -603,6 +631,7 @@ export default function LocationsHierarchyPage({ DC }) {
 
   function openVillage(village) {
     pushSnapshot();
+    clearFilters();
     const district = districtById.get(String(village.district_id));
     if (district) {
       setSelectedCityId(String(district.city_id));
@@ -671,8 +700,7 @@ export default function LocationsHierarchyPage({ DC }) {
     setForm(next);
   }
 
-  function openEdit(item) {
-    const kind = currentKind();
+  function openEdit(item, kind = currentKind()) {
     const parentDistrict = kind === "village"
       ? districtById.get(String(item.district_id))
       : null;
@@ -734,6 +762,17 @@ export default function LocationsHierarchyPage({ DC }) {
       setError("يوجد سجل بالاسم نفسه ضمن الأب المحدد");
       return;
     }
+    const hasLat = String(form.lat ?? "").trim() !== "";
+    const hasLng = String(form.lng ?? "").trim() !== "";
+    if (hasLat !== hasLng) {
+      setError("أدخل خطي العرض والطول معاً أو اتركهما فارغين");
+      return;
+    }
+    if (hasLat && (!Number.isFinite(Number(form.lat)) || Math.abs(Number(form.lat)) > 90 ||
+        !Number.isFinite(Number(form.lng)) || Math.abs(Number(form.lng)) > 180)) {
+      setError("الإحداثيات غير صحيحة: العرض بين -90 و90 والطول بين -180 و180");
+      return;
+    }
 
     setSaving(true);
     try {
@@ -777,11 +816,15 @@ export default function LocationsHierarchyPage({ DC }) {
     }
   }
 
-  async function toggleRestriction(item) {
-    const kind = currentKind();
+  function askToggleRestriction(item, kind = currentKind()) {
     if (kind === "city") return;
-    const nextRestricted = item.is_restricted !== true;
-    if (!window.confirm(nextRestricted ? `تفعيل الحظر على «${item.name}»؟` : `إلغاء الحظر عن «${item.name}»؟`)) return;
+    setError("");
+    setConfirmRestrict({ kind, item, nextRestricted: item.is_restricted !== true });
+  }
+
+  async function toggleRestriction() {
+    if (!confirmRestrict) return;
+    const { kind, item, nextRestricted } = confirmRestrict;
 
     setSaving(true);
     setError("");
@@ -794,6 +837,7 @@ export default function LocationsHierarchyPage({ DC }) {
       }
       await refreshCaches();
       await load();
+      setConfirmRestrict(null);
       setNotice(nextRestricted ? "تم تفعيل الحظر." : "تم إلغاء الحظر.");
     } catch (toggleError) {
       setError(toggleError?.message || "تعذر تعديل الحظر");
@@ -802,8 +846,7 @@ export default function LocationsHierarchyPage({ DC }) {
     }
   }
 
-  function askDelete(item) {
-    const kind = currentKind();
+  async function askDelete(item, kind = currentKind()) {
     const children = kind === "city"
       ? data.districts.filter(r => String(r.city_id) === String(item.id)).length
       : kind === "region"
@@ -817,6 +860,22 @@ export default function LocationsHierarchyPage({ DC }) {
       return;
     }
     setError("");
+    setSaving(true);
+    try {
+      const linked = await countListingsForLocation(kind, item, {
+        cityName: kind === "city" ? item.name : cityById.get(String(item.city_id || districtById.get(String(item.district_id))?.city_id))?.name || "",
+        districtName: kind === "village" ? districtById.get(String(item.district_id))?.name || "" : item.name,
+      });
+      if (linked > 0) {
+        setError(`لا يُحذف «${item.name}» وفيه ${linked} إعلان مرتبط بهذا الاسم. انقل الإعلانات أو احذفها أولاً.`);
+        return;
+      }
+    } catch {
+      setError("تعذر فحص الإعلانات المرتبطة، لم يُحذف شيء. حاول مجدداً.");
+      return;
+    } finally {
+      setSaving(false);
+    }
     setConfirmDelete({ kind, item });
   }
 
@@ -883,9 +942,9 @@ export default function LocationsHierarchyPage({ DC }) {
           ].map(([label, value]) => {
             const danger = label === "محظورة";
             return (
-            <div key={label} style={{ background: danger ? "#FEE2E2" : DC?.white || "#fff", border: danger ? "2px solid #DC2626" : `1px solid ${DC?.border || "#DDE8E1"}`, borderRadius: 12, padding: "8px 2px" }}>
+            <div key={label} style={{ background: danger ? "#FEE2E2" : DC?.white || "#fff", border: danger ? "2px solid #DC2626" : `1px solid ${DC?.border || "#DDE8E1"}`, borderRadius: 12, padding: "8px 2px", gridColumn: danger ? "span 2" : undefined }}>
               <div style={{ fontSize: 16, fontWeight: 900, color: danger ? "#B91C1C" : C.primary }}>{loading ? "…" : value}</div>
-              <div style={{ fontSize: 9, fontWeight: 800, color: danger ? "#991B1C" : DC?.text3 || "#64748B" }}>{label}</div>
+              <div style={{ fontSize: 9, fontWeight: 800, color: danger ? "#991B1B" : DC?.text3 || "#64748B" }}>{label}</div>
             </div>
             );
           })}
@@ -1018,7 +1077,7 @@ export default function LocationsHierarchyPage({ DC }) {
           <button
             type="button"
             onClick={openCreate}
-            disabled={saving || ((level === "region" || level === "neighborhood") && !selectedCity) || (level === "village" && !selectedDistrict)}
+            disabled={loading || saving || ((level === "region" || level === "neighborhood") && !selectedCity) || (level === "village" && !selectedDistrict)}
             style={{
               border: "none",
               borderRadius: 11,
@@ -1040,8 +1099,18 @@ export default function LocationsHierarchyPage({ DC }) {
             value={search}
             onChange={event => setSearch(event.target.value)}
             placeholder="بحث في كل الجداول: مدينة أو منطقة أو حي أو قرية..."
-            style={{ ...inputStyle(DC), flex: 1 }}
+            style={{ ...inputStyle(DC), flex: 1, minWidth: 0 }}
           />
+          {search ? (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              aria-label="مسح البحث"
+              style={{ border: `1px solid ${DC?.border || "#CBD5E1"}`, borderRadius: 11, padding: "0 12px", background: DC?.white || "#fff", color: DC?.text2 || "#475569", fontFamily: "inherit", fontSize: 14, fontWeight: 900, cursor: "pointer" }}
+            >
+              ✕
+            </button>
+          ) : null}
           {level !== "city" ? (
             <button
               type="button"
@@ -1090,10 +1159,10 @@ export default function LocationsHierarchyPage({ DC }) {
           ))}
         </nav>
 
-        {normalizedSearch && globalResults.length ? (
+        {normalizedSearch && globalResults.total ? (
           <div style={{ marginTop: 10, display: "grid", gap: 6 }}>
-            <div style={{ fontSize: 11, fontWeight: 900, color: DC?.text3 || "#64748B" }}>نتائج من كل الجداول ({globalResults.length})، اضغط للانتقال:</div>
-            {globalResults.map(result => (
+            <div style={{ fontSize: 11, fontWeight: 900, color: DC?.text3 || "#64748B" }}>نتائج من كل الجداول ({globalResults.total}){globalResults.total > globalResults.items.length ? `، تُعرض أول ${globalResults.items.length}` : ""}، اضغط للانتقال:</div>
+            {globalResults.items.map(result => (
               <button
                 key={`${result.kind}-${result.item.id}`}
                 type="button"
@@ -1112,6 +1181,18 @@ export default function LocationsHierarchyPage({ DC }) {
             <div style={{ display: "flex", gap: 8, marginTop: 9 }}>
               <SmallButton tone="red" disabled={saving} onClick={doDelete}>{saving ? "جارٍ الحذف..." : "نعم، احذف"}</SmallButton>
               <SmallButton tone="gray" disabled={saving} onClick={() => setConfirmDelete(null)}>إلغاء</SmallButton>
+            </div>
+          </div>
+        ) : null}
+
+        {confirmRestrict ? (
+          <div style={{ marginTop: 10, padding: 12, borderRadius: 12, background: confirmRestrict.nextRestricted ? "#FEF2F2" : "#FFFBEB", border: `1px solid ${confirmRestrict.nextRestricted ? "#FECACA" : "#FDE68A"}`, color: confirmRestrict.nextRestricted ? "#991B1B" : "#92400E", fontSize: 12, fontWeight: 800 }}>
+            {confirmRestrict.nextRestricted
+              ? `تفعيل الحظر على «${confirmRestrict.item.name}»؟ لن يُنشر أي إعلان فيه بعدها.`
+              : `إلغاء الحظر عن «${confirmRestrict.item.name}»؟ سيصير النشر فيه ممكناً.`}
+            <div style={{ display: "flex", gap: 8, marginTop: 9 }}>
+              <SmallButton tone={confirmRestrict.nextRestricted ? "red" : "green"} disabled={saving} onClick={toggleRestriction}>{saving ? "جارٍ التنفيذ..." : confirmRestrict.nextRestricted ? "نعم، فعّل الحظر" : "نعم، ألغِ الحظر"}</SmallButton>
+              <SmallButton tone="gray" disabled={saving} onClick={() => setConfirmRestrict(null)}>إلغاء</SmallButton>
             </div>
           </div>
         ) : null}
@@ -1178,8 +1259,7 @@ export default function LocationsHierarchyPage({ DC }) {
                   value={form.cityId}
                   onChange={event => {
                     const cityId = event.target.value;
-                    const first = data.districts.find(item => String(item.city_id) === String(cityId));
-                    setForm(current => ({ ...current, cityId, districtId: String(first?.id || "") }));
+                    setForm(current => ({ ...current, cityId, districtId: "" }));
                   }}
                   style={inputStyle(DC)}
                 >
@@ -1280,7 +1360,7 @@ export default function LocationsHierarchyPage({ DC }) {
         {level === "neighborhood" && selectedRegion && data.villages.some(r => String(r.district_id) === String(selectedRegion.id)) ? (
           <button
             type="button"
-            onClick={() => { setSelectedDistrictId(String(selectedRegion.id)); setLevel("village"); setSearch(""); }}
+            onClick={() => { pushSnapshot(); clearFilters(); setSelectedDistrictId(String(selectedRegion.id)); setSelectedVillageId(""); setLevel("village"); setSearch(""); }}
             style={{ marginTop: 12, width: "100%", border: `1px solid ${DC?.border || "#CBD5E1"}`, borderRadius: 11, padding: 10, background: DC?.white || "#fff", color: DC?.text || "#17251D", fontFamily: "inherit", fontSize: 12, fontWeight: 900, cursor: "pointer" }}
           >
             🏡 قرى منطقة {selectedRegion.name} مباشرة ({data.villages.filter(r => String(r.district_id) === String(selectedRegion.id)).length})
@@ -1315,14 +1395,14 @@ export default function LocationsHierarchyPage({ DC }) {
                   counts={counts}
                   DC={DC}
                   onOpen={() => kind === "city" ? openCity(item) : kind === "region" ? openRegion(item) : kind === "neighborhood" ? openNeighborhood(item) : null}
-                  onEdit={() => openEdit(item)}
-                  onDelete={() => askDelete(item)}
-                  onToggleRestriction={() => toggleRestriction(item)}
+                  onEdit={() => openEdit(item, kind)}
+                  onDelete={() => askDelete(item, kind)}
+                  onToggleRestriction={() => askToggleRestriction(item, kind)}
                 />
               );
             })
           ) : (
-            <div style={S.emptyStateCentered}>{search || restrictedOnly || missingCoordsOnly ? "لا نتائج مطابقة في هذا المستوى، جرّب البحث الشامل أعلاه" : "هذا المستوى فارغ في الجدول، أضف أول سجل من زر الإضافة"}</div>
+            <div style={S.emptyStateCentered}>{error ? "تعذر قراءة الجداول، أعد المحاولة من الزر أعلاه" : search || restrictedOnly || missingCoordsOnly ? "لا نتائج مطابقة في هذا المستوى، جرّب البحث الشامل أعلاه" : "هذا المستوى فارغ في الجدول، أضف أول سجل من زر الإضافة"}</div>
           )}
         </div>
       </div>
