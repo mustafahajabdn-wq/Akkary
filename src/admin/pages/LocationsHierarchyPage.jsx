@@ -161,6 +161,36 @@ function StatusCircles({ counts }) {
   );
 }
 
+// شريط نسبة: البطاقة تتلون بقدر ما فيها، والأحمر بنسبة المحظور.
+function StatusRatioBar({ counts }) {
+  const total = (counts?.clean || 0) + (counts?.suspicious || 0) + (counts?.banned || 0);
+  if (!total) return null;
+  const pct = value => Math.round((value / total) * 100);
+  const bannedPct = pct(counts.banned || 0);
+  const segments = [
+    ["clean", counts.clean || 0, "#16A34A", "نظيف"],
+    ["suspicious", counts.suspicious || 0, "#F97316", "مشبوه"],
+    ["banned", counts.banned || 0, "#DC2626", "محظور"],
+  ].filter(([, value]) => value > 0);
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div
+        role="img"
+        aria-label={`نسبة المحظور ${bannedPct}%`}
+        title={segments.map(([, value, , label]) => `${label} ${pct(value)}%`).join(" · ")}
+        style={{ display: "flex", height: 8, borderRadius: 999, overflow: "hidden", background: "#E2E8F0" }}
+      >
+        {segments.map(([key, value, color]) => (
+          <span key={key} style={{ width: `${(value / total) * 100}%`, background: color, minWidth: value ? 3 : 0 }} />
+        ))}
+      </div>
+      <div style={{ marginTop: 3, fontSize: 9, fontWeight: 900, color: bannedPct ? "#B91C1C" : "#64748B" }}>
+        نسبة المحظور {bannedPct}%
+      </div>
+    </div>
+  );
+}
+
 function LocationCard({
   item,
   kind,
@@ -228,6 +258,7 @@ function LocationCard({
             ) : null}
             {counts ? <StatusCircles counts={counts} /> : null}
           </div>
+          {counts ? <StatusRatioBar counts={counts} /> : null}
 
           {canOpen ? (
             <div style={{ marginTop: 6, color: DC?.text3 || "#64748B", fontSize: 11 }}>
