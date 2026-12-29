@@ -6,7 +6,7 @@ import { IslamicPattern, Wave } from "../../shared/components/icons.jsx";
 import { listingService } from "../services/listingService.js";
 import { fetchProfile } from "../services/profileService.js";
 import { fetchAppSetting, fetchPropertyTypes, fetchPropertyFields } from "../services/propertyService.js";
-import { getAllGeoCoords, getCities, getDistricts as getDistrictsCache, getVillageNamesByDistrictId } from "../services/geoCache.js";
+import { getAllGeoCoords, getCities, getDistricts as getDistrictsCache, getVillages } from "../services/geoCache.js";
 import { getCurrentAuthUser, getAccessToken } from "../services/authService.js";
 import { uploadListingFileWithFallback } from "../services/mediaService.js";
 import {
@@ -162,7 +162,7 @@ function DistrictSelect({ value, onChange, dynValues, error = false }) {
   const city = dynValues?.city || "";
   React.useEffect(() => {
     if (!city) { setOpts([]); return; }
-    getDistrictsCache(city).then(data => setOpts((data || []).map(d => ({ id: d.id, name: d.name }))));
+    getDistrictsCache(city).then(data => setOpts((data || []).map(d => ({ id: d.id, name: d.name, is_restricted: d.is_restricted === true }))));
   }, [city]);
   return (
     <select style={{ ...AW.input({ error }), opacity: city ? 1 : 0.5, cursor: city ? "pointer" : "not-allowed" }} value={value || ""} onChange={e => {
@@ -170,7 +170,7 @@ function DistrictSelect({ value, onChange, dynValues, error = false }) {
       onChange(e.target.value, d?.id || null);
     }} disabled={!city}>
       <option value="">{city ? "— اختر الحي —" : "اختر المدينة أولاً"}</option>
-      {opts.map(d => <option key={d.id} value={d.name}>{d.name}</option>)}
+      {opts.map(d => <option key={d.id} value={d.name} disabled={d.is_restricted}>{d.name}{d.is_restricted ? " (محظورة)" : ""}</option>)}
     </select>
   );
 }
@@ -180,13 +180,13 @@ function VillageSelect({ value, onChange, dynValues, error = false }) {
   const districtId = dynValues?._districtId || null;
   React.useEffect(() => {
     if (!districtId) { setOpts([]); return; }
-    getVillageNamesByDistrictId(districtId).then(data => setOpts(data || []));
+    getVillages(districtId).then(data => setOpts(data || []));
   }, [districtId]);
   if (!opts.length) return null;
   return (
     <select style={{ ...AW.input({ error }), opacity: districtId ? 1 : 0.5, cursor: districtId ? "pointer" : "not-allowed" }} value={value || ""} onChange={e => onChange(e.target.value)} disabled={!districtId}>
       <option value="">— اختر القرية —</option>
-      {opts.map(v => <option key={v} value={v}>{v}</option>)}
+      {opts.map(v => <option key={v.id || v.name} value={v.name} disabled={v.is_restricted === true}>{v.name}{v.is_restricted ? " (محظورة)" : ""}</option>)}
     </select>
   );
 }
