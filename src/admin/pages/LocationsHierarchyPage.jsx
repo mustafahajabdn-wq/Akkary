@@ -69,7 +69,7 @@ function inputStyle(DC) {
   };
 }
 
-function SmallButton({ children, onClick, tone = "blue", disabled = false }) {
+function SmallButton({ children, onClick, tone = "blue", disabled = false, style }) {
   const tones = {
     blue: ["#EFF6FF", "#1D4ED8", "#BFDBFE"],
     green: ["#ECFDF5", "#15803D", "#BBF7D0"],
@@ -95,6 +95,7 @@ function SmallButton({ children, onClick, tone = "blue", disabled = false }) {
         fontWeight: 900,
         cursor: disabled ? "not-allowed" : "pointer",
         opacity: disabled ? 0.55 : 1,
+        ...style,
       }}
     >
       {children}
@@ -210,98 +211,102 @@ function LocationCard({
   const canOpen = kind !== "village";
   const canRestrict = kind !== "city";
   const label = kind === "city" ? "المدينة" : kind === "region" ? "المنطقة" : kind === "neighborhood" ? "الحي" : "القرية / الموقع";
-  // لا تعبئة حمراء لخلفية البطاقة (مصطفى 2026-12-29: «لا داعي للون الاحمر
-  // فالشريط يكفي»): شريط النسبة والدوائر ونص النسبة تكفي، والمحظور نفسه
-  // يتميز بشارته وحدوده الحمراء فقط.
-  const cardBackground = DC?.white || "#fff";
+  const reason = restricted
+    ? item.restriction_reason || DEFAULT_REASON
+    : item?.is_suspicious
+      ? item.suspicion_reason || ""
+      : "";
 
+  // تنسيق موحد لكل البطاقات (مصطفى 2026-12-29): نفس التخطيط والأزرار في
+  // نفس الأماكن لكل سجل، والمحظورة تتميز فقط بشارتها وحدودها الحمراء.
   return (
     <div
       style={{
-        background: cardBackground,
-        border: restricted ? "2px solid #DC2626" : `1px solid ${DC?.border || "#DDE8E1"}`,
+        background: DC?.white || "#fff",
+        border: `2px solid ${restricted ? "#DC2626" : DC?.border || "#DDE8E1"}`,
         borderRadius: 15,
         padding: 13,
         boxShadow: "0 4px 16px rgba(15,23,42,.05)",
       }}
     >
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
-        <button
-          type="button"
-          onClick={canOpen ? onOpen : undefined}
-          style={{
-            flex: 1,
-            minWidth: 0,
-            border: "none",
-            background: "transparent",
-            padding: 0,
-            textAlign: "right",
-            fontFamily: "inherit",
-            cursor: canOpen ? "pointer" : "default",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
-            <strong style={{ color: restricted ? "#7F1D1D" : DC?.text || "#17251D", fontSize: 14 }}>{item.name}</strong>
-            <span
-              style={{
-                borderRadius: 999,
-                padding: "3px 8px",
-                background: kind === "city" ? "#F3E8FF" : kind === "region" ? "#E8F4F0" : kind === "neighborhood" ? "#FEF3C7" : "#EFF6FF",
-                color: kind === "city" ? "#7E22CE" : kind === "region" ? C.primary : kind === "neighborhood" ? "#B45309" : "#1D4ED8",
-                fontSize: 9,
-                fontWeight: 900,
-              }}
-            >
-              {label}
-            </span>
-            {restricted ? (
-              <span style={{ borderRadius: 999, padding: "3px 8px", background: "#DC2626", color: "#FFFFFF", fontSize: 9, fontWeight: 900 }}>
-                محظورة
-              </span>
-            ) : null}
-            {!restricted && item?.is_suspicious ? (
-              <span style={{ borderRadius: 999, padding: "3px 8px", background: "#F97316", color: "#FFFFFF", fontSize: 9, fontWeight: 900 }}>
-                مشبوهة
-              </span>
-            ) : null}
-            {counts ? <StatusCircles counts={counts} /> : null}
-          </div>
-          {counts ? <StatusRatioBar counts={counts} /> : null}
-
-          {canOpen ? (
-            <div style={{ marginTop: 6, color: DC?.text3 || "#64748B", fontSize: 11 }}>
-              {childCount} {kind === "city" ? "منطقة وحي" : kind === "region" ? "حي وقرية" : "قرية"} · اضغط للفتح
-            </div>
-          ) : null}
-
-          {item?.lat != null && item?.lng != null ? (
-            <div dir="ltr" style={{ marginTop: 5, textAlign: "right", color: DC?.text3 || "#64748B", fontSize: 10 }}>
-              📍 {item.lat}, {item.lng}
-            </div>
-          ) : (
-            <div style={{ marginTop: 5, color: "#B45309", fontSize: 10, fontWeight: 800 }}>⚠️ بلا إحداثيات في الجدول</div>
-          )}
-
+      <button
+        type="button"
+        onClick={canOpen ? onOpen : undefined}
+        style={{
+          display: "block",
+          width: "100%",
+          minWidth: 0,
+          border: "none",
+          background: "transparent",
+          padding: 0,
+          textAlign: "right",
+          fontFamily: "inherit",
+          cursor: canOpen ? "pointer" : "default",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+          <strong style={{ color: DC?.text || "#17251D", fontSize: 14 }}>{item.name}</strong>
+          <span
+            style={{
+              borderRadius: 999,
+              padding: "3px 8px",
+              background: kind === "city" ? "#F3E8FF" : kind === "region" ? "#E8F4F0" : kind === "neighborhood" ? "#FEF3C7" : "#EFF6FF",
+              color: kind === "city" ? "#7E22CE" : kind === "region" ? C.primary : kind === "neighborhood" ? "#B45309" : "#1D4ED8",
+              fontSize: 9,
+              fontWeight: 900,
+            }}
+          >
+            {label}
+          </span>
           {restricted ? (
-            <div style={{ marginTop: 7, color: "#991B1B", fontSize: 11, fontWeight: 800, lineHeight: 1.7 }}>
-              {item.restriction_reason || DEFAULT_REASON}
-            </div>
-          ) : item?.is_suspicious && item?.suspicion_reason ? (
-            <div style={{ marginTop: 7, color: "#9A3412", fontSize: 11, fontWeight: 800, lineHeight: 1.7 }}>
-              {item.suspicion_reason}
-            </div>
-          ) : null}
-        </button>
-
-        <div style={{ display: "flex", flexDirection: "column", gap: 7, flexShrink: 0 }}>
-          <SmallButton onClick={onEdit}>✏️ تعديل</SmallButton>
-          <SmallButton tone="red" onClick={onDelete}>🗑 حذف</SmallButton>
-          {canRestrict ? (
-            <SmallButton tone={restricted ? "redSolid" : "green"} onClick={onToggleRestriction}>
-              {restricted ? "إلغاء الحظر" : "تفعيل الحظر"}
-            </SmallButton>
+            <span style={{ borderRadius: 999, padding: "3px 8px", background: "#DC2626", color: "#FFFFFF", fontSize: 9, fontWeight: 900 }}>
+              محظورة
+            </span>
+          ) : item?.is_suspicious ? (
+            <span style={{ borderRadius: 999, padding: "3px 8px", background: "#F97316", color: "#FFFFFF", fontSize: 9, fontWeight: 900 }}>
+              مشبوهة
+            </span>
           ) : null}
         </div>
+
+        {counts ? (
+          <div style={{ marginTop: 7 }}>
+            <StatusCircles counts={counts} />
+          </div>
+        ) : null}
+        {counts ? <StatusRatioBar counts={counts} /> : null}
+
+        <div style={{ marginTop: 6, color: DC?.text3 || "#64748B", fontSize: 11 }}>
+          {canOpen
+            ? `${childCount} ${kind === "city" ? "منطقة وحي" : kind === "region" ? "حي وقرية" : "قرية"} · اضغط للفتح`
+            : "لا مستوى تحتها في التسلسل"}
+        </div>
+
+        {item?.lat != null && item?.lng != null ? (
+          <div dir="ltr" style={{ marginTop: 5, textAlign: "right", color: DC?.text3 || "#64748B", fontSize: 10 }}>
+            📍 {item.lat}, {item.lng}
+          </div>
+        ) : (
+          <div style={{ marginTop: 5, color: "#B45309", fontSize: 10, fontWeight: 800 }}>⚠️ بلا إحداثيات في الجدول</div>
+        )}
+
+        {reason ? (
+          <div style={{ marginTop: 6, color: DC?.text3 || "#64748B", fontSize: 11, fontWeight: 600, lineHeight: 1.7 }}>
+            {reason}
+          </div>
+        ) : null}
+      </button>
+
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 7, marginTop: 10 }}>
+        <SmallButton onClick={onEdit} style={{ width: "100%" }}>✏️ تعديل</SmallButton>
+        <SmallButton tone="red" onClick={onDelete} style={{ width: "100%" }}>🗑 حذف</SmallButton>
+        {canRestrict ? (
+          <SmallButton tone={restricted ? "redSolid" : "green"} onClick={onToggleRestriction} style={{ width: "100%" }}>
+            {restricted ? "إلغاء الحظر" : "تفعيل الحظر"}
+          </SmallButton>
+        ) : (
+          <SmallButton disabled style={{ width: "100%", visibility: "hidden" }}>الحظر</SmallButton>
+        )}
       </div>
     </div>
   );
