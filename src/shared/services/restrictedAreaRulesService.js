@@ -21,10 +21,10 @@ async function fetchRestrictionRows() {
     supabase.from("cities").select("id,name"),
     supabase
       .from("districts")
-      .select("id,name,city_id,is_restricted,restriction_reason"),
+      .select("id,name,city_id,is_restricted,restriction_reason,restricted_aliases"),
     supabase
       .from("villages")
-      .select("id,name,district_id,is_restricted,restriction_reason")
+      .select("id,name,district_id,is_restricted,restriction_reason,restricted_aliases")
       .eq("is_restricted", true),
   ]);
 
