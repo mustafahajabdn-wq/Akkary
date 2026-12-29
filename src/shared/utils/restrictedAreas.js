@@ -599,7 +599,7 @@ export function partitionRestrictedListings(listings = []) {
 export class RestrictedAreaError extends Error {
   constructor(listing, area, source = "add") {
     const title = String(listing?.title || "إعلان بلا عنوان").trim();
-    super(`تم تجاوز الإعلان «${title}» لوجوده ضمن منطقة محظورة: ${area}`);
+    super(`تم تجاوز الإعلان «${title}» × لعدم إمكان نشره في موقعه: ${area}`);
     this.name = "RestrictedAreaError";
     this.code = "RESTRICTED_AREA";
     this.area = area;
