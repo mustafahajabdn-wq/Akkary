@@ -13,6 +13,17 @@ const LEVELS = {
   review: { label: "🟡 مشبوه / مراجعة", color: "#D97706" },
 };
 
+const CATEGORIES = {
+  regulation: "تنظيم مرسوم 66 / قانون 10",
+  expropriation: "استملاك",
+  seizure: "استيلاء / مصادرة",
+  flooding: "غمر سدود",
+  awqaf: "أوقاف",
+  displacement: "تهجير / منع عودة",
+  agrarian: "إصلاح زراعي / حزام",
+  mixed: "مختلط / مراجعة",
+};
+
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
@@ -23,6 +34,7 @@ export default function AdminInjusticeMapPage({ DC }) {
   const layerRef = useRef(null);
   const circlesRef = useRef(new Map());
   const [show, setShow] = useState({ banned: true, review: true });
+  const [cat, setCat] = useState("all");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(null);
 
@@ -31,15 +43,22 @@ export default function AdminInjusticeMapPage({ DC }) {
     review: INJUSTICE_AREAS.filter(a => a.level === "review").length,
   }), []);
 
+  const catCounts = useMemo(() => {
+    const m = {};
+    for (const a of INJUSTICE_AREAS) m[a.category] = (m[a.category] || 0) + 1;
+    return m;
+  }, []);
+
   const visible = useMemo(() => INJUSTICE_AREAS.filter(a =>
-    show[a.level] && (!query.trim() || a.name.includes(query.trim()))
-  ), [show, query]);
+    show[a.level] && (cat === "all" || a.category === cat) &&
+    (!query.trim() || a.name.includes(query.trim()) || a.governorate.includes(query.trim()))
+  ), [show, cat, query]);
 
   useEffect(() => {
     let cancelled = false;
     ensureLeafletLoaded({ addZFix: true }).then(L => {
       if (cancelled || !mapRef.current || mapInst.current) return;
-      const map = L.map(mapRef.current).setView([33.52, 36.29], 11);
+      const map = L.map(mapRef.current).setView([35.0, 38.3], 6);
       L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19, attribution: "&copy; OpenStreetMap",
       }).addTo(map);
@@ -62,7 +81,7 @@ export default function AdminInjusticeMapPage({ DC }) {
       }).addTo(layerRef.current);
       circle.bindPopup(
         `<div dir="rtl" style="font-family:inherit;min-width:200px">` +
-        `<b>${esc(a.name)}</b><br/>${esc(a.governorate)} — ${esc(LEVELS[a.level].label)}<br/>` +
+        `<b>${esc(a.name)}</b><br/>${esc(a.governorate)} — ${esc(LEVELS[a.level].label)} — ${esc(CATEGORIES[a.category] || a.category)}<br/>` +
         `<span>${esc(a.reason)}</span><br/>` +
         (a.sourceUrl
           ? `<a href="${esc(a.sourceUrl)}" target="_blank" rel="noreferrer">المصدر: ${esc(a.source)}</a>`
@@ -82,7 +101,7 @@ export default function AdminInjusticeMapPage({ DC }) {
   function focusArea(a) {
     setSelected(a);
     if (mapInst.current) {
-      mapInst.current.flyTo([a.lat, a.lng], 13);
+      mapInst.current.flyTo([a.lat, a.lng], a.radius > 4000 ? 9 : a.radius > 1500 ? 11 : 13);
       const c = circlesRef.current.get(a.id);
       if (c) setTimeout(() => c.openPopup(), 600);
     }
@@ -121,11 +140,28 @@ export default function AdminInjusticeMapPage({ DC }) {
           }} />
       </div>
 
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
+        <button onClick={() => setCat("all")}
+          style={{ border: "1px solid #6B7280", borderRadius: 999, padding: "4px 12px", fontSize: 12,
+            background: cat === "all" ? "#374151" : "transparent", color: cat === "all" ? "#fff" : "#374151",
+            fontWeight: 700, cursor: "pointer" }}>
+          كل الأنواع: {INJUSTICE_AREAS.length}
+        </button>
+        {Object.entries(CATEGORIES).filter(([k]) => catCounts[k]).map(([k, label]) => (
+          <button key={k} onClick={() => setCat(cat === k ? "all" : k)}
+            style={{ border: "1px solid #6B7280", borderRadius: 999, padding: "4px 12px", fontSize: 12,
+              background: cat === k ? "#374151" : "transparent", color: cat === k ? "#fff" : "#374151",
+              fontWeight: 700, cursor: "pointer" }}>
+            {label}: {catCounts[k]}
+          </button>
+        ))}
+      </div>
+
       <div ref={mapRef} style={{ height: "55vh", minHeight: 340, borderRadius: 14, overflow: "hidden", marginBottom: 12, zIndex: 0 }} />
 
       {selected && (
         <div style={card}>
-          <b>{selected.name}</b> — {selected.governorate} — {LEVELS[selected.level].label}
+          <b>{selected.name}</b> — {selected.governorate} — {LEVELS[selected.level].label} — {CATEGORIES[selected.category] || selected.category}
           <div style={{ fontSize: 13, marginTop: 6 }}>{selected.reason}</div>
           <div style={{ fontSize: 13, marginTop: 6 }}>
             {selected.sourceUrl
