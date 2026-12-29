@@ -4,6 +4,10 @@ export const RESTRICTED_AREA_MESSAGE =
 let activeRestrictionIndex = {
   restrictedDistricts: [],
   restrictedVillages: [],
+  suspiciousDistricts: [],
+  suspiciousVillages: [],
+  injusticeAreas: [],
+  injusticeSource: "fallback",
 };
 
 export function normalizeArabicText(value) {
@@ -69,10 +73,156 @@ function matchesLocationContext(listing, cityName) {
     damascusPair.some((name) => exactMatch(cityName, name));
 }
 
+
+const GOVERNORATES = [
+  "دمشق", "ريف دمشق", "حلب", "حمص", "حماة", "اللاذقية", "طرطوس",
+  "إدلب", "درعا", "السويداء", "القنيطرة", "الحسكة", "دير الزور", "الرقة",
+];
+
+// أسماء أمّ تصف موقع المنطقة لا المنطقة نفسها، فلا تصير مرادفاً وحدها
+// («جبلة» في «عرب الملك / جبلة» لا تحظر جبلة كلها). إن كان الاسم كله
+// هو اسم المنطقة نفسه (حرستا، دوما) يبقى مرادفاً.
+const PARENT_PLACE_NAMES = new Set([
+  ...GOVERNORATES, "جبلة", "شهبا", "منبج", "عفرين", "القامشلي", "الميادين",
+  "البوكمال", "الطبقة", "التل", "قدسيا", "حرستا", "دوما", "المعضمية",
+  "معضمية الشام", "دمر", "سلوك", "تل حميس", "عامودا", "ديريك", "القحطانية",
+  "المالكية", "الجوادية", "جل آغا", "جسر الشغور", "كوباني", "السويداء",
+].map(normalizeArabicText));
+
+const GENERIC_ALIASES = new Set([
+  "ريفها", "محيطها", "بساتين", "أرض", "الكبيرة", "العمالي", "نوس", "الوادي",
+  "قرى البدو", "قرى الغمر", "مزاد الأراضي", "البيوع القسرية",
+].map(normalizeArabicText));
+
+// مرادفات يدوية للمناطق التي يضلّل اشتقاقها الآلي أو لم يُحسم نطاقها:
+// جمعية الزهراء: الحظر الموثق لموقع سرايا مول، فلا يُحظر اسم الجمعية كله
+// قبل قرار مصطفى. عرب الملك: الوقفية فيها لا في جبلة كلها.
+const ALIAS_OVERRIDES = {
+  "zahraa-aleppo-mall": ["سرايا مول", "موقع سرايا مول", "حي المعلمين – موقع سرايا مول"],
+  "arab-mulk-waqf": ["عرب الملك", "أرض وقفية ساحلية في عرب الملك"],
+  "kiwan": ["أرض كيوان", "كيوان"],
+  "qaboun-industrial": ["القابون الصناعية", "القابون الصناعي", "مدخل دمشق الشمالي"],
+  "qaboun-residential": ["القابون السكني", "القابون"],
+  "barzeh-balad": ["برزة البلد", "برزة"],
+  "mazzeh-regular": ["المزة النظامية", "المزة"],
+  "qudsaya-balad": ["قدسيا البلد", "قدسيا"],
+  "muadamiya": ["المعضمية", "معضمية الشام"],
+  "jableh-coast": ["ساحل جبلة"],
+};
+
+function splitConjunctionPhrases(segment) {
+  const words = String(segment || "").trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2) return words.length ? [words.join(" ")] : [];
+  const phrases = [];
+  let current = [words[0]];
+  for (let i = 1; i < words.length; i += 1) {
+    const word = words[i];
+    // واو العطف ملتصقة بالكلمة التالية (والقدم، وبسيمة، ووادي المشاريع).
+    // «وقفية» واوها أصلية فلا تُفصل.
+    const isConjunction =
+      word.startsWith("و") && word.length > 2 &&
+      !["وقفية", "وقفيةً", "وادي"].includes(word);
+    if (isConjunction) {
+      phrases.push(current.join(" "));
+      current = [word.slice(1)];
+    } else {
+      current.push(word);
+    }
+  }
+  phrases.push(current.join(" "));
+  return phrases.map((phrase) => phrase.trim()).filter(Boolean);
+}
+
+// مرادفات منطقة ظلم من اسمها: الاسم الكامل، وأجزاؤه المفصولة بـ/ أو ، أو :،
+// وكل اسم معطوف داخل الجزء، دون أسماء الأمّ والعموميات. المرادفات الصريحة
+// المخزنة في الجدول (aliases) تتقدم وتُستعمل كما هي مع الاسم الكامل.
+export function injusticeAreaAliases(area = {}) {
+  const slug = String(area.slug || area.id || "");
+  if (ALIAS_OVERRIDES[slug]) {
+    return [...new Set([String(area.name || "").trim(), ...ALIAS_OVERRIDES[slug]].filter(Boolean))];
+  }
+  const explicit = Array.isArray(area.aliases)
+    ? area.aliases.map((alias) => String(alias || "").trim()).filter(Boolean)
+    : [];
+  if (explicit.length) {
+    return [...new Set([String(area.name || "").trim(), ...explicit].filter(Boolean))];
+  }
+
+  const fullName = String(area.name || "").trim();
+  const aliases = new Set(fullName ? [fullName] : []);
+  const withoutParens = fullName.replace(/\([^)]*\)/g, " ");
+  const segments = withoutParens.split(/[/،:]/).map((part) => part.trim()).filter(Boolean);
+
+  for (const segment of segments) {
+    const candidates = [segment, ...splitConjunctionPhrases(segment), ...segment.split(/\s*[–-]\s*/).flatMap((part) => [part, ...splitConjunctionPhrases(part)])];
+    for (const candidate of candidates) {
+      const cleaned = candidate.trim();
+      const normalized = normalizeArabicText(cleaned);
+      if (!normalized || normalized.length < 3) continue;
+      if (GENERIC_ALIASES.has(normalized)) continue;
+      if (/^مدينة /.test(cleaned) && normalized !== normalizeArabicText(fullName)) continue;
+      if (/^ريف /.test(cleaned) && PARENT_PLACE_NAMES.has(normalizeArabicText(cleaned.slice(4)))) continue;
+      if (normalized !== normalizeArabicText(fullName) && PARENT_PLACE_NAMES.has(normalized)) continue;
+      aliases.add(cleaned);
+    }
+  }
+  return [...aliases];
+}
+
+function matchesGovernorateContext(listing, governorate) {
+  const city = normalizeArabicText(listing?.city);
+  if (!city || !governorate) return true;
+  // مدينة ليست محافظة (جبلة مثلاً) لا تُلغي مطابقة الاسم.
+  if (!GOVERNORATES.some((name) => exactMatch(city, name))) return true;
+  if (phraseMatch(governorate, city)) return true;
+  const damascusPair = ["دمشق", "ريف دمشق"];
+  return damascusPair.some((name) => exactMatch(city, name)) &&
+    damascusPair.some((name) => phraseMatch(governorate, name));
+}
+
+function listingCoords(listing = {}) {
+  const lat = Number(listing.lat ?? listing.map_lat);
+  const lng = Number(listing.lng ?? listing.map_lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return null;
+  return { lat, lng };
+}
+
+export function distanceMeters(a, b) {
+  const toRad = (value) => (value * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 6371000 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function injusticeAreaMatches(listing, area) {
+  if (!matchesGovernorateContext(listing, area.governorate)) return false;
+  const names = injusticeAreaAliases(area);
+  const nameHit = names.some(
+    (name) =>
+      fieldMatchesName(listing?.district, name) ||
+      fieldMatchesName(listing?.village, name) ||
+      fieldMatchesName(listing?.location_detail, name)
+  );
+  if (nameHit) return true;
+  // الإحداثيات وحدها تحسم في الدوائر الصغيرة فقط (قاعدة السحب نفسها):
+  // الدوائر الواسعة عناقيد يلزمها تطابق اسمي.
+  const radius = Number(area.radius ?? area.radius_m ?? 0);
+  const coords = listingCoords(listing);
+  if (!coords || !radius || radius > 3000) return false;
+  const center = { lat: Number(area.lat), lng: Number(area.lng) };
+  if (!Number.isFinite(center.lat) || !Number.isFinite(center.lng)) return false;
+  return distanceMeters(coords, center) <= radius;
+}
+
 export function buildRestrictedAreaIndex({
   cities = [],
   districts = [],
   villages = [],
+  injusticeAreas = [],
+  injusticeSource = "fallback",
 } = {}) {
   const cityById = new Map(
     cities.map((city) => [String(city?.id), String(city?.name || "").trim()])
@@ -115,7 +265,42 @@ export function buildRestrictedAreaIndex({
     })
     .filter((village) => village.name);
 
-  return { restrictedDistricts, restrictedVillages };
+  const suspiciousDistricts = districts
+    .filter((district) => district?.is_suspicious === true && district?.is_restricted !== true)
+    .map((district) => ({
+      id: district?.id,
+      name: String(district?.name || "").trim(),
+      cityName: cityById.get(String(district?.city_id)) || "",
+      reason: String(district?.suspicion_reason || "").trim(),
+      aliases: [],
+      level: "district",
+    }))
+    .filter((district) => district.name);
+
+  const suspiciousVillages = villages
+    .filter((village) => village?.is_suspicious === true && village?.is_restricted !== true)
+    .map((village) => {
+      const parent = districtById.get(String(village?.district_id)) || {};
+      return {
+        id: village?.id,
+        name: String(village?.name || "").trim(),
+        cityName: parent.cityName || "",
+        districtName: parent.name || "",
+        reason: String(village?.suspicion_reason || "").trim(),
+        aliases: [],
+        level: "village",
+      };
+    })
+    .filter((village) => village.name);
+
+  return {
+    restrictedDistricts,
+    restrictedVillages,
+    suspiciousDistricts,
+    suspiciousVillages,
+    injusticeAreas: Array.isArray(injusticeAreas) ? injusticeAreas : [],
+    injusticeSource,
+  };
 }
 
 export function setRestrictedAreaIndex(index = {}) {
@@ -126,6 +311,14 @@ export function setRestrictedAreaIndex(index = {}) {
     restrictedVillages: Array.isArray(index?.restrictedVillages)
       ? index.restrictedVillages
       : [],
+    suspiciousDistricts: Array.isArray(index?.suspiciousDistricts)
+      ? index.suspiciousDistricts
+      : [],
+    suspiciousVillages: Array.isArray(index?.suspiciousVillages)
+      ? index.suspiciousVillages
+      : [],
+    injusticeAreas: Array.isArray(index?.injusticeAreas) ? index.injusticeAreas : [],
+    injusticeSource: index?.injusticeSource || "fallback",
   };
 }
 
@@ -183,7 +376,74 @@ export function findRestrictedAreaDetail(
     }
   }
 
+  // مناطق الظلم المحظورة من المصدر الموحد (جدول injustice_areas، وقبل
+  // لصق SQL ملف injusticeAreas.js احتياطاً) إلى جانب علم is_restricted.
+  for (const area of index?.injusticeAreas || []) {
+    if (area?.level !== "banned") continue;
+    if (!injusticeAreaMatches(listing, area)) continue;
+    return {
+      area: area.name,
+      reason: area.reason || "",
+      level: "injustice",
+      source: index?.injusticeSource === "database" ? "injustice_areas" : "injustice_fallback",
+      slug: area.slug || area.id || "",
+    };
+  }
+
   return null;
+}
+
+// المشبوه لا يُمنع كالمحظور: يُوسم area_review ويدخل معلقاً لمراجعة الإدارة
+// قبل أي نشر، كما في قواعد السحب. المحظور يتقدم دائماً على المشبوه.
+export function findSuspiciousAreaDetail(
+  listing = {},
+  index = activeRestrictionIndex
+) {
+  if (findRestrictedAreaDetail(listing, index)) return null;
+
+  for (const district of index?.suspiciousDistricts || []) {
+    if (!matchesLocationContext(listing, district.cityName)) continue;
+    if (
+      fieldMatchesName(listing?.district, district.name) ||
+      fieldMatchesName(listing?.village, district.name) ||
+      fieldMatchesName(listing?.location_detail, district.name)
+    ) {
+      return { area: district.name, reason: district.reason, level: district.level, source: "database" };
+    }
+  }
+
+  for (const village of index?.suspiciousVillages || []) {
+    if (!matchesLocationContext(listing, village.cityName)) continue;
+    if (
+      fieldMatchesName(listing?.village, village.name) ||
+      fieldMatchesName(listing?.district, village.name) ||
+      fieldMatchesName(listing?.location_detail, village.name)
+    ) {
+      return { area: village.name, reason: village.reason, level: village.level, source: "database" };
+    }
+  }
+
+  for (const area of index?.injusticeAreas || []) {
+    if (area?.level !== "review") continue;
+    if (!injusticeAreaMatches(listing, area)) continue;
+    return {
+      area: area.name,
+      reason: area.reason || "",
+      level: "injustice",
+      source: index?.injusticeSource === "database" ? "injustice_areas" : "injustice_fallback",
+      slug: area.slug || area.id || "",
+    };
+  }
+
+  return null;
+}
+
+export function findListingAreaStatus(listing = {}, index = activeRestrictionIndex) {
+  const restricted = findRestrictedAreaDetail(listing, index);
+  if (restricted) return { status: "banned", ...restricted };
+  const suspicious = findSuspiciousAreaDetail(listing, index);
+  if (suspicious) return { status: "review", ...suspicious };
+  return { status: "clean", area: "", reason: "", level: "", source: "" };
 }
 
 export function findRestrictedArea(listing = {}) {
@@ -240,7 +500,21 @@ export function dispatchRestrictedAreaEvent(detail) {
 
 export function assertListingAreaAllowed(listing, source = "add") {
   const restriction = findRestrictedAreaDetail(listing);
-  if (!restriction) return null;
+  if (!restriction) {
+    const suspicious = findSuspiciousAreaDetail(listing);
+    if (suspicious) {
+      dispatchRestrictedAreaEvent({
+        kind: "review",
+        source,
+        listing,
+        area: suspicious.area,
+        reason: suspicious.reason || "",
+        restrictionLevel: suspicious.level,
+        restrictionSource: suspicious.source,
+      });
+    }
+    return suspicious;
+  }
 
   dispatchRestrictedAreaEvent({
     kind: "restricted",
@@ -263,4 +537,22 @@ export function reportImportedListingSuccess(listing) {
     source: "import",
     listing,
   });
+}
+
+// وسم المشبوه على الإعلان نفسه: area_review بظهور admin، ويدخل معلقاً
+// لمراجعة الإدارة. لا يُكتب شرح تدقيقي في حقول الإعلان العامة.
+export function withAreaReview(listing = {}, review = null) {
+  if (!review?.area) return listing;
+  const extra = listing.extra_fields && typeof listing.extra_fields === "object"
+    ? listing.extra_fields
+    : {};
+  return {
+    ...listing,
+    admin_status: "pending",
+    extra_fields: {
+      ...extra,
+      area_review: review.reason ? `${review.area} — ${review.reason}` : review.area,
+      visibility: { ...(extra.visibility || {}), area_review: "admin" },
+    },
+  };
 }
