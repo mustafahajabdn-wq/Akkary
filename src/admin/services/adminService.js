@@ -1362,6 +1362,36 @@ export async function setProfileImageBan(userId, banned, bannedBy = null, reason
   return fetchProfileImageBan(userId);
 }
 
+// إظهار تطابق العرض مع المطلوب: حقل في profiles، الافتراضي غير
+// مفعّل. قبل لصق SQL تعود ready=false ولا يظهر شيء للزوار.
+function isMissingSupplyMatchColumnError(error) {
+  const text = String(error?.message || error || "");
+  return /show_want_matches|42703|does not exist|Could not find/i.test(text);
+}
+
+export async function fetchSupplyWantMatch(userId) {
+  try {
+    const rows = await adminGet(
+      `/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=show_want_matches,show_want_matches_at,show_want_matches_by`,
+      []
+    );
+    const row = Array.isArray(rows) ? rows[0] || null : null;
+    return { ready: true, enabled: Boolean(row?.show_want_matches), row };
+  } catch (error) {
+    if (isMissingSupplyMatchColumnError(error)) return { ready: false, enabled: false, row: null };
+    throw error;
+  }
+}
+
+export async function setSupplyWantMatch(userId, enabled, changedBy = null) {
+  await patchAdminUserProfile(userId, {
+    show_want_matches: Boolean(enabled),
+    show_want_matches_at: new Date().toISOString(),
+    show_want_matches_by: changedBy || null,
+  });
+  return fetchSupplyWantMatch(userId);
+}
+
 export function fetchSavedAdminQueries() {
   return adminGet("/rest/v1/admin_queries?select=*&order=created_at.desc", []);
 }
