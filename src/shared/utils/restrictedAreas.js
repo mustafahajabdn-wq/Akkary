@@ -39,14 +39,34 @@ function phraseMatch(value, expected) {
   return ` ${normalizedValue} `.includes(` ${normalizedExpected} `);
 }
 
-function matchesLocationContext(listing, cityName, districtName = "") {
-  if (cityName && !exactMatch(listing?.city, cityName)) return false;
-
-  if (districtName && listing?.district && !exactMatch(listing.district, districtName)) {
-    return false;
+// صيغ الاسم بأل التعريف وبدونها: «مزة 86» و«المزة 86» اسم واحد.
+function nameVariants(name) {
+  const normalized = normalizeArabicText(name);
+  if (!normalized) return [];
+  const variants = new Set([normalized]);
+  const words = normalized.split(" ");
+  if (words[0].startsWith("ال") && words[0].length > 3) {
+    variants.add([words[0].slice(2), ...words.slice(1)].join(" "));
+  } else {
+    variants.add([`ال${words[0]}`, ...words.slice(1)].join(" "));
   }
+  return [...variants];
+}
 
-  return true;
+function fieldMatchesName(value, name) {
+  return nameVariants(name).some(
+    (variant) => exactMatch(value, variant) || phraseMatch(value, variant)
+  );
+}
+
+function matchesLocationContext(listing, cityName) {
+  // مدينة فارغة في الإعلان أو في رقعة التعديل لا تُلغي الحظر: الاسم وحده يكفي.
+  // ودمشق وريفها سياق واحد، فإعلان ريف موسوم بدمشق لا يفلت من حظر قريته.
+  if (!cityName || !normalizeArabicText(listing?.city)) return true;
+  if (exactMatch(listing.city, cityName)) return true;
+  const damascusPair = ["دمشق", "ريف دمشق"];
+  return damascusPair.some((name) => exactMatch(listing.city, name)) &&
+    damascusPair.some((name) => exactMatch(cityName, name));
 }
 
 export function buildRestrictedAreaIndex({
@@ -123,9 +143,9 @@ export function findRestrictedAreaDetail(
     const names = [district.name, ...(district.aliases || [])];
     const matched = names.some(
       (name) =>
-        exactMatch(listing?.district, name) ||
-        exactMatch(listing?.village, name) ||
-        phraseMatch(listing?.location_detail, name)
+        fieldMatchesName(listing?.district, name) ||
+        fieldMatchesName(listing?.village, name) ||
+        fieldMatchesName(listing?.location_detail, name)
     );
 
     if (matched) {
@@ -142,15 +162,15 @@ export function findRestrictedAreaDetail(
     if (!matchesLocationContext(listing, village.cityName)) continue;
 
     const names = [village.name, ...(village.aliases || [])];
-    // الإعلانات المستوردة تضع اسم القرية في حقل الحي غالباً، فتُطابَق الحقول كلها.
+    // الإعلانات المستوردة تضع اسم القرية في حقل الحي غالباً، فتُطابَق الحقول كلها،
+    // وبصيغة العبارة أيضاً: «حي مساكن برزة» و«قرية القحطانية» لا تفلتان.
     const directVillageMatch = names.some(
       (name) =>
-        exactMatch(listing?.village, name) || exactMatch(listing?.district, name)
+        fieldMatchesName(listing?.village, name) ||
+        fieldMatchesName(listing?.district, name)
     );
-    const explicitLocationMatch = names.some(
-      (name) =>
-        phraseMatch(listing?.location_detail, `قرية ${name}`) ||
-        phraseMatch(listing?.location_detail, name)
+    const explicitLocationMatch = names.some((name) =>
+      fieldMatchesName(listing?.location_detail, name)
     );
 
     if (directVillageMatch || explicitLocationMatch) {
