@@ -172,7 +172,7 @@ const adminServiceSource = readFileSync(
   "utf8"
 );
 
-assert.doesNotMatch(rulesServiceSource, /restricted_aliases/);
+assert.match(rulesServiceSource, /restricted_aliases/);
 assert.match(rulesServiceSource, /is_restricted,restriction_reason/);
 assert.match(userGuardSource, /await assertListingAreaAllowedAsync/);
 assert.match(importerServiceSource, /await assertListingAreaAllowedAsync/);
