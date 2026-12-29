@@ -1,6 +1,7 @@
 import {
   adminCount,
   adminDelete,
+  adminFetchJson,
   adminGet,
   adminInvokeFunction,
   adminInvokeRpc,
@@ -1381,6 +1382,15 @@ export async function executeAdminSqlViaRpc(query) {
     fallback: null,
     throwOnError: true
   });
+}
+
+// زر تنفيذ جدول مناطق الظلم: لا SQL من المتصفح، اسم الإجراء فقط،
+// والخادم يتحقق من المدير الكامل وينفّذ عباراته المعدّة مسبقاً.
+export async function installInjusticeAreas() {
+  const result = await adminFetchJson("/api/admin/request", {
+    action: "install_injustice_areas"
+  });
+  return result?.data || result;
 }
 
 export function saveAdminQuery(payload) {
