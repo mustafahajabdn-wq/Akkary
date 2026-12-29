@@ -209,8 +209,12 @@ export async function saveDistrict({
     lat: coordinate(lat),
     lng: coordinate(lng),
     sort_order: integer(sortOrder),
-    is_restricted: Boolean(isRestricted),
-    restriction_reason: isRestricted ? nullableText(reason) : null,
+    // الحظر على أدنى مستوى فقط: منطقة/حي في districts لا يُحظر كاملاً.
+    is_restricted: false,
+    restriction_reason: null,
+    ...(isRestricted
+      ? { is_suspicious: true, suspicion_reason: nullableText(reason) }
+      : {}),
   };
 
   if (id) {
@@ -304,10 +308,15 @@ export async function saveVillage({
   return null;
 }
 
+// الحظر على أدنى مستوى فقط: تفعيل حظر منطقة/حي يصير اشتباهاً، وإلغاؤه
+// يرفع علم الحظر القديم وحده.
 export function updateDistrictRestriction(id, isRestricted, reason = "") {
   return adminPatch(`/rest/v1/districts?id=eq.${encodeURIComponent(id)}`, {
-    is_restricted: Boolean(isRestricted),
-    restriction_reason: isRestricted ? nullableText(reason) : null,
+    is_restricted: false,
+    restriction_reason: null,
+    ...(isRestricted
+      ? { is_suspicious: true, suspicion_reason: nullableText(reason) }
+      : {}),
   });
 }
 
