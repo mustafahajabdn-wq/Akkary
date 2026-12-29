@@ -319,4 +319,44 @@ const linkedIndex = buildRestrictedAreaIndex({
 const linkedHit = findRestrictedAreaDetail({ city: "حمص", district: "القصير" }, linkedIndex);
 assert.equal(linkedHit?.village_id, 20);
 
-console.log("restricted area tests passed: location flags + unified injustice source + explicit links");
+// أسماء مشتركة بين محافظات: الاسم وحده لا يحظر ولا ينشر.
+// حسينية وادي بردى (إحداثيات قرب دمشق) ليست حسينية تل حميس المحظورة بالحسكة
+// ولا حسينية دمشق المشبوهة، فهي نظيفة.
+assert.equal(
+  findListingAreaStatus({
+    city: "وادي بردى",
+    district: "الحسينية – وادي بردى",
+    location_detail: "مشروع توسع شيخ زايد، الحسينية، وادي بردى",
+    lat: 33.635,
+    lng: 36.115,
+  }, unifiedIndex).status,
+  "clean"
+);
+// الاسم المشترك بلا سياق محافظة ولا إحداثيات: مراجعة معلّقة لا حظر ولا نشر.
+for (const sharedName of ["الحسينية", "الحميدية", "المرجة", "الرميلة", "الكورنيش الجنوبي"]) {
+  const status = findListingAreaStatus({ city: "", district: sharedName }, unifiedIndex);
+  assert.equal(status.status, "review", sharedName);
+  assert.equal(status.ambiguous_shared_name, true, sharedName);
+}
+// سياق المحافظة يحسم: حسينية الحسكة محظورة، وحسينية ريف دمشق مشبوهة.
+assert.equal(
+  findListingAreaStatus({ city: "الحسكة", district: "الحسينية" }, unifiedIndex).status,
+  "banned"
+);
+assert.equal(
+  findListingAreaStatus({ city: "ريف دمشق", district: "الحسينية" }, unifiedIndex).status,
+  "review"
+);
+// إحداثيات قرب الدائرة تحسم ولو غاب سياق المحافظة.
+const husainiyaBanned = INJUSTICE_AREAS.find((a) => a.id === "husainiya-tal-hamis");
+assert.equal(
+  findListingAreaStatus({
+    city: "وادي بردى",
+    district: "الحسينية",
+    lat: husainiyaBanned.lat,
+    lng: husainiyaBanned.lng,
+  }, unifiedIndex).status,
+  "banned"
+);
+
+console.log("restricted area tests passed: location flags + unified injustice source + explicit links + shared names");
