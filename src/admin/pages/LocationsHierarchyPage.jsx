@@ -107,13 +107,24 @@ function SmallButton({ children, onClick, tone = "blue", disabled = false, style
 // حالة السجل من المصدر الموحد: محظور بعلم الجدول أو بمطابقة منطقة محظورة
 // في جدول injustice_areas (وملفه الاحتياطي قبل لصق SQL)، ومشبوه بعلم
 // is_suspicious أو بمطابقة منطقة مراجعة، وما عداه نظيف.
-function recordStatus(name, cityName, isRestricted, isSuspicious, placeNames = null, injusticeAreas = []) {
+function recordStatus(name, cityName, isRestricted, isSuspicious, placeNames = null, injusticeAreas = [], recordRef = null) {
   if (isRestricted) return "banned";
   const normalized = normalizeArabicText(name);
   let suspicious = isSuspicious === true;
+  // الرابط الصريح بمعرّف أولاً: منطقة ظلم مرتبطة بهذا السجل نفسه تحسم
+  // حالته، والمطابقة بالاسم احتياطاً للمناطق بلا رابط فقط.
+  if (recordRef) {
+    for (const area of injusticeAreas) {
+      const linkedId = recordRef.type === "district" ? area.district_id : area.village_id;
+      if (linkedId == null || String(linkedId) !== String(recordRef.id)) continue;
+      if (area.level === "banned") return "banned";
+      suspicious = true;
+    }
+  }
   // اسم مدينة أو منطقة أم (مثل «جبلة» في «عرب الملك / جبلة») ليس مرادفاً للمنطقة المحظورة.
   if (normalized.length >= 3 && !(placeNames && placeNames.has(normalized) && normalized === normalizeArabicText(cityName))) {
     for (const area of injusticeAreas) {
+      if (area.district_id != null || area.village_id != null) continue;
       const gov = String(area.governorate || "");
       if (cityName && !gov.includes(cityName) && !(gov.includes("دمشق") && cityName.includes("دمشق"))) continue;
       // تطابق تام مع اسم المنطقة أو مرادفها فقط: «برزة» لا تُحسب محظورة لأن
@@ -204,6 +215,7 @@ function LocationCard({
   onEdit,
   onDelete,
   onToggleRestriction,
+  linkedAreas = [],
 }) {
   const [menuOpen, setMenuOpen] = React.useState(false);
   const restricted = item?.is_restricted === true;
@@ -372,6 +384,12 @@ function LocationCard({
         {reason ? (
           <div style={{ marginTop: 6, color: DC?.text3 || "#64748B", fontSize: 11, fontWeight: 600, lineHeight: 1.7 }}>
             {reason}
+          </div>
+        ) : null}
+
+        {linkedAreas.length ? (
+          <div style={{ marginTop: 6, color: DC?.text3 || "#64748B", fontSize: 11, fontWeight: 800, lineHeight: 1.7 }}>
+            🔗 مرتبطة بمناطق ظلم بمعرّف: {linkedAreas.map(area => `${area.level === "banned" ? "🔴" : "🟡"} ${area.name}`).join("، ")}
           </div>
         ) : null}
       </button>
@@ -604,13 +622,13 @@ export default function LocationsHierarchyPage({ DC }) {
       const parent = districtById.get(String(village.district_id));
       const cityName = cityById.get(String(parent?.city_id))?.name || "";
       const counts = blank();
-      add(counts, recordStatus(village.name, cityName, village.is_restricted === true, village.is_suspicious === true, placeNames, injusticeAreas));
+      add(counts, recordStatus(village.name, cityName, village.is_restricted === true, village.is_suspicious === true, placeNames, injusticeAreas, { type: "village", id: village.id }));
       villageCounts.set(String(village.id), counts);
     }
     for (const district of data.districts) {
       const cityName = cityById.get(String(district.city_id))?.name || "";
       const counts = blank();
-      add(counts, recordStatus(district.name, cityName, district.is_restricted === true, district.is_suspicious === true, cityNames, injusticeAreas));
+      add(counts, recordStatus(district.name, cityName, district.is_restricted === true, district.is_suspicious === true, cityNames, injusticeAreas, { type: "district", id: district.id }));
       for (const village of data.villages) {
         if (String(village.district_id) === String(district.id)) merge(counts, villageCounts.get(String(village.id)));
       }
@@ -639,6 +657,21 @@ export default function LocationsHierarchyPage({ DC }) {
     }
     return { byCity, byDistrict, villageCounts };
   }, [data, cityById, districtById, injusticeAreas]);
+
+  const linkedAreasByRecord = React.useMemo(() => {
+    const map = new Map();
+    for (const area of injusticeAreas) {
+      const key = area.district_id != null
+        ? `district-${area.district_id}`
+        : area.village_id != null
+          ? `village-${area.village_id}`
+          : null;
+      if (!key) continue;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(area);
+    }
+    return map;
+  }, [injusticeAreas]);
 
   const normalizedSearch = normalizeArabicText(search);
   const visibleEntries = sourceEntries.filter(({ item }) => {
@@ -1662,6 +1695,7 @@ export default function LocationsHierarchyPage({ DC }) {
                   onEdit={() => openEdit(item, kind)}
                   onDelete={() => askDelete(item, kind)}
                   onToggleRestriction={() => askToggleRestriction(item, kind)}
+                  linkedAreas={linkedAreasByRecord.get(`${kind === "village" ? "village" : "district"}-${item.id}`) || []}
                 />
               );
             })
