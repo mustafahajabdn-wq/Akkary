@@ -197,8 +197,90 @@ export function distanceMeters(a, b) {
   return 6371000 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+// ربط صريح بمعرّف: مطابقة مؤكدة بالاسم التام (أو مرادف تام) داخل
+// المحافظة نفسها. إن تعددت السجلات بأسماء مختلفة فالمنطقة عنقود واسع
+// يبقى بلا رابط، وإن كان التعدد سجل منطقة/حي وسجل قرية بالاسم نفسه
+// حسمه علم الحظر/الاشتباه الموافق لمستوى المنطقة.
+export function matchInjusticeAreaLocation(area = {}, { cities = [], districts = [], villages = [] } = {}) {
+  const cityById = new Map(cities.map((city) => [String(city?.id), String(city?.name || "").trim()]));
+  const districtById = new Map(districts.map((district) => [String(district?.id), district]));
+  const names = new Set(injusticeAreaAliases(area).map(normalizeArabicText));
+  const governorate = String(area.governorate || "");
+  const inGovernorate = (cityName) =>
+    Boolean(cityName) &&
+    (governorate.includes(cityName) ||
+      (governorate.includes("دمشق") && cityName.includes("دمشق")));
+  const candidates = [];
+  for (const district of districts) {
+    const cityName = cityById.get(String(district?.city_id)) || "";
+    if (inGovernorate(cityName) && names.has(normalizeArabicText(district?.name))) {
+      candidates.push({
+        location_type: "district",
+        location_id: district.id,
+        district_id: district.id,
+        village_id: null,
+        location_name: String(district.name || "").trim(),
+        city_name: cityName,
+        is_restricted: district.is_restricted === true,
+        is_suspicious: district.is_suspicious === true,
+      });
+    }
+  }
+  for (const village of villages) {
+    const parent = districtById.get(String(village?.district_id));
+    const cityName = parent ? cityById.get(String(parent.city_id)) || "" : "";
+    if (inGovernorate(cityName) && names.has(normalizeArabicText(village?.name))) {
+      candidates.push({
+        location_type: "village",
+        location_id: village.id,
+        district_id: null,
+        village_id: village.id,
+        location_name: String(village.name || "").trim(),
+        city_name: cityName,
+        is_restricted: village.is_restricted === true,
+        is_suspicious: village.is_suspicious === true,
+      });
+    }
+  }
+  const unlinked = (note) => ({
+    location_type: null,
+    location_id: null,
+    district_id: null,
+    village_id: null,
+    location_name: "",
+    city_name: "",
+    location_link_note: note,
+  });
+  if (!candidates.length) {
+    return unlinked("بلا رابط: لا سجل موقع مطابق مؤكد بالاسم داخل المحافظة (عنقود واسع أو موقع بلا سجل)");
+  }
+  let chosen = candidates.length === 1 ? candidates[0] : null;
+  if (!chosen) {
+    const distinctNames = new Set(candidates.map((c) => normalizeArabicText(c.location_name)));
+    if (distinctNames.size === 1) {
+      const flag = area.level === "banned" ? "is_restricted" : "is_suspicious";
+      const flagged = candidates.filter((c) => c[flag]);
+      if (flagged.length === 1) chosen = flagged[0];
+    }
+  }
+  if (!chosen) {
+    return unlinked("بلا رابط: منطقة واسعة تضم أكثر من سجل موقع، فلا يصح ربطها بسجل واحد");
+  }
+  const { is_restricted, is_suspicious, ...link } = chosen;
+  return { ...link, location_link_note: "مرتبطة بسجل الموقع المطابق بالاسم داخل المحافظة" };
+}
+
 function injusticeAreaMatches(listing, area) {
   if (!matchesGovernorateContext(listing, area.governorate)) return false;
+  // الرابط الصريح أولاً: اسم سجل الموقع المرتبط بمعرّفه يحسم المطابقة،
+  // والمطابقة بالمرادفات والإحداثيات احتياطاً لما لا رابط له أو لاسم فرعي.
+  if (area.linkedName) {
+    const linkedHit =
+      fieldMatchesName(listing?.district, area.linkedName) ||
+      fieldMatchesName(listing?.village, area.linkedName) ||
+      fieldMatchesName(listing?.location_detail, area.linkedName);
+    if (linkedHit) return true;
+  }
   const names = injusticeAreaAliases(area);
   const nameHit = names.some(
     (name) =>
@@ -293,12 +375,42 @@ export function buildRestrictedAreaIndex({
     })
     .filter((village) => village.name);
 
+  // حلّ الرابط الصريح إلى اسم سجل الموقع ومدينته، فيُستعمل المعرّف أولاً
+  // وتبقى المطابقة بالاسم احتياطاً للمناطق بلا رابط.
+  const villageById = new Map(villages.map((village) => [String(village?.id), village]));
+  const enrichedAreas = (Array.isArray(injusticeAreas) ? injusticeAreas : []).map((area) => {
+    if (area?.district_id != null) {
+      const district = districts.find((row) => String(row?.id) === String(area.district_id));
+      if (district) {
+        return {
+          ...area,
+          linkedName: String(district.name || "").trim(),
+          linkedCityName: cityById.get(String(district.city_id)) || "",
+          linkedType: "district",
+        };
+      }
+    }
+    if (area?.village_id != null) {
+      const village = villageById.get(String(area.village_id));
+      if (village) {
+        const parent = districtById.get(String(village.district_id)) || {};
+        return {
+          ...area,
+          linkedName: String(village.name || "").trim(),
+          linkedCityName: parent.cityName || "",
+          linkedType: "village",
+        };
+      }
+    }
+    return area;
+  });
+
   return {
     restrictedDistricts,
     restrictedVillages,
     suspiciousDistricts,
     suspiciousVillages,
-    injusticeAreas: Array.isArray(injusticeAreas) ? injusticeAreas : [],
+    injusticeAreas: enrichedAreas,
     injusticeSource,
   };
 }
@@ -347,6 +459,8 @@ export function findRestrictedAreaDetail(
         reason: district.reason,
         level: district.level,
         source: "database",
+        district_id: district.id ?? null,
+        village_id: null,
       };
     }
   }
@@ -372,6 +486,8 @@ export function findRestrictedAreaDetail(
         reason: village.reason,
         level: village.level,
         source: "database",
+        district_id: null,
+        village_id: village.id ?? null,
       };
     }
   }
@@ -387,6 +503,8 @@ export function findRestrictedAreaDetail(
       level: "injustice",
       source: index?.injusticeSource === "database" ? "injustice_areas" : "injustice_fallback",
       slug: area.slug || area.id || "",
+      district_id: area.district_id ?? null,
+      village_id: area.village_id ?? null,
     };
   }
 
@@ -408,7 +526,7 @@ export function findSuspiciousAreaDetail(
       fieldMatchesName(listing?.village, district.name) ||
       fieldMatchesName(listing?.location_detail, district.name)
     ) {
-      return { area: district.name, reason: district.reason, level: district.level, source: "database" };
+      return { area: district.name, reason: district.reason, level: district.level, source: "database", district_id: district.id ?? null, village_id: null };
     }
   }
 
@@ -419,7 +537,7 @@ export function findSuspiciousAreaDetail(
       fieldMatchesName(listing?.district, village.name) ||
       fieldMatchesName(listing?.location_detail, village.name)
     ) {
-      return { area: village.name, reason: village.reason, level: village.level, source: "database" };
+      return { area: village.name, reason: village.reason, level: village.level, source: "database", district_id: null, village_id: village.id ?? null };
     }
   }
 
@@ -432,6 +550,8 @@ export function findSuspiciousAreaDetail(
       level: "injustice",
       source: index?.injusticeSource === "database" ? "injustice_areas" : "injustice_fallback",
       slug: area.slug || area.id || "",
+      district_id: area.district_id ?? null,
+      village_id: area.village_id ?? null,
     };
   }
 
