@@ -265,18 +265,21 @@ export default async function handler(req, res) {
     if (requestBody?.action) {
       if (
         requestBody.action !== "install_injustice_areas" &&
-        requestBody.action !== "link_injustice_areas"
+        requestBody.action !== "link_injustice_areas" &&
+        requestBody.action !== "apply_lowest_level_ban"
       ) {
         fail(400, "إجراء إدارة غير معروف");
       }
       const env = await assertVerifiedFullAdmin(req, admin);
-      const { installInjusticeAreas, linkInjusticeAreas } = await import(
+      const { installInjusticeAreas, linkInjusticeAreas, applyLowestLevelBan } = await import(
         "../_lib/injusticeAreasInstall.js"
       );
       const run =
         requestBody.action === "link_injustice_areas"
           ? linkInjusticeAreas
-          : installInjusticeAreas;
+          : requestBody.action === "apply_lowest_level_ban"
+            ? applyLowestLevelBan
+            : installInjusticeAreas;
       const data = await run({
         supabaseUrl: env.SUPABASE_URL,
         serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
