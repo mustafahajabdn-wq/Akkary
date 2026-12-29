@@ -1127,7 +1127,7 @@ export default function ImporterPage({
 
       setJsonResult({
         ok: true,
-        msg: `✅ تم الاستيراد!${hasSelectedSchedule ? " · تم ضبط created_at: " + selectedScheduleLabel : ""}${readyImages.length > 0 ? " · " + readyImages.length + " صورة" : ""}`
+        msg: `✅ تم الاستيراد!${newListing?._areaReviewPending ? " · مشبوه area_review: دخل معلقاً بانتظار الاعتماد ولم يُنشر" : ""}${hasSelectedSchedule ? " · تم ضبط created_at: " + selectedScheduleLabel : ""}${readyImages.length > 0 ? " · " + readyImages.length + " صورة" : ""}`
       });
 
       if (reloadListings) reloadListings();
@@ -1361,6 +1361,7 @@ export default function ImporterPage({
 
     let ok = 0;
     let fail = 0;
+    let pendingReview = 0;
     const failMsgs = [];
     let imageCount = 0;
 
@@ -1406,6 +1407,7 @@ export default function ImporterPage({
           }
         }
 
+        if (newListing?._areaReviewPending) pendingReview++;
         ok++;
       } catch (err) {
         fail++;
@@ -1416,7 +1418,7 @@ export default function ImporterPage({
 
     setZipResult({
       ok: fail === 0,
-      msg: `✅ نجح: ${ok}${imageCount ? `\n🖼 تم رفع وربط ${imageCount} صورة في جدول listing_images` : ""}${hasSelectedSchedule ? `\n⏱ تم ضبط created_at: ${selectedScheduleLabel}` : ""}${fail ? `\n❌ فشل: ${fail}\n${failMsgs.join("\n")}` : ""}`
+      msg: `✅ نجح: ${ok}${pendingReview ? `\n🟠 منها ${pendingReview} مشبوه area_review دخل معلقاً ولم يُنشر` : ""}${imageCount ? `\n🖼 تم رفع وربط ${imageCount} صورة في جدول listing_images` : ""}${hasSelectedSchedule ? `\n⏱ تم ضبط created_at: ${selectedScheduleLabel}` : ""}${fail ? `\n❌ فشل: ${fail}\n${failMsgs.join("\n")}` : ""}`
     });
 
     if (ok && reloadListings) reloadListings();
@@ -1429,15 +1431,17 @@ export default function ImporterPage({
     setCsvResult(null);
     let ok = 0,
       fail = 0,
+      pendingReview = 0,
       failMsgs = [];
     for (let i = 0; i < csvRows.length; i++) {
       try {
         const scheduledRow = applyImportSchedule(csvRows[i], selectedScheduleOptions, i);
 
-        await importListingRow({
+        const importedRow = await importListingRow({
           ...buildInsert(scheduledRow, new Set(dbColumns)),
           user_id: targetUser?.id || user?.id || undefined
         });
+        if (importedRow?._areaReviewPending) pendingReview++;
         ok++;
       } catch (err) {
         fail++;
@@ -1446,7 +1450,7 @@ export default function ImporterPage({
     }
     setCsvResult({
       ok: fail === 0,
-      msg: `✅ نجح: ${ok}${hasSelectedSchedule ? `\n⏱ تم ضبط created_at: ${selectedScheduleLabel}` : ""}${fail ? `\n❌ فشل: ${fail}\n${failMsgs.join("\n")}` : ""}`
+      msg: `✅ نجح: ${ok}${pendingReview ? `\n🟠 منها ${pendingReview} مشبوه area_review دخل معلقاً ولم يُنشر` : ""}${hasSelectedSchedule ? `\n⏱ تم ضبط created_at: ${selectedScheduleLabel}` : ""}${fail ? `\n❌ فشل: ${fail}\n${failMsgs.join("\n")}` : ""}`
     });
     setLoading(false);
   }
