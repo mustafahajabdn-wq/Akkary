@@ -106,12 +106,20 @@ export async function fetchLocationsAdminData() {
     "/rest/v1/districts?select=id,name,city_id,parent_id,level_type,lat,lng,sort_order,is_restricted,restriction_reason,is_suspicious,suspicion_reason&order=sort_order.asc,name.asc&limit=2000",
     []
   ).catch(async () => {
-    // عمودا parent_id وlevel_type لم يُضافا بعد: نقرأ بالشكل القديم ونصنّف في الواجهة.
-    schemaReady = false;
-    return adminGet(
-      "/rest/v1/districts?select=id,name,city_id,lat,lng,sort_order,is_restricted,restriction_reason&order=sort_order.asc,name.asc&limit=2000",
-      []
-    );
+    // غياب أعمدة المشبوه وحدها لا يعني غياب parent_id/level_type:
+    // جرّب بهما أولاً حتى لا يضيع ربط الحي بمنطقته، والشكل القديم آخر ملاذ.
+    try {
+      return await adminGet(
+        "/rest/v1/districts?select=id,name,city_id,parent_id,level_type,lat,lng,sort_order,is_restricted,restriction_reason&order=sort_order.asc,name.asc&limit=2000",
+        []
+      );
+    } catch {
+      schemaReady = false;
+      return adminGet(
+        "/rest/v1/districts?select=id,name,city_id,lat,lng,sort_order,is_restricted,restriction_reason&order=sort_order.asc,name.asc&limit=2000",
+        []
+      );
+    }
   });
   const [cities, districts, villages] = await Promise.all([
     adminGet(
@@ -179,6 +187,16 @@ export async function saveDistrict({
   isRestricted = false,
   reason = "",
 }) {
+  if (schemaReady && levelType === "neighborhood" && parentId) {
+    const parentRows = await adminGet(
+      `/rest/v1/districts?id=eq.${encodeURIComponent(parentId)}&select=id,city_id,level_type`,
+      []
+    );
+    const parent = firstRow(parentRows);
+    if (!parent || parent.level_type !== "region" || String(parent.city_id) !== String(cityId)) {
+      throw new Error("المنطقة المختارة لا تتبع هذه المدينة، لم يُحفظ شيء");
+    }
+  }
   const payload = {
     name: text(name),
     city_id: cityId,
