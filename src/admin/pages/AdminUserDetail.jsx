@@ -5,6 +5,7 @@ import { ListingCard } from "../../shared/components/common/ListingCard.jsx";
 import React, { useState, useEffect } from "react";
 import { fetchAdminUserDetail, patchAdminUserProfile } from "../services/adminService.js";
 import ProfileImageBanButton from "../components/ProfileImageBanButton.jsx";
+import SupplyWantMatchToggle from "../components/SupplyWantMatchToggle.jsx";
 import { C } from "../../shared/constants/colors.js";
 import { IslamicPattern, Wave } from "../../shared/components/icons.jsx";
 import { S } from "../../shared/styles/primitives.js";
@@ -280,6 +281,11 @@ export default function AdminUserDetail({
                 adminId={user?.id || null}
                 isAdmin={user?.role === "admin"}
                 onChange={(_id, banned) => setImageBanned(banned)}
+              />
+              <SupplyWantMatchToggle
+                userId={targetUser.id}
+                adminId={user?.id || null}
+                isAdmin={user?.role === "admin"}
               />
             </div>
 
