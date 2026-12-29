@@ -1641,10 +1641,18 @@ async function loadInjusticeAreasServer() {
   if (injusticeCache && Date.now() - injusticeCacheAt < 5 * 60 * 1000) {
     return injusticeCache;
   }
-  const rows = await fetchRows(
-    "/rest/v1/injustice_areas?select=slug,name,governorate,level,lat,lng,radius_m,category,reason,source,source_url,aliases&is_published=eq.true&limit=5000",
+  const baseSelect =
+    "slug,name,governorate,level,lat,lng,radius_m,category,reason,source,source_url,aliases";
+  let rows = await fetchRows(
+    `/rest/v1/injustice_areas?select=${baseSelect},district_id,village_id,location_link_note&is_published=eq.true&limit=5000`,
     "تعذر تحميل مناطق الظلم."
-  ).catch(() => []);
+  ).catch(() => null);
+  if (!rows) {
+    rows = await fetchRows(
+      `/rest/v1/injustice_areas?select=${baseSelect}&is_published=eq.true&limit=5000`,
+      "تعذر تحميل مناطق الظلم."
+    ).catch(() => []);
+  }
   injusticeCache = rows.length
     ? rows.map(normalizeInjusticeAreaRow).filter(area => area.name)
     : fallbackInjusticeAreas();
