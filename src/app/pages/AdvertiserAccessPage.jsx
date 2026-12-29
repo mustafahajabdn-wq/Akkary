@@ -633,7 +633,7 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
                     )}
                     {districtOptions.map(district => (
                       <option key={district.id} value={district.name} disabled={!!district.is_restricted}>
-                        {district.name}{district.is_restricted ? " (محظورة)" : district.is_suspicious ? " ★" : ""}
+                        {district.name}{district.is_restricted ? " ×" : district.is_suspicious ? " ★" : ""}
                       </option>
                     ))}
                   </select>
@@ -646,7 +646,7 @@ export default function AdvertiserAccessPage({ mode = "dashboard", DC = C }) {
                     )}
                     {villageOptions.map(village => (
                       <option key={village.id} value={village.name} disabled={!!village.is_restricted}>
-                        {village.name}{village.is_restricted ? " (محظورة)" : village.is_suspicious ? " ★" : ""}
+                        {village.name}{village.is_restricted ? " ×" : village.is_suspicious ? " ★" : ""}
                       </option>
                     ))}
                   </select>
