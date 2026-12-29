@@ -68,6 +68,7 @@ async function loadSupportWhatsApp() {
 }
 
 function RestrictedModal({ detail, supportNumber, onClose }) {
+  const isReview = detail?.kind === "review";
   const listing = detail?.listing || {};
   const message = buildWhatsAppMessage(listing, detail?.area);
   const canOpenWhatsApp = Boolean(supportNumber);
@@ -121,7 +122,7 @@ function RestrictedModal({ detail, supportNumber, onClose }) {
             fontSize: 24,
           }}
         >
-          🛡️
+          {isReview ? "🟡" : "🛡️"}
         </div>
 
         <h2
@@ -133,7 +134,7 @@ function RestrictedModal({ detail, supportNumber, onClose }) {
             fontSize: 20,
           }}
         >
-          لا يمكن نشر الإعلان
+          {isReview ? "منطقة تحتاج مراجعة" : "لا يمكن نشر الإعلان"}
         </h2>
 
         <div
@@ -157,7 +158,9 @@ function RestrictedModal({ detail, supportNumber, onClose }) {
             textAlign: "right",
           }}
         >
-          {RESTRICTED_AREA_MESSAGE}
+          {isReview
+            ? "هذه المنطقة مشبوهة الملكية عندنا، فيدخل إعلانك معلقاً لمراجعة الإدارة والتحقق من أصل الملكية قبل نشره."
+            : RESTRICTED_AREA_MESSAGE}
         </p>
 
         {!canOpenWhatsApp && (
@@ -338,7 +341,7 @@ export default function RestrictedAreaNotice() {
     function onRestrictedAreaEvent(event) {
       const detail = event?.detail || {};
 
-      if (detail.source === "add" && detail.kind === "restricted") {
+      if (detail.source === "add" && (detail.kind === "restricted" || detail.kind === "review")) {
         setModalDetail(detail);
         return;
       }
