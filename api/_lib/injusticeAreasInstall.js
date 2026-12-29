@@ -369,3 +369,179 @@ export async function linkInjusticeAreas({
     unlinked: list.length - districtLinks - villageLinks,
   };
 }
+
+// الحظر على أدنى مستوى فقط (مصطفى 2026-12-29): لا مدينة ولا منطقة ولا
+// حي في districts محظور كاملاً؛ الحظر في villages (قرى/أحياء) وحدها،
+// وما فوقه مشبوه. العناقيد في أدنى مستوى تُفكك إلى قراها/أحيائها
+// المفردة المسماة في منطقة الظلم نفسها، وسجل العنقود بعد تفكيكه يصير
+// مشبوهاً. ما لا يتفكك بمصدر موثوق يبقى سجل عنقود واحداً في أدنى
+// مستوى، موسوماً للإدارة في صفحة المواقع والخريطة، ولا يُحظر بسببه
+// ما حوله. التنفيذ عبر REST بمفتاح الخدمة، آمن لإعادة الضغط، بلا SQL.
+export const CLUSTER_DECOMPOSITIONS = Object.freeze([
+  { slug: "afrin", names: ["عفرين المركز"], parentDistrict: "عفرين", parentCity: "حلب" },
+  { slug: "sharran", names: ["شران"], parentDistrict: "عفرين", parentCity: "حلب" },
+  { slug: "hama-old-quarters-1982", names: ["الكيلانية", "بين الحيرين", "الزنبقي", "الشرقية", "البارودية"], parentDistrict: "الكيلانية", parentCity: "حماة" },
+  { slug: "fijeh", names: ["عين الفيجة", "بسيمة", "عين الخضراء"] },
+  { slug: "sumariya", names: ["الزهريات"], parentDistrict: "معضمية الشام", parentCity: "ريف دمشق", clusterName: "السومرية" },
+  { slug: "dahiyat-qudsaya", names: ["أبيات هيلز"], parentDistrict: "قدسيا", parentCity: "ريف دمشق", clusterName: "ضاحية قدسيا" },
+  { slug: "qamishli-khalij-masarif", names: ["حي الخليج", "حي المصارف"] },
+  { slug: "qamishli-wusta-gharbi", names: ["الحي الوسطى", "الحي الغربي"] },
+  { slug: "hasakah-shahada-mahatta", names: ["مساكن الشهداء", "مساكن المحطة", "تل عزا"], parentDistrict: "الحسكة", parentCity: "الحسكة" },
+  { slug: "maizila-ghazala", names: ["معيزيلة", "غزالة شرقية"] },
+  { slug: "mayadin-tammu", names: ["حي التمو", "حاوي", "المجري"] },
+  { slug: "barhaniya", names: ["البرهانية"] },
+  { slug: "suwayda-bedouin-maqwas", names: ["حي المقوس", "الحروبي", "المشورب"] },
+  { slug: "suwayda-bedouin-shahba", names: ["حي البدو", "تل لحف", "ميامس", "عفينة"] },
+  { slug: "suwayda-bedouin-villages", names: ["الثعلة", "الكفر", "سهوة بلاطة", "الرحى", "لوزة", "رجم الزيتون", "المنصورة"] },
+]);
+
+export async function applyLowestLevelBan({
+  supabaseUrl,
+  serviceRoleKey,
+  fetchImpl = fetch,
+} = {}) {
+  if (!supabaseUrl || !serviceRoleKey) {
+    throw new Error("إعدادات Supabase الخادمية ناقصة");
+  }
+  const baseUrl = String(supabaseUrl).replace(/\/+$/, "");
+  const headers = {
+    apikey: serviceRoleKey,
+    Authorization: `Bearer ${serviceRoleKey}`,
+    "Content-Type": "application/json",
+  };
+  async function supabaseRequest(path, { method = "GET", body, prefer } = {}) {
+    const response = await fetchImpl(`${baseUrl}${path}`, {
+      method,
+      headers: prefer ? { ...headers, Prefer: prefer } : headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const payload = await readPayload(response);
+    if (!response.ok) {
+      const error = new Error(errorMessage(payload, response.statusText || "Supabase request failed"));
+      error.status = response.status;
+      error.payload = payload;
+      throw error;
+    }
+    return payload;
+  }
+
+  const [cities, districts, villages] = await Promise.all([
+    supabaseRequest("/rest/v1/cities?select=id,name&limit=5000"),
+    supabaseRequest(
+      "/rest/v1/districts?select=id,name,city_id,is_restricted,restriction_reason,is_suspicious,suspicion_reason&limit=5000"
+    ),
+    supabaseRequest(
+      "/rest/v1/villages?select=id,name,district_id,lat,lng,is_restricted,restriction_reason,is_suspicious,suspicion_reason&limit=5000"
+    ),
+  ]);
+  const cityById = new Map((cities || []).map((row) => [String(row.id), row]));
+  const districtById = new Map((districts || []).map((row) => [String(row.id), row]));
+  const before = {
+    districtsRestricted: (districts || []).filter((row) => row.is_restricted).length,
+    districtsSuspicious: (districts || []).filter((row) => row.is_suspicious).length,
+    villages: (villages || []).length,
+    villagesRestricted: (villages || []).filter((row) => row.is_restricted).length,
+    villagesSuspicious: (villages || []).filter((row) => row.is_suspicious).length,
+  };
+
+  // 1) كل منطقة/حي محظور كاملاً يصير مشبوهاً، وسببه ينتقل لسبب الاشتباه.
+  let districtsConverted = 0;
+  for (const district of districts || []) {
+    if (!district.is_restricted) continue;
+    await supabaseRequest(`/rest/v1/districts?id=eq.${encodeURIComponent(district.id)}`, {
+      method: "PATCH",
+      body: {
+        is_restricted: false,
+        restriction_reason: null,
+        is_suspicious: true,
+        suspicion_reason: district.suspicion_reason || district.restriction_reason || "الحظر على أدنى مستوى فقط: فروعها المحظورة وحدها محظورة",
+      },
+      prefer: "return=minimal",
+    });
+    districtsConverted += 1;
+  }
+
+  // 2) تفكيك العناقيد: سجل قرية/حي مفرد محظور لكل اسم موثق، تحت أب
+  // سجل العنقود نفسه إن وجد، أو الأب المسمى صراحة. الإحداثيات مركز
+  // منطقة الظلم تقريباً، كسائر سجلات العناقيد.
+  const areaBySlug = new Map(INJUSTICE_AREAS.map((area) => [String(area.id || area.slug), area]));
+  const villageKey = (districtId, name) => `${districtId}|${String(name || "").trim()}`;
+  const existing = new Map((villages || []).map((row) => [villageKey(row.district_id, row.name), row]));
+  let inserted = 0;
+  let clustersDecomposed = 0;
+  for (const item of CLUSTER_DECOMPOSITIONS) {
+    const area = areaBySlug.get(item.slug);
+    if (!area) continue;
+    let parent = null;
+    let clusterRecord = null;
+    if (item.parentDistrict) {
+      parent = (districts || []).find(
+        (row) => row.name === item.parentDistrict && cityById.get(String(row.city_id))?.name === item.parentCity
+      );
+    }
+    clusterRecord = (villages || []).find(
+      (row) =>
+        row.is_restricted &&
+        (item.clusterName
+          ? row.name === item.clusterName
+          : item.names.some((name) => row.name.includes(name)))
+    );
+    // سجل مفرد كالسومرية لا يصير مشبوهاً لمجرد إضافة جاره المفرد.
+    if (clusterRecord && item.clusterName) clusterRecord = null;
+    if (!parent) {
+      parent = clusterRecord ? districtById.get(String(clusterRecord.district_id)) : null;
+    }
+    if (!parent) continue;
+    let addedHere = 0;
+    for (const name of item.names) {
+      if (existing.has(villageKey(parent.id, name))) continue;
+      const created = await supabaseRequest("/rest/v1/villages", {
+        method: "POST",
+        body: {
+          name,
+          district_id: parent.id,
+          lat: area.lat ?? null,
+          lng: area.lng ?? null,
+          is_restricted: true,
+          restriction_reason: area.reason || "منطقة ظلم محظورة موثقة",
+          is_suspicious: false,
+        },
+        prefer: "return=representation",
+      });
+      const row = Array.isArray(created) ? created[0] : created;
+      if (row) existing.set(villageKey(parent.id, name), row);
+      inserted += 1;
+      addedHere += 1;
+    }
+    // سجل العنقود بعد تفكيكه يصير مشبوهاً لا محظوراً، فالحظر للمفردات.
+    if (clusterRecord && addedHere > 0) {
+      await supabaseRequest(`/rest/v1/villages?id=eq.${encodeURIComponent(clusterRecord.id)}`, {
+        method: "PATCH",
+        body: {
+          is_restricted: false,
+          restriction_reason: null,
+          is_suspicious: true,
+          suspicion_reason: "عنقود فُكك إلى قراه/أحيائه المفردة المحظورة، وبقي مشبوهاً",
+        },
+        prefer: "return=minimal",
+      });
+      clustersDecomposed += 1;
+    }
+  }
+
+  const [afterDistricts, afterVillages] = await Promise.all([
+    supabaseRequest("/rest/v1/districts?select=id,is_restricted,is_suspicious&limit=5000"),
+    supabaseRequest("/rest/v1/villages?select=id,name,is_restricted,is_suspicious&limit=5000"),
+  ]);
+  const after = {
+    districtsRestricted: (afterDistricts || []).filter((row) => row.is_restricted).length,
+    districtsSuspicious: (afterDistricts || []).filter((row) => row.is_suspicious).length,
+    villages: (afterVillages || []).length,
+    villagesRestricted: (afterVillages || []).filter((row) => row.is_restricted).length,
+    villagesSuspicious: (afterVillages || []).filter((row) => row.is_suspicious).length,
+  };
+  if (after.districtsRestricted !== 0) {
+    throw new Error(`لم يكتمل التحويل: بقي ${after.districtsRestricted} منطقة/حي محظوراً كاملاً`);
+  }
+  return { before, after, districtsConverted, inserted, clustersDecomposed };
+}
