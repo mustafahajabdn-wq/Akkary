@@ -1608,7 +1608,13 @@ async function advertiserOptions(req, res) {
       "تعذر تحميل القرى."
     ),
   ]);
-  return { ok: true, ready: true, categories, cities, districts, villages };
+  // الحظر على أدنى مستوى فقط: المنطقة/الحي ★ مشبوه لا × محظور.
+  const normalizedDistricts = districts.map(row => ({
+    ...row,
+    is_restricted: false,
+    is_suspicious: row.is_suspicious === true || row.is_restricted === true,
+  }));
+  return { ok: true, ready: true, categories, cities, districts: normalizedDistricts, villages };
 }
 
 async function requireOwnedListing(session, listingId) {
@@ -1712,9 +1718,8 @@ async function validateCategoryAndLocation(patch, current) {
   if (final.district && !district && (patch.city || patch.district)) {
     fail(400, "الحي أو المنطقة لا يتبع المدينة المختارة.");
   }
-  if (district?.is_restricted) {
-    fail(400, "لا يمكن نقل الإعلان إلى هذا الموقع × في طابو أخضر.");
-  }
+  // المنطقة/الحي لا يُحظر كاملاً: علم الحظر القديم عليه مشبوه ★ يعلّق
+  // الإعلان لمراجعة الإدارة أدناه، ولا يمنع النقل وحده.
   const village = final.village
     ? villages.find(
         row => row.name === final.village && (!district || String(row.district_id) === String(district.id))
@@ -1729,10 +1734,7 @@ async function validateCategoryAndLocation(patch, current) {
 
   const detail = normalizeArabicForRisk(final.location_detail || "");
   if (detail) {
-    const restrictedNames = [
-      ...districts.filter(row => row.is_restricted).map(row => row.name),
-      ...villages.filter(row => row.is_restricted).map(row => row.name),
-    ];
+    const restrictedNames = villages.filter(row => row.is_restricted).map(row => row.name);
     const padded = ` ${detail} `;
     for (const name of restrictedNames) {
       const normalizedName = normalizeArabicForRisk(name);
@@ -1761,7 +1763,7 @@ async function validateCategoryAndLocation(patch, current) {
   }
   const flagReview = village?.is_suspicious
     ? { area: village.name, reason: village.suspicion_reason || "" }
-    : district?.is_suspicious
+    : district?.is_suspicious || district?.is_restricted
       ? { area: district.name, reason: district.suspicion_reason || "" }
       : null;
   const review = status.status === "review" ? status : flagReview;
