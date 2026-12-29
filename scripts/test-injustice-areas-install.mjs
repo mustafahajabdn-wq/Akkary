@@ -26,7 +26,7 @@ function jsonResponse(payload, status = 200) {
   };
 }
 
-async function runScenario({ execSqlFails = false, extraRow = false } = {}) {
+async function runScenario({ tableMissing = false, extraRow = false } = {}) {
   const calls = [];
   let published = false;
 
@@ -35,13 +35,13 @@ async function runScenario({ execSqlFails = false, extraRow = false } = {}) {
     const body = options.body ? JSON.parse(options.body) : null;
     calls.push({ path, method: options.method || "GET", body, headers: options.headers });
 
-    if (path === "/rest/v1/rpc/exec_sql") {
-      return execSqlFails
-        ? jsonResponse({ message: "function exec_sql does not exist" }, 404)
-        : jsonResponse(null, 204);
-    }
-    if (path === "/rest/v1/rpc/run_admin_query") {
-      return jsonResponse([], 200);
+    if (path === "/rest/v1/injustice_areas?select=slug&limit=1") {
+      return tableMissing
+        ? jsonResponse(
+            { code: "PGRST205", message: "Could not find the table 'public.injustice_areas' in the schema cache" },
+            404
+          )
+        : jsonResponse([], 200);
     }
     if (path.startsWith("/rest/v1/injustice_areas?on_conflict=slug")) {
       assert.equal(options.method, "POST");
@@ -77,18 +77,19 @@ async function runScenario({ execSqlFails = false, extraRow = false } = {}) {
 
 const ok = await runScenario();
 assert.deepEqual(ok.result, { total: 210, banned: 66, review: 144, published: 210 });
-assert.equal(ok.calls.filter((call) => call.path === "/rest/v1/rpc/exec_sql").length, 8);
+assert.ok(!ok.calls.some((call) => call.path.includes("/rpc/")), "no DDL RPC attempts");
 assert.equal(
   ok.calls.filter((call) => call.path.startsWith("/rest/v1/injustice_areas?on_conflict=")).length,
   6
 );
 assert.equal(ok.published, true);
 
-const fallback = await runScenario({ execSqlFails: true });
-assert.deepEqual(fallback.result, { total: 210, banned: 66, review: 144, published: 210 });
-assert.equal(
-  fallback.calls.filter((call) => call.path === "/rest/v1/rpc/run_admin_query").length,
-  8
+const missing = await runScenario({ tableMissing: true });
+assert.match(missing.result.error, /injustice-1\.sql/);
+assert.equal(missing.published, false);
+assert.ok(
+  !missing.calls.some((call) => call.path.startsWith("/rest/v1/injustice_areas?on_conflict=")),
+  "must not fill a missing table"
 );
 
 const extra = await runScenario({ extraRow: true });
