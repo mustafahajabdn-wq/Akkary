@@ -71,6 +71,7 @@ function SmallButton({ children, onClick, tone = "blue", disabled = false }) {
     blue: ["#EFF6FF", "#1D4ED8", "#BFDBFE"],
     green: ["#ECFDF5", "#15803D", "#BBF7D0"],
     red: ["#FEF2F2", "#B91C1C", "#FECACA"],
+    redSolid: ["#DC2626", "#FFFFFF", "#991B1B"],
     gray: ["#F8FAFC", "#475569", "#CBD5E1"],
   };
   const [background, color, border] = tones[tone] || tones.blue;
@@ -116,11 +117,11 @@ function LocationCard({
   return (
     <div
       style={{
-        background: DC?.white || "#fff",
-        border: `1px solid ${restricted ? "#FCA5A5" : DC?.border || "#DDE8E1"}`,
+        background: restricted ? "#FECACA" : DC?.white || "#fff",
+        border: restricted ? "2px solid #DC2626" : `1px solid ${DC?.border || "#DDE8E1"}`,
         borderRadius: 15,
         padding: 13,
-        boxShadow: "0 4px 16px rgba(15,23,42,.05)",
+        boxShadow: restricted ? "0 4px 18px rgba(220,38,38,.35)" : "0 4px 16px rgba(15,23,42,.05)",
       }}
     >
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
@@ -139,7 +140,7 @@ function LocationCard({
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
-            <strong style={{ color: DC?.text || "#17251D", fontSize: 14 }}>{item.name}</strong>
+            <strong style={{ color: restricted ? "#7F1D1D" : DC?.text || "#17251D", fontSize: 14 }}>{item.name}</strong>
             <span
               style={{
                 borderRadius: 999,
@@ -153,7 +154,7 @@ function LocationCard({
               {label}
             </span>
             {restricted ? (
-              <span style={{ borderRadius: 999, padding: "3px 8px", background: "#FEE2E2", color: "#B91C1C", fontSize: 9, fontWeight: 900 }}>
+              <span style={{ borderRadius: 999, padding: "3px 8px", background: "#DC2626", color: "#FFFFFF", fontSize: 9, fontWeight: 900 }}>
                 محظورة
               </span>
             ) : null}
@@ -174,7 +175,7 @@ function LocationCard({
           )}
 
           {restricted ? (
-            <div style={{ marginTop: 7, color: "#991B1B", fontSize: 11, lineHeight: 1.7 }}>
+            <div style={{ marginTop: 7, color: "#991B1B", fontSize: 11, fontWeight: 800, lineHeight: 1.7 }}>
               {item.restriction_reason || DEFAULT_REASON}
             </div>
           ) : null}
@@ -184,7 +185,7 @@ function LocationCard({
           <SmallButton onClick={onEdit}>✏️ تعديل</SmallButton>
           <SmallButton tone="red" onClick={onDelete}>🗑 حذف</SmallButton>
           {canRestrict ? (
-            <SmallButton tone={restricted ? "red" : "green"} onClick={onToggleRestriction}>
+            <SmallButton tone={restricted ? "redSolid" : "green"} onClick={onToggleRestriction}>
               {restricted ? "إلغاء الحظر" : "تفعيل الحظر"}
             </SmallButton>
           ) : null}
