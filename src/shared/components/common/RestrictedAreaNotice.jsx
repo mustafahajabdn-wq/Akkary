@@ -122,7 +122,7 @@ function RestrictedModal({ detail, supportNumber, onClose }) {
             fontSize: 24,
           }}
         >
-          {isReview ? "★" : "🛡️"}
+          {isReview ? "★" : "×"}
         </div>
 
         <h2
@@ -146,7 +146,7 @@ function RestrictedModal({ detail, supportNumber, onClose }) {
             marginBottom: 12,
           }}
         >
-          المنطقة: {detail?.area || "منطقة محظورة"}
+          المنطقة: {detail?.area || "×"}
         </div>
 
         <p
@@ -265,7 +265,7 @@ function ImportSummary({ importedCount, restrictedItems, onClose }) {
             نتيجة الاستيراد
           </div>
           <div style={{ marginTop: 4, fontSize: 12.5, color: "#78350F" }}>
-            تم استيراد {importedCount} إعلانًا، وتم تجاوز {restrictedItems.length} إعلانًا لوجودها ضمن مناطق محظورة.
+            تم استيراد {importedCount} إعلانًا، وتم تجاوز {restrictedItems.length} إعلانًا × لعدم إمكان نشرها في مواقعها.
           </div>
         </div>
 
@@ -364,7 +364,7 @@ export default function RestrictedAreaNotice() {
           ...items,
           {
             listing: detail.listing || {},
-            area: detail.area || "منطقة محظورة",
+            area: detail.area || "×",
           },
         ]);
       }
