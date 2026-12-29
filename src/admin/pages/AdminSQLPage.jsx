@@ -9,6 +9,7 @@ import {
   executeAdminSqlViaRpc,
   fetchSavedAdminQueries,
   installInjusticeAreas,
+  linkInjusticeAreas,
   saveAdminQuery
 } from "../services/adminService.js";
 import { C } from "../../shared/constants/colors.js";
@@ -267,6 +268,10 @@ export default function AdminSQLPage({
   const [confirmInjusticeInstall, setConfirmInjusticeInstall] = useState(false);
   const [injusticeInstallResult, setInjusticeInstallResult] = useState(null);
   const [injusticeInstallError, setInjusticeInstallError] = useState("");
+  const [linkingInjustice, setLinkingInjustice] = useState(false);
+  const [confirmInjusticeLink, setConfirmInjusticeLink] = useState(false);
+  const [injusticeLinkResult, setInjusticeLinkResult] = useState(null);
+  const [injusticeLinkError, setInjusticeLinkError] = useState("");
   const textareaRef = useRef(null);
 
   useEffect(() => {
@@ -332,6 +337,25 @@ export default function AdminSQLPage({
       );
     } finally {
       setInstallingInjustice(false);
+    }
+  }
+
+  async function runInjusticeLink() {
+    if (linkingInjustice) return;
+    setConfirmInjusticeLink(false);
+    setLinkingInjustice(true);
+    setInjusticeLinkError("");
+    setInjusticeLinkResult(null);
+    try {
+      const data = await linkInjusticeAreas();
+      if (!data || typeof data.linked !== "number") {
+        throw new Error("لم يرجع الخادم نتيجة الربط");
+      }
+      setInjusticeLinkResult(data);
+    } catch (e) {
+      setInjusticeLinkError((e && e.message) || "تعذر ربط مناطق الظلم بالمواقع");
+    } finally {
+      setLinkingInjustice(false);
     }
   }
 
@@ -577,6 +601,94 @@ export default function AdminSQLPage({
             {injusticeInstallError && (
               <div style={{ ...sx.s21, marginTop: 10, marginBottom: 0 }}>
                 ❌ {injusticeInstallError}
+              </div>
+            )}
+            <div style={{ fontSize: 12, color: DC.text3, lineHeight: 1.7, margin: "12px 0 10px" }}>
+              ربط صريح بمعرّف: كل منطقة ظلم تُربط بسجل منطقتها/حيها أو قريتها
+              المطابق بالاسم داخل المحافظة، والعناقيد الواسعة تبقى بلا رابط مع
+              سببها. إن لم توجد أعمدة الربط بعد، الصق
+              tabu-akhdar-injustice-location-links.sql وحده في Supabase أولاً ثم
+              اضغط زر الربط.
+            </div>
+            <button
+              onClick={() => {
+                setInjusticeLinkError("");
+                setInjusticeLinkResult(null);
+                setConfirmInjusticeLink(true);
+              }}
+              disabled={linkingInjustice || confirmInjusticeLink}
+              style={{
+                width: "100%",
+                padding: "11px",
+                borderRadius: 10,
+                border: "none",
+                background: linkingInjustice ? "#9CA3AF" : "#1D4ED8",
+                color: "white",
+                fontSize: 13,
+                fontWeight: 900,
+                cursor: linkingInjustice ? "default" : "pointer",
+                fontFamily: "inherit"
+              }}
+            >
+              {linkingInjustice
+                ? "⏳ جارٍ الربط والتحقق..."
+                : "🔗 ربط مناطق الظلم بالمواقع الآن"}
+            </button>
+            {confirmInjusticeLink && !linkingInjustice && (
+              <div
+                style={{
+                  marginTop: 10,
+                  background: "#FFFBEB",
+                  border: "1px solid #FDE68A",
+                  borderRadius: 10,
+                  padding: "10px 12px"
+                }}
+              >
+                <div style={{ fontSize: 12, fontWeight: 800, color: "#92400E", lineHeight: 1.7, marginBottom: 10 }}>
+                  ربط مناطق الظلم بسجلات المواقع بمعرّف صريح الآن؟
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button
+                    onClick={runInjusticeLink}
+                    disabled={linkingInjustice}
+                    style={{ flex: 1, padding: "10px", borderRadius: 10, border: "none", background: "#1D4ED8", color: "white", fontSize: 13, fontWeight: 900, cursor: "pointer", fontFamily: "inherit" }}
+                  >
+                    نعم، اربط الآن
+                  </button>
+                  <button
+                    onClick={() => setConfirmInjusticeLink(false)}
+                    disabled={linkingInjustice}
+                    style={{ flex: 1, padding: "10px", borderRadius: 10, border: `1.5px solid ${DC.border}`, background: DC.white, color: DC.text, fontSize: 13, fontWeight: 900, cursor: "pointer", fontFamily: "inherit" }}
+                  >
+                    إلغاء
+                  </button>
+                </div>
+              </div>
+            )}
+            {injusticeLinkResult && (
+              <div
+                style={{
+                  marginTop: 10,
+                  background: "#F0FDF4",
+                  border: "1px solid #BBF7D0",
+                  borderRadius: 10,
+                  padding: "10px 12px",
+                  fontSize: 12,
+                  fontWeight: 800,
+                  color: "#166534",
+                  lineHeight: 1.7
+                }}
+              >
+                ✅ تم الربط: مرتبطة {injusticeLinkResult.linked} من{" "}
+                {injusticeLinkResult.total} (مناطق/أحياء{" "}
+                {injusticeLinkResult.districtLinks}، قرى{" "}
+                {injusticeLinkResult.villageLinks})، وبلا رابط{" "}
+                {injusticeLinkResult.unlinked} عنقوداً واسعاً أو بلا سجل مطابق.
+              </div>
+            )}
+            {injusticeLinkError && (
+              <div style={{ ...sx.s21, marginTop: 10, marginBottom: 0 }}>
+                ❌ {injusticeLinkError}
               </div>
             )}
           </div>
