@@ -8,6 +8,7 @@ import {
   executeAdminSql,
   executeAdminSqlViaRpc,
   fetchSavedAdminQueries,
+  installInjusticeAreas,
   saveAdminQuery
 } from "../services/adminService.js";
 import { C } from "../../shared/constants/colors.js";
@@ -262,6 +263,9 @@ export default function AdminSQLPage({
   const [tab, setTab] = useState("editor");
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [deletingAllErrors, setDeletingAllErrors] = useState(false);
+  const [installingInjustice, setInstallingInjustice] = useState(false);
+  const [injusticeInstallResult, setInjusticeInstallResult] = useState(null);
+  const [injusticeInstallError, setInjusticeInstallError] = useState("");
   const textareaRef = useRef(null);
 
   useEffect(() => {
@@ -305,6 +309,29 @@ export default function AdminSQLPage({
     }
 
     setLoading(false);
+  }
+
+  async function runInjusticeInstall() {
+    if (
+      !window.confirm(
+        "تنفيذ جدول مناطق الظلم الآن؟ سيُنشأ الجدول وتُعبَّأ المناطق الـ210 وتُنشر بعد التحقق من العدد."
+      )
+    ) {
+      return;
+    }
+
+    setInstallingInjustice(true);
+    setInjusticeInstallError("");
+    setInjusticeInstallResult(null);
+
+    try {
+      const data = await installInjusticeAreas();
+      setInjusticeInstallResult(data);
+    } catch (e) {
+      setInjusticeInstallError(e.message || "تعذر تنفيذ جدول مناطق الظلم");
+    }
+
+    setInstallingInjustice(false);
   }
 
   async function saveQuery() {
@@ -409,6 +436,72 @@ export default function AdminSQLPage({
       </div>
 
       <div style={sx.s7}>
+        {user?.role === "admin" && (
+          <div
+            style={{
+              background: DC.white,
+              border: `1.5px solid ${DC.border}`,
+              borderRadius: 12,
+              padding: 14,
+              marginBottom: 12
+            }}
+          >
+            <div style={{ fontSize: 14, fontWeight: 900, color: DC.text, marginBottom: 4 }}>
+              🗺️ جدول مناطق الظلم الموحد
+            </div>
+            <div style={{ fontSize: 12, color: DC.text3, lineHeight: 1.7, marginBottom: 10 }}>
+              تنفيذ معدّ مسبقاً بضغطة واحدة: إنشاء الجدول وتعبئة 210 مناطق
+              (66 محظورة و144 مشبوهة) ونشرها بعد التحقق من العدد. لا حاجة
+              للصق أي SQL.
+            </div>
+            <button
+              onClick={runInjusticeInstall}
+              disabled={installingInjustice}
+              style={{
+                width: "100%",
+                padding: "11px",
+                borderRadius: 10,
+                border: "none",
+                background: installingInjustice ? "#9CA3AF" : "#15803D",
+                color: "white",
+                fontSize: 13,
+                fontWeight: 900,
+                cursor: installingInjustice ? "default" : "pointer",
+                fontFamily: "inherit"
+              }}
+            >
+              {installingInjustice
+                ? "⏳ جارٍ التنفيذ والتحقق..."
+                : "▶ تنفيذ جدول مناطق الظلم الآن"}
+            </button>
+            {injusticeInstallResult && (
+              <div
+                style={{
+                  marginTop: 10,
+                  background: "#F0FDF4",
+                  border: "1px solid #BBF7D0",
+                  borderRadius: 10,
+                  padding: "10px 12px",
+                  fontSize: 12,
+                  fontWeight: 800,
+                  color: "#166534",
+                  lineHeight: 1.7
+                }}
+              >
+                ✅ تم: المجموع {injusticeInstallResult.total}، محظورة{" "}
+                {injusticeInstallResult.banned}، مشبوهة{" "}
+                {injusticeInstallResult.review}، منشورة{" "}
+                {injusticeInstallResult.published}.
+              </div>
+            )}
+            {injusticeInstallError && (
+              <div style={{ ...sx.s21, marginTop: 10, marginBottom: 0 }}>
+                ❌ {injusticeInstallError}
+              </div>
+            )}
+          </div>
+        )}
+
         {tab === "editor" && (
           <>
             <div style={sx.s8}>
