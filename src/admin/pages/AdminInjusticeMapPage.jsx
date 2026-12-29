@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { BackButton } from "../../shared/components/common/BackButton.jsx";
-import { INJUSTICE_AREAS } from "../../shared/data/injusticeAreas.js";
+import { loadInjusticeAreas } from "../../shared/services/injusticeAreasService.js";
 import { ensureLeafletLoaded } from "../../shared/utils/leafletLoader.js";
 
 // خريطة مستقلة في الإدارة لمناطق الظلم العقاري من قائمتنا بمصادرها.
@@ -37,22 +37,40 @@ export default function AdminInjusticeMapPage({ DC }) {
   const [cat, setCat] = useState("all");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(null);
+  const [areas, setAreas] = useState([]);
+  const [areasSource, setAreasSource] = useState("");
+  const [areasLoading, setAreasLoading] = useState(true);
+
+  // المصدر الموحد: جدول injustice_areas بعد لصق SQL ونشره، وقبل ذلك
+  // ملف injusticeAreas.js احتياطاً، ويُذكر المصدر على الصفحة صراحة.
+  useEffect(() => {
+    let cancelled = false;
+    loadInjusticeAreas()
+      .then(({ areas: rows, source }) => {
+        if (cancelled) return;
+        setAreas(rows);
+        setAreasSource(source);
+      })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setAreasLoading(false); });
+    return () => { cancelled = true; };
+  }, []);
 
   const counts = useMemo(() => ({
-    banned: INJUSTICE_AREAS.filter(a => a.level === "banned").length,
-    review: INJUSTICE_AREAS.filter(a => a.level === "review").length,
-  }), []);
+    banned: areas.filter(a => a.level === "banned").length,
+    review: areas.filter(a => a.level === "review").length,
+  }), [areas]);
 
   const catCounts = useMemo(() => {
     const m = {};
-    for (const a of INJUSTICE_AREAS) m[a.category] = (m[a.category] || 0) + 1;
+    for (const a of areas) m[a.category] = (m[a.category] || 0) + 1;
     return m;
-  }, []);
+  }, [areas]);
 
-  const visible = useMemo(() => INJUSTICE_AREAS.filter(a =>
+  const visible = useMemo(() => areas.filter(a =>
     show[a.level] && (cat === "all" || a.category === cat) &&
     (!query.trim() || a.name.includes(query.trim()) || a.governorate.includes(query.trim()))
-  ), [show, cat, query]);
+  ), [areas, show, cat, query]);
 
   useEffect(() => {
     let cancelled = false;
@@ -119,6 +137,11 @@ export default function AdminInjusticeMapPage({ DC }) {
       <p style={{ margin: "0 0 12px", fontSize: 13, opacity: 0.8 }}>
         المواقع دوائر تقريبية على مستوى الحي/البلدة، ليست حدوداً قانونية دقيقة ولا حكماً قانونياً نهائياً؛
         الحسم لكل عقار بسجله وأصل أرضه.
+        {areasLoading
+          ? " جارٍ تحميل المناطق…"
+          : areasSource === "database"
+            ? " المصدر: جدول injustice_areas الموحد."
+            : " المصدر احتياطياً: ملف الخريطة، حتى يُلصق SQL الجدول الموحد ويُنشر."}
       </p>
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
@@ -145,7 +168,7 @@ export default function AdminInjusticeMapPage({ DC }) {
           style={{ border: "1px solid #6B7280", borderRadius: 999, padding: "4px 12px", fontSize: 12,
             background: cat === "all" ? "#374151" : "transparent", color: cat === "all" ? "#fff" : "#374151",
             fontWeight: 700, cursor: "pointer" }}>
-          كل الأنواع: {INJUSTICE_AREAS.length}
+          كل الأنواع: {areas.length}
         </button>
         {Object.entries(CATEGORIES).filter(([k]) => catCounts[k]).map(([k, label]) => (
           <button key={k} onClick={() => setCat(cat === k ? "all" : k)}
