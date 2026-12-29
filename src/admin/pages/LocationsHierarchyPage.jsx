@@ -275,6 +275,51 @@ export default function LocationsHierarchyPage({ DC }) {
   const [error, setError] = React.useState("");
   const [notice, setNotice] = React.useState("");
   const [form, setForm] = React.useState(() => emptyForm());
+  // مكدس الرجوع داخل التسلسل: قرية ← حي ← منطقة ← مدينة ← الصفحة السابقة
+  const backStackRef = React.useRef([]);
+  const stateRef = React.useRef({});
+  stateRef.current = { level, selectedCityId, selectedRegionId, selectedDistrictId, selectedVillageId };
+
+  function pushSnapshot() {
+    backStackRef.current.push({ ...stateRef.current });
+  }
+
+  function restoreSnapshot(snapshot) {
+    setLevel(snapshot.level);
+    setSelectedCityId(snapshot.selectedCityId);
+    setSelectedRegionId(snapshot.selectedRegionId);
+    setSelectedDistrictId(snapshot.selectedDistrictId);
+    setSelectedVillageId(snapshot.selectedVillageId);
+    setSearch("");
+    setForm(emptyForm());
+  }
+
+  function goBack() {
+    const previous = backStackRef.current.pop();
+    if (previous) {
+      restoreSnapshot(previous);
+      return;
+    }
+    if (window.history.length > 1) navigate(-1);
+    else navigate("/admin/listings");
+  }
+
+  // زر رجوع المتصفح/الهاتف: خطوة داخل التسلسل أولاً، ثم مغادرة الصفحة.
+  React.useEffect(() => {
+    window.history.pushState({ locationsHierarchy: true }, "");
+    function onPopState() {
+      const previous = backStackRef.current.pop();
+      if (previous) {
+        restoreSnapshot(previous);
+        window.history.pushState({ locationsHierarchy: true }, "");
+      } else {
+        navigate(-1);
+      }
+    }
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -449,6 +494,7 @@ export default function LocationsHierarchyPage({ DC }) {
   }
 
   function goToCities() {
+    pushSnapshot();
     setLevel("city");
     setSelectedCityId("");
     setSelectedRegionId("");
@@ -459,6 +505,7 @@ export default function LocationsHierarchyPage({ DC }) {
   }
 
   function openCity(city) {
+    pushSnapshot();
     setSelectedCityId(String(city.id));
     setSelectedRegionId("");
     setSelectedDistrictId("");
@@ -470,6 +517,7 @@ export default function LocationsHierarchyPage({ DC }) {
   }
 
   function openRegion(region) {
+    pushSnapshot();
     setSelectedCityId(String(region.city_id));
     setSelectedRegionId(String(region.id));
     setSelectedDistrictId("");
@@ -480,6 +528,7 @@ export default function LocationsHierarchyPage({ DC }) {
   }
 
   function openNeighborhood(neighborhood) {
+    pushSnapshot();
     setSelectedCityId(String(neighborhood.city_id));
     setSelectedRegionId(String(neighborhood.parent_id || ""));
     setSelectedDistrictId(String(neighborhood.id));
@@ -490,6 +539,7 @@ export default function LocationsHierarchyPage({ DC }) {
   }
 
   function openVillage(village) {
+    pushSnapshot();
     const district = districtById.get(String(village.district_id));
     if (district) {
       setSelectedCityId(String(district.city_id));
@@ -715,7 +765,7 @@ export default function LocationsHierarchyPage({ DC }) {
       <div style={S.primaryHero(C.primary)}>
         <IslamicPattern opacity={0.1} color="#FFFFFF" width={430} height={200} />
         <div style={S.absTopRight14}>
-          <BackButton onPress={() => navigate("/admin/listings")} />
+          <BackButton onPress={goBack} />
         </div>
         <div style={S.relZ1}>
           <div style={S.title20White}>🗺️ إدارة المواقع</div>
