@@ -4,7 +4,7 @@
 
 import { getSupabase } from "../../shared/services/supabaseClient.js";
 
-const VERSION = "v10";
+const VERSION = "v11";
 // ذاكرة مواقع قصيرة (ساعة) حتى ينعكس تعديل الإدارة على الزائر سريعاً.
 const GEO_CACHE_TTL_MS = 60 * 60 * 1000;
 const KEY_LOCATIONS = `geo_locations_${VERSION}`; // { cities, districts, ... }
@@ -65,8 +65,10 @@ function normalizeDistrict(row, cityName = "") {
     city_name: normalizeText(cityName || row?.cities?.name || row?.city_name),
     lat: toCoord(row?.lat),
     lng: toCoord(row?.lng),
-    is_restricted: row?.is_restricted === true,
-    is_suspicious: row?.is_suspicious === true,
+    // الحظر على أدنى مستوى فقط: المنطقة/الحي لا يُحظر كاملاً، وعلم
+    // الحظر القديم عليه يُعرض ★ مشبوهاً لا ×.
+    is_restricted: false,
+    is_suspicious: row?.is_suspicious === true || row?.is_restricted === true,
   };
 }
 
