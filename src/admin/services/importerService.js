@@ -3,7 +3,7 @@ import {
   importListingRow as importListingRowBase,
   uploadImportedImage,
 } from "./adminService.js";
-import { reportImportedListingSuccess } from "../../shared/utils/restrictedAreas.js";
+import { reportImportedListingSuccess, withAreaReview } from "../../shared/utils/restrictedAreas.js";
 import { assertListingAreaAllowedAsync } from "../../shared/services/restrictedAreaRulesService.js";
 
 export { attachImportedImages, uploadImportedImage };
@@ -17,13 +17,13 @@ function hasAreaReview(listing) {
 
 export async function importListingRow(listing) {
   // الفحص يسبق استدعاء الإدخال الفعلي، لذلك لا يصل الإعلان المحظور إلى Supabase.
-  await assertListingAreaAllowedAsync(listing, "import");
+  const review = await assertListingAreaAllowedAsync(listing, "import");
 
-  // المشبوه الموسوم area_review لا يُنشر تلقائياً مهما قال الملف:
-  // يدخل معلقاً بانتظار اعتماد الإدارة من صفحة المعلقة.
-  const areaReview = hasAreaReview(listing);
+  // المشبوه — موسوماً في الملف أو مكتشفاً من المصدر الموحد — لا يُنشر
+  // تلقائياً مهما قال الملف: يدخل معلقاً بانتظار اعتماد الإدارة.
+  const areaReview = hasAreaReview(listing) || Boolean(review);
   const row = areaReview
-    ? { ...listing, status: "active", admin_status: "pending" }
+    ? { ...withAreaReview(listing, review || { area: listing.extra_fields.area_review }), status: "active", admin_status: "pending" }
     : listing;
 
   const result = await importListingRowBase(row);
