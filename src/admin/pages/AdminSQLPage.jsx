@@ -8,6 +8,7 @@ import {
   executeAdminSql,
   executeAdminSqlViaRpc,
   fetchSavedAdminQueries,
+  applyLowestLevelBan,
   installInjusticeAreas,
   linkInjusticeAreas,
   saveAdminQuery
@@ -272,6 +273,10 @@ export default function AdminSQLPage({
   const [confirmInjusticeLink, setConfirmInjusticeLink] = useState(false);
   const [injusticeLinkResult, setInjusticeLinkResult] = useState(null);
   const [injusticeLinkError, setInjusticeLinkError] = useState("");
+  const [applyingLowest, setApplyingLowest] = useState(false);
+  const [confirmLowest, setConfirmLowest] = useState(false);
+  const [lowestResult, setLowestResult] = useState(null);
+  const [lowestError, setLowestError] = useState("");
   const textareaRef = useRef(null);
 
   useEffect(() => {
@@ -356,6 +361,23 @@ export default function AdminSQLPage({
       setInjusticeLinkError((e && e.message) || "تعذر ربط مناطق الظلم بالمواقع");
     } finally {
       setLinkingInjustice(false);
+    }
+  }
+
+  async function runLowestLevelBan() {
+    if (applyingLowest) return;
+    setConfirmLowest(false);
+    setApplyingLowest(true);
+    setLowestError("");
+    setLowestResult(null);
+    try {
+      const data = await applyLowestLevelBan();
+      if (!data || !data.after) throw new Error("لم يرجع الخادم نتيجة التطبيق");
+      setLowestResult(data);
+    } catch (e) {
+      setLowestError((e && e.message) || "تعذر تطبيق الحظر على أدنى مستوى");
+    } finally {
+      setApplyingLowest(false);
     }
   }
 
@@ -689,6 +711,48 @@ export default function AdminSQLPage({
             {injusticeLinkError && (
               <div style={{ ...sx.s21, marginTop: 10, marginBottom: 0 }}>
                 ❌ {injusticeLinkError}
+              </div>
+            )}
+            <div style={{ fontSize: 12, color: DC.text3, lineHeight: 1.7, margin: "12px 0 10px" }}>
+              الحظر على أدنى مستوى فقط: لا منطقة ولا حي محظور كاملاً، بل
+              مشبوه، والحظر في القرى / الأحياء وحدها. العناقيد تُفكك إلى
+              قراها/أحيائها المفردة، وما لا يتفكك يبقى سجل عنقود موسوماً
+              للإدارة ولا يُحظر بسببه ما حوله.
+            </div>
+            <button
+              onClick={() => { setLowestError(""); setLowestResult(null); setConfirmLowest(true); }}
+              disabled={applyingLowest || confirmLowest}
+              style={{ width: "100%", padding: "11px", borderRadius: 10, border: "none", background: applyingLowest ? "#9CA3AF" : "#B45309", color: "white", fontSize: 13, fontWeight: 900, cursor: applyingLowest ? "default" : "pointer", fontFamily: "inherit" }}
+            >
+              {applyingLowest ? "⏳ جارٍ التطبيق والتحقق..." : "⬇️ تطبيق الحظر على أدنى مستوى الآن"}
+            </button>
+            {confirmLowest && !applyingLowest && (
+              <div style={{ marginTop: 10, background: "#FFFBEB", border: "1px solid #FDE68A", borderRadius: 10, padding: "10px 12px" }}>
+                <div style={{ fontSize: 12, fontWeight: 800, color: "#92400E", lineHeight: 1.7, marginBottom: 10 }}>
+                  تطبيق الحظر على أدنى مستوى الآن؟ المناطق/الأحياء المحظورة تصير مشبوهة، والعناقيد تُفكك إلى مفرداتها المحظورة.
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button onClick={runLowestLevelBan} disabled={applyingLowest} style={{ flex: 1, padding: "10px", borderRadius: 10, border: "none", background: "#B45309", color: "white", fontSize: 13, fontWeight: 900, cursor: "pointer", fontFamily: "inherit" }}>
+                    نعم، طبّق الآن
+                  </button>
+                  <button onClick={() => setConfirmLowest(false)} disabled={applyingLowest} style={{ flex: 1, padding: "10px", borderRadius: 10, border: `1.5px solid ${DC.border}`, background: DC.white, color: DC.text, fontSize: 13, fontWeight: 900, cursor: "pointer", fontFamily: "inherit" }}>
+                    إلغاء
+                  </button>
+                </div>
+              </div>
+            )}
+            {lowestResult && (
+              <div style={{ marginTop: 10, background: "#F0FDF4", border: "1px solid #BBF7D0", borderRadius: 10, padding: "10px 12px", fontSize: 12, fontWeight: 800, color: "#166534", lineHeight: 1.7 }}>
+                ✅ تم: مناطق/أحياء محظورة {lowestResult.before.districtsRestricted} ← {lowestResult.after.districtsRestricted}،
+                مشبوهة {lowestResult.before.districtsSuspicious} ← {lowestResult.after.districtsSuspicious}،
+                قرى/أحياء {lowestResult.before.villages} ← {lowestResult.after.villages}،
+                محظورة فيها {lowestResult.before.villagesRestricted} ← {lowestResult.after.villagesRestricted}،
+                أُدخل {lowestResult.inserted} مفرداً وفُكك {lowestResult.clustersDecomposed} عنقوداً.
+              </div>
+            )}
+            {lowestError && (
+              <div style={{ ...sx.s21, marginTop: 10, marginBottom: 0 }}>
+                ❌ {lowestError}
               </div>
             )}
           </div>
