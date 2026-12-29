@@ -30,6 +30,18 @@ export function normalizeArabicText(value) {
     .toLowerCase();
 }
 
+// عنقود في أدنى مستوى: اسم يجمع أكثر من قرية/حي في سجل واحد، أو منطقة
+// ظلم واسعة بلا سجل مفرد. يُوسم للإدارة «عنقود» ولا يُحظر بسببه ما حوله:
+// الحظر على السجل نفسه بالاسم/الدائرة فقط، وما فوقه مشبوه.
+export function isClusterAreaName(name) {
+  const text = String(name || "");
+  return /[/،:]/.test(text) || /\sو(?=[\u0621-\u064A])/.test(text) || /\s–\s|\s-\s/.test(text);
+}
+
+export function isClusterInjusticeArea(area = {}) {
+  return Number(area.radius ?? area.radius_m ?? 0) > 3000 || isClusterAreaName(area.name);
+}
+
 function exactMatch(value, expected) {
   const normalizedValue = normalizeArabicText(value);
   const normalizedExpected = normalizeArabicText(expected);
@@ -254,13 +266,25 @@ export function matchInjusticeAreaLocation(area = {}, { cities = [], districts =
   if (!candidates.length) {
     return unlinked("بلا رابط: لا سجل موقع مطابق مؤكد بالاسم داخل المحافظة (عنقود واسع أو موقع بلا سجل)");
   }
-  let chosen = candidates.length === 1 ? candidates[0] : null;
+  // الحظر على أدنى مستوى فقط: منطقة ظلم محظورة لا تُربط بسجل منطقة/حي
+  // في districts أبداً، بل بسجل قرية/حي في villages، وما فوقه مشبوه.
+  const eligible = area.level === "banned"
+    ? candidates.filter((c) => c.location_type === "village")
+    : candidates;
+  if (!eligible.length) {
+    return unlinked("بلا رابط: لا سجل قرية/حي في أدنى مستوى مطابق مؤكد، والحظر لا يوضع على منطقة/حي فوقه (عنقود أو موقع بلا سجل مفرد)");
+  }
+  let chosen = eligible.length === 1 ? eligible[0] : null;
   if (!chosen) {
-    const distinctNames = new Set(candidates.map((c) => normalizeArabicText(c.location_name)));
+    const distinctNames = new Set(eligible.map((c) => normalizeArabicText(c.location_name)));
     if (distinctNames.size === 1) {
       const flag = area.level === "banned" ? "is_restricted" : "is_suspicious";
-      const flagged = candidates.filter((c) => c[flag]);
+      const flagged = eligible.filter((c) => c[flag]);
       if (flagged.length === 1) chosen = flagged[0];
+      else {
+        const villagesOnly = eligible.filter((c) => c.location_type === "village");
+        if (villagesOnly.length === 1) chosen = villagesOnly[0];
+      }
     }
   }
   if (!chosen) {
@@ -318,17 +342,10 @@ export function buildRestrictedAreaIndex({
     });
   }
 
-  const restrictedDistricts = districts
-    .filter((district) => district?.is_restricted === true)
-    .map((district) => ({
-      id: district?.id,
-      name: String(district?.name || "").trim(),
-      cityName: cityById.get(String(district?.city_id)) || "",
-      reason: String(district?.restriction_reason || "").trim(),
-      aliases: Array.isArray(district?.restricted_aliases) ? district.restricted_aliases : [],
-      level: "district",
-    }))
-    .filter((district) => district.name);
+  // الحظر على أدنى مستوى فقط (مصطفى 2026-12-29): لا مدينة ولا منطقة
+  // ولا حي في districts محظور كاملاً. علم is_restricted القديم على منطقة
+  // كعفرين أو حي كالكيلانية يُقرأ مشبوهاً، والحظر في villages وحدها.
+  const restrictedDistricts = [];
 
   const restrictedVillages = villages
     .filter((village) => village?.is_restricted === true)
@@ -348,12 +365,12 @@ export function buildRestrictedAreaIndex({
     .filter((village) => village.name);
 
   const suspiciousDistricts = districts
-    .filter((district) => district?.is_suspicious === true && district?.is_restricted !== true)
+    .filter((district) => district?.is_suspicious === true || district?.is_restricted === true)
     .map((district) => ({
       id: district?.id,
       name: String(district?.name || "").trim(),
       cityName: cityById.get(String(district?.city_id)) || "",
-      reason: String(district?.suspicion_reason || "").trim(),
+      reason: String(district?.suspicion_reason || district?.restriction_reason || "").trim(),
       aliases: [],
       level: "district",
     }))
