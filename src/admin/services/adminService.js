@@ -1401,6 +1401,15 @@ export async function linkInjusticeAreas() {
   return result?.data || result;
 }
 
+// زر الحظر على أدنى مستوى فقط: تحويل المناطق/الأحياء المحظورة لمشبوهة
+// وتفكيك العناقيد إلى قراها/أحيائها المفردة، بلا SQL من المتصفح.
+export async function applyLowestLevelBan() {
+  const result = await adminFetchJson("/api/admin/request", {
+    action: "apply_lowest_level_ban"
+  });
+  return result?.data || result;
+}
+
 export function saveAdminQuery(payload) {
   return adminPost("/rest/v1/admin_queries", payload);
 }
