@@ -7,6 +7,7 @@ import { getAnonymousDeviceId } from "../../shared/utils/deviceId.js";
 import { trackVisitorContact } from "../../shared/services/visitorAnalytics.js";
 import { expandCategoryFilterValues } from "../../shared/utils/categoryGroups.js";
 import { resolveSellerDisplay } from "../../shared/utils/sellerDisplay.js";
+import { assertListingAreaAllowedAsync } from "../../shared/services/restrictedAreaRulesService.js";
 
 function handleError(error, context) {
   if (error) {
@@ -266,6 +267,13 @@ export async function insertWantListing(payload) {
     return {
       error: new Error("Supabase not ready")
     };
+  }
+
+  // طلب الشراء/الإيجار في منطقة محظورة ممنوع كعرض البيع فيها.
+  try {
+    await assertListingAreaAllowedAsync(payload, "add");
+  } catch (error) {
+    return { error };
   }
 
   return sb
