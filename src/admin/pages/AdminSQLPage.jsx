@@ -264,6 +264,7 @@ export default function AdminSQLPage({
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [deletingAllErrors, setDeletingAllErrors] = useState(false);
   const [installingInjustice, setInstallingInjustice] = useState(false);
+  const [confirmInjusticeInstall, setConfirmInjusticeInstall] = useState(false);
   const [injusticeInstallResult, setInjusticeInstallResult] = useState(null);
   const [injusticeInstallError, setInjusticeInstallError] = useState("");
   const textareaRef = useRef(null);
@@ -312,26 +313,26 @@ export default function AdminSQLPage({
   }
 
   async function runInjusticeInstall() {
-    if (
-      !window.confirm(
-        "تنفيذ جدول مناطق الظلم الآن؟ سيُنشأ الجدول وتُعبَّأ المناطق الـ210 وتُنشر بعد التحقق من العدد."
-      )
-    ) {
-      return;
-    }
+    if (installingInjustice) return;
 
+    setConfirmInjusticeInstall(false);
     setInstallingInjustice(true);
     setInjusticeInstallError("");
     setInjusticeInstallResult(null);
 
     try {
       const data = await installInjusticeAreas();
+      if (!data || typeof data.total !== "number") {
+        throw new Error("لم يرجع الخادم نتيجة التنفيذ");
+      }
       setInjusticeInstallResult(data);
     } catch (e) {
-      setInjusticeInstallError(e.message || "تعذر تنفيذ جدول مناطق الظلم");
+      setInjusticeInstallError(
+        (e && e.message) || "تعذر تنفيذ جدول مناطق الظلم"
+      );
+    } finally {
+      setInstallingInjustice(false);
     }
-
-    setInstallingInjustice(false);
   }
 
   async function saveQuery() {
@@ -455,8 +456,12 @@ export default function AdminSQLPage({
               للصق أي SQL.
             </div>
             <button
-              onClick={runInjusticeInstall}
-              disabled={installingInjustice}
+              onClick={() => {
+                setInjusticeInstallError("");
+                setInjusticeInstallResult(null);
+                setConfirmInjusticeInstall(true);
+              }}
+              disabled={installingInjustice || confirmInjusticeInstall}
               style={{
                 width: "100%",
                 padding: "11px",
@@ -474,6 +479,81 @@ export default function AdminSQLPage({
                 ? "⏳ جارٍ التنفيذ والتحقق..."
                 : "▶ تنفيذ جدول مناطق الظلم الآن"}
             </button>
+            {confirmInjusticeInstall && !installingInjustice && (
+              <div
+                style={{
+                  marginTop: 10,
+                  background: "#FFFBEB",
+                  border: "1px solid #FDE68A",
+                  borderRadius: 10,
+                  padding: "10px 12px"
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 800,
+                    color: "#92400E",
+                    lineHeight: 1.7,
+                    marginBottom: 10
+                  }}
+                >
+                  تنفيذ جدول مناطق الظلم الآن؟ سيُنشأ الجدول وتُعبَّأ المناطق
+                  الـ210 وتُنشر بعد التحقق من العدد.
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button
+                    onClick={runInjusticeInstall}
+                    disabled={installingInjustice}
+                    style={{
+                      flex: 1,
+                      padding: "10px",
+                      borderRadius: 10,
+                      border: "none",
+                      background: "#15803D",
+                      color: "white",
+                      fontSize: 13,
+                      fontWeight: 900,
+                      cursor: "pointer",
+                      fontFamily: "inherit"
+                    }}
+                  >
+                    نعم، نفّذ الآن
+                  </button>
+                  <button
+                    onClick={() => setConfirmInjusticeInstall(false)}
+                    disabled={installingInjustice}
+                    style={{
+                      flex: 1,
+                      padding: "10px",
+                      borderRadius: 10,
+                      border: `1.5px solid ${DC.border}`,
+                      background: DC.white,
+                      color: DC.text,
+                      fontSize: 13,
+                      fontWeight: 900,
+                      cursor: "pointer",
+                      fontFamily: "inherit"
+                    }}
+                  >
+                    إلغاء
+                  </button>
+                </div>
+              </div>
+            )}
+            {installingInjustice && (
+              <div
+                style={{
+                  marginTop: 10,
+                  fontSize: 12,
+                  fontWeight: 800,
+                  color: DC.text3,
+                  lineHeight: 1.7
+                }}
+              >
+                ⏳ جارٍ إنشاء الجدول وتعبئة المناطق والتحقق من العدد...
+              </div>
+            )}
             {injusticeInstallResult && (
               <div
                 style={{
