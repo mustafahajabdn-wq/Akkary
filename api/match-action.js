@@ -1,6 +1,7 @@
 import { buildAdminHeaders, buildSupabaseUrl } from "./_lib/adminUtils.js";
 import { isValidDemandToken } from "./_lib/matchToken.js";
 import { applyMatchOptout, normalizePhone, readMatchOptouts } from "./_lib/matchOptouts.js";
+import { matchScore } from "../src/shared/utils/wantMatching.js";
 
 // روابط خيارات رسالة التطابقات: المزيد / إيقاف / احذف رقمي.
 // GET يعرض صفحة تأكيد فقط ولا ينفّذ شيئاً، حتى لا تُفعّل معاينة واتساب
@@ -99,9 +100,80 @@ async function readParams(req) {
   return Object.fromEntries(url.searchParams);
 }
 
+// مطابقة العرض مع المطلوب: لا تُعرض إلا إن فعّلت الإدارة
+// show_want_matches لحساب صاحب إعلان العرض (الافتراضي غير مفعّل،
+// وقبل لصق SQL العمود يعود معطّلاً). التحقق هنا خادمياً، ولا تُرجع
+// أي مطابقة لحساب غير مفعّل.
+const WANT_TYPE_OF_SUPPLY = {
+  sell: "want_buy", "للبيع": "want_buy",
+  rent: "want_rent", "للإيجار": "want_rent", "للايجار": "want_rent"
+};
+
+async function supplyMatches(res, listingId) {
+  const send = payload => {
+    res.statusCode = 200;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    res.end(JSON.stringify(payload));
+  };
+  const fields = "id,user_id,title,city,district,type,category,price,currency,total_area,created_at";
+  const listingRes = await fetch(
+    buildSupabaseUrl(`/rest/v1/listings?select=${fields}&id=eq.${encodeURIComponent(listingId)}&status=eq.active&admin_status=eq.approved&limit=1`),
+    { headers: buildAdminHeaders() }
+  );
+  const listings = listingRes.ok ? await listingRes.json().catch(() => []) : [];
+  const supply = Array.isArray(listings) ? listings[0] : null;
+  const wantType = supply ? WANT_TYPE_OF_SUPPLY[supply.type] : null;
+  if (!supply || !wantType || !supply.user_id || !supply.city) {
+    return send({ enabled: false, matches: [] });
+  }
+  const profileRes = await fetch(
+    buildSupabaseUrl(`/rest/v1/profiles?select=show_want_matches&id=eq.${encodeURIComponent(supply.user_id)}&limit=1`),
+    { headers: buildAdminHeaders() }
+  );
+  const profiles = profileRes.ok ? await profileRes.json().catch(() => []) : [];
+  if (!Array.isArray(profiles) || profiles[0]?.show_want_matches !== true) {
+    return send({ enabled: false, matches: [] });
+  }
+  const demands = [];
+  for (let offset = 0; offset < 3000; offset += 1000) {
+    const r = await fetch(
+      buildSupabaseUrl(`/rest/v1/listings?select=${fields}&status=eq.active&admin_status=eq.approved&city=eq.${encodeURIComponent(supply.city)}&type=eq.${wantType}&id=neq.${encodeURIComponent(supply.id)}&order=created_at.desc&offset=${offset}&limit=1000`),
+      { headers: buildAdminHeaders() }
+    );
+    const rows = r.ok ? await r.json().catch(() => []) : [];
+    if (!Array.isArray(rows) || rows.length === 0) break;
+    demands.push(...rows);
+    if (rows.length < 1000) break;
+  }
+  const matches = demands
+    .map(demand => ({ supply: demand, result: matchScore(demand, supply) }))
+    .filter(row => row.result)
+    .sort((a, b) => b.result.score - a.result.score)
+    .slice(0, 6)
+    .map(({ supply: demand, result }) => ({
+      supply: {
+        id: demand.id, title: demand.title, city: demand.city,
+        district: demand.district, type: demand.type, category: demand.category,
+        price: demand.price, currency: demand.currency, total_area: demand.total_area
+      },
+      result
+    }));
+  return send({ enabled: true, matches });
+}
+
 export default async function handler(req, res) {
   try {
     const params = await readParams(req);
+    if (String(params.a ?? "") === "supply_matches") {
+      const listingId = String(params.d ?? "").trim();
+      if (!/^\d+$/.test(listingId)) {
+        res.statusCode = 400;
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        return res.end(JSON.stringify({ enabled: false, matches: [] }));
+      }
+      return supplyMatches(res, listingId);
+    }
     const demandId = String(params.d ?? "").trim();
     const action = String(params.a ?? "").trim();
     const token = String(params.t ?? "").trim();
