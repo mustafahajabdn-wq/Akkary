@@ -206,6 +206,17 @@ export async function installInjusticeAreas({
     });
   }
 
+  // حذف المناطق التي أُزيلت من البيانات (حيازة بلا نقل ملكية) حتى لا تبقى في الجدول.
+  const existing = await supabaseRequest("/rest/v1/injustice_areas?select=slug&limit=5000");
+  const stale = (Array.isArray(existing) ? existing : []).map((r) => r.slug).filter((slug) => !expectedSlugs.has(slug));
+  for (let index = 0; index < stale.length; index += 35) {
+    const list = stale.slice(index, index + 35).map((slug) => `"${slug}"`).join(",");
+    await supabaseRequest(`/rest/v1/injustice_areas?slug=in.(${encodeURIComponent(list)})`, {
+      method: "DELETE",
+      prefer: "return=minimal",
+    });
+  }
+
   async function fetchCounts() {
     const current = await supabaseRequest(
       "/rest/v1/injustice_areas?select=slug,level,is_published&limit=5000"
@@ -400,21 +411,12 @@ export async function linkInjusticeAreas({
 // مستوى، موسوماً للإدارة في صفحة المواقع والخريطة، ولا يُحظر بسببه
 // ما حوله. التنفيذ عبر REST بمفتاح الخدمة، آمن لإعادة الضغط، بلا SQL.
 export const CLUSTER_DECOMPOSITIONS = Object.freeze([
-  { slug: "afrin", names: ["عفرين المركز"], parentDistrict: "عفرين", parentCity: "حلب" },
-  { slug: "sharran", names: ["شران"], parentDistrict: "عفرين", parentCity: "حلب" },
   { slug: "hama-old-quarters-1982", names: ["الكيلانية", "بين الحيرين", "الزنبقي", "الشرقية", "البارودية"], parentDistrict: "الكيلانية", parentCity: "حماة" },
   { slug: "fijeh", names: ["عين الفيجة", "بسيمة", "عين الخضراء"] },
   { slug: "sumariya", names: ["الزهريات"], parentDistrict: "معضمية الشام", parentCity: "ريف دمشق", clusterName: "السومرية" },
   { slug: "dahiyat-qudsaya", names: ["أبيات هيلز"], parentDistrict: "قدسيا", parentCity: "ريف دمشق", clusterName: "ضاحية قدسيا" },
-  { slug: "qamishli-khalij-masarif", names: ["حي الخليج", "حي المصارف"] },
-  { slug: "qamishli-wusta-gharbi", names: ["الحي الوسطى", "الحي الغربي"] },
-  { slug: "hasakah-shahada-mahatta", names: ["مساكن الشهداء", "مساكن المحطة", "تل عزا"], parentDistrict: "الحسكة", parentCity: "الحسكة" },
   { slug: "maizila-ghazala", names: ["معيزيلة", "غزالة شرقية"] },
   { slug: "mayadin-tammu", names: ["حي التمو", "حاوي", "المجري"] },
-  { slug: "barhaniya", names: ["البرهانية"] },
-  { slug: "suwayda-bedouin-maqwas", names: ["حي المقوس", "الحروبي", "المشورب"] },
-  { slug: "suwayda-bedouin-shahba", names: ["حي البدو", "تل لحف", "ميامس", "عفينة"] },
-  { slug: "suwayda-bedouin-villages", names: ["الثعلة", "الكفر", "سهوة بلاطة", "الرحى", "لوزة", "رجم الزيتون", "المنصورة"] },
 ]);
 
 export async function applyLowestLevelBan({
