@@ -462,3 +462,19 @@ export async function deleteStoragePathsAdmin(paths = [], bucket = "listing-imag
 
   return result;
 }
+
+export async function deleteProfileImageAdmin(userId, kind) {
+  const token = await getSessionAccessToken();
+  const response = await fetch("/api/admin/storage-delete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ action: "delete_profile_image", userId, kind })
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || result?.ok === false) {
+    const error = new Error(result?.error || "تعذر حذف الصورة");
+    error.status = response.status;
+    throw error;
+  }
+  return result;
+}
