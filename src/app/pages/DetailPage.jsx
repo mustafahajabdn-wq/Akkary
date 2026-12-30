@@ -301,6 +301,7 @@ function DetailPage({
   const [activePhone, setActivePhone] = useState(0);
   const [contactNumbersEnabled, setContactNumbersEnabled] = useState(true);
   const [wantMatchEnabled, setWantMatchEnabled] = useState(true);
+  const [supplyMatchEnabled, setSupplyMatchEnabled] = useState(true);
   const [contactSettingsLoaded, setContactSettingsLoaded] = useState(false);
 
   useEffect(() => {
@@ -309,6 +310,7 @@ function DetailPage({
       if (cancelled) return;
       setContactNumbersEnabled(String(settings?.contact_numbers_login_required ?? "true") === "true");
       setWantMatchEnabled(String(settings?.want_match_section_enabled ?? "true") !== "false");
+      setSupplyMatchEnabled(String(settings?.supply_match_section_enabled ?? "true") !== "false");
       setContactSettingsLoaded(true);
     }).catch(() => {
       if (!cancelled) { setContactNumbersEnabled(true); setContactSettingsLoaded(true); }
@@ -1262,7 +1264,7 @@ function DetailPage({
               user={user}
             />
             <PriceAnalysisSection item={item} DC={DC} />
-            <WantMatchSection item={item} DC={DC} enabled={wantMatchEnabled} />
+            <WantMatchSection item={item} DC={DC} enabled={wantMatchEnabled} supplyEnabled={supplyMatchEnabled} />
           </div>
         )}
 
