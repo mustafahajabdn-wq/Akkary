@@ -12,7 +12,7 @@ export default function HotelsPage({ DC }) {
   useEffect(() => { fetch("/api/area-page?hotels=1").then(r=>r.json()).then(setData).catch(()=>setData({enabled:true,items:[]})); }, []);
   const items = data?.items || [];
   const cities = useMemo(()=>[...new Set(items.map(i=>i.city).filter(Boolean))].sort(),[items]);
-  const shown = useMemo(()=>items.filter(i=>(!city||i.city===city)&&(!query||`${i.name} ${i.city} ${i.address}`.includes(query.trim()))),[items,city,query]);
+  const shown = useMemo(()=>items.filter(i=>(!city||i.city===city)&&(!query||`${i.name} ${i.city} ${i.address} ${(i.features||[]).join(" ")}`.includes(query.trim()))).sort((a,b)=>(b.recommendations||0)-(a.recommendations||0)),[items,city,query]);
   useEffect(()=>{
     if(!data?.enabled||!mapRef.current) return; let cancelled=false;
     ensureLeafletLoaded({addZFix:true}).then(L=>{
@@ -34,6 +34,8 @@ export default function HotelsPage({ DC }) {
     {i.priceApprox?<div>💵 السعر التقريبي: <b>{i.priceApprox}</b>{i.priceDate?` (${i.priceDate})`:""}</div>:<div>💵 السعر: غير مذكور بمصدرنا</div>}
     {i.phone?<div>📞 <a href={`tel:${i.phone.split("/")[0].trim()}`} dir="ltr">{i.phone}</a></div>:<div>📞 الهاتف: غير مذكور</div>}
     {i.stars&&<div>⭐ {i.stars} نجوم</div>}
+    {i.recommendations>0&&<div>👍 نصح به {i.recommendations} بالتعليقات</div>}
+    {(i.features||[]).length>0&&<div style={{display:"flex",gap:5,flexWrap:"wrap",marginTop:4}}>{i.features.map(f=><span key={f} style={{background:"#f3f4f6",borderRadius:999,padding:"2px 9px",fontSize:12}}>{f}</span>)}</div>}
     <div style={{opacity:.6,fontSize:12}}>المصدر: {i.source}{i.priceSource?` · السعر: ${i.priceSource}`:""}</div>
   </div>);
   if(!data) return <div style={{padding:24,textAlign:"center"}}>جارٍ تحميل الفنادق…</div>;
