@@ -136,7 +136,6 @@ function assertAllowedAdminRequest({ path, method, role, allowedPages }) {
           rpcName === "fill_missing_core_property_fields";
         const allowed =
           isFullAdmin ||
-          (isSqlRpc && hasAllowedPage(allowedPages, "adminSQL")) ||
           (isPropertyFieldsRpc && hasAllowedPage(allowedPages, "adminPropertyFields"));
         if (!allowed) fail(403, "This RPC requires elevated permissions");
       }
@@ -261,6 +260,30 @@ export default async function handler(req, res) {
   try {
     const admin = await requireAdminUser(req);
     const requestBody = await readJsonBody(req);
+
+    if (requestBody?.action === "execute_sql") {
+      const env = await assertVerifiedFullAdmin(req, admin);
+      const query = String(requestBody.query || "").trim();
+      if (!query) fail(400, "اكتب استعلام SQL أولاً");
+      const rpc = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/exec_sql`, {
+        method: "POST",
+        headers: {
+          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+          Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ query }),
+      });
+      const data = await rpc.json().catch(() => null);
+      if (!rpc.ok) {
+        const msg = extractErrorMessage(data, "تعذر تنفيذ الاستعلام");
+        if (/exec_sql|PGRST202|Could not find the function/i.test(msg + JSON.stringify(data || {}))) {
+          fail(400, "دالة التنفيذ غير مفعّلة بعد: الصق ملف tabu-akhdar-sql-executor.sql مرة واحدة في Supabase SQL Editor ثم نفّذ من هنا. الخطأ: " + msg);
+        }
+        fail(rpc.status, msg);
+      }
+      return sendJson(res, 200, { ok: true, data });
+    }
 
     if (requestBody?.action) {
       if (
