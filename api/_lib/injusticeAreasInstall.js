@@ -186,7 +186,7 @@ export async function installInjusticeAreas({
       );
     if (missing) {
       throw new Error(
-        "جدول مناطق الظلم غير موجود بعد، وإنشاؤه من التطبيق مستحيل: الصق ملف injustice-1.sql وحده في Supabase SQL Editor ثم اضغط هذا الزر مجدداً ليعبّئ الـ225 وينشرها"
+        "جدول مناطق الظلم غير موجود بعد، وإنشاؤه من التطبيق مستحيل: الصق ملف injustice-1.sql وحده في Supabase SQL Editor ثم اضغط هذا الزر مجدداً ليعبّئ المناطق وينشرها"
       );
     }
     throw probeError;
@@ -230,7 +230,7 @@ export async function installInjusticeAreas({
     !sameSet
   ) {
     throw new Error(
-      `لم يُنشر شيء: العدد الحالي total=${beforePublish.total} banned=${beforePublish.banned} review=${beforePublish.review} والمتوقع 225/66/159 بالمجموعة نفسها`
+      `لم يُنشر شيء: العدد الحالي total=${beforePublish.total} banned=${beforePublish.banned} review=${beforePublish.review} والمتوقع ${INJUSTICE_AREAS_EXPECTED.total}/${INJUSTICE_AREAS_EXPECTED.banned}/${INJUSTICE_AREAS_EXPECTED.review} بالمجموعة نفسها`
     );
   }
 
@@ -313,7 +313,7 @@ export async function linkInjusticeAreas({
 
   const [areas, cities, districts, villages] = await Promise.all([
     supabaseRequest(
-      "/rest/v1/injustice_areas?select=slug,name,governorate,level,aliases&limit=5000"
+      "/rest/v1/injustice_areas?select=slug,name,governorate,level,aliases,district_id,village_id&limit=5000"
     ),
     supabaseRequest("/rest/v1/cities?select=id,name&limit=5000"),
     supabaseRequest(
@@ -324,13 +324,24 @@ export async function linkInjusticeAreas({
     ),
   ]);
 
+  const districtIds = new Set((districts || []).map((row) => String(row.id)));
+  const villageIds = new Set((villages || []).map((row) => String(row.id)));
   const updates = (Array.isArray(areas) ? areas : []).map((area) => {
     const link = matchInjusticeAreaLocation(area, { cities, districts, villages });
+    // لا نمسح رابطاً صالحاً قائماً لمجرد أن تفكيك عنقود أضاف سجلات
+    // مفردة جعلت المطابقة بالاسم غامضة لاحقاً (هبط المرتبط 139→132).
+    const keepExisting =
+      !link.district_id &&
+      !link.village_id &&
+      ((area.district_id != null && districtIds.has(String(area.district_id))) ||
+        (area.village_id != null && villageIds.has(String(area.village_id))));
     return {
       slug: area.slug,
-      district_id: link.district_id,
-      village_id: link.village_id,
-      location_link_note: link.location_link_note,
+      district_id: keepExisting ? area.district_id : link.district_id,
+      village_id: keepExisting ? area.village_id : link.village_id,
+      location_link_note: keepExisting
+        ? "رابط صريح قائم محفوظ: المطابقة بالاسم صارت غامضة بعد تفكيك العنقود"
+        : link.location_link_note,
       updated_at: now,
     };
   });
