@@ -1,6 +1,8 @@
 // مناطق الظلم العقاري عند طابو أخضر — بيانات منظمة قابلة للدمج لاحقاً مع
 // زر «إبلاغ عن إشكال ملكية» ونظام تبليغ مفتوح المصدر.
 // level: banned = محظور موثق/مدروس، review = مشبوه يحتاج مراجعة حالة بحالة.
+// قاعدة مصطفى 2026-12-30: الحرق والتهجير والهدم وحدها لا تغيّر الملكية؛
+// بيع المالك بيته المحروق مشروع. الحظر فقط لاستيلاء/احتلال/بيع قسري/نقل ملكية بغير حق.
 // category: نوع الظلم (تنظيم/استملاك/استيلاء/غمر/أوقاف/تهجير/إصلاح زراعي-حزام/مختلط).
 // status_after_fall/restitution_status: حالة ما بعد سقوط النظام (كانون الأول 2024)
 // restored=رُدت كاملة، partially_restored=جزئياً، in_progress=جارية/متنازع عليها،
@@ -1695,7 +1697,7 @@ export const INJUSTICE_AREAS = [
     "name": "الحميدية",
     "governorate": "القنيطرة",
     "category": "displacement",
-    "level": "banned",
+    "level": "review",
     "lat": 33.17,
     "lng": 35.88,
     "radius": 1000,
@@ -1703,7 +1705,7 @@ export const INJUSTICE_AREAS = [
     "source": "منظمة العفو الدولية",
     "sourceUrl": "https://www.amnesty.ie/syria_israels_deliberate_destruction_of_civilian_homes_in_quneitra_must_be_investigated_as_war_crimes/",
     "restitution_status": "new_displacement",
-    "status_after_fall": "تهجير/هدم جديد بعد السقوط: قوات إسرائيلية أخلت وهدمت بيوتاً هنا كانون الأول 2024–2025 ووثقت العفو الدولية ذلك — يبقى محظوراً.",
+    "status_after_fall": "تهجير/هدم جديد بعد السقوط: قوات إسرائيلية أخلت وهدمت بيوتاً هنا كانون الأول 2024–2025 ووثقت العفو الدولية ذلك — مراجعة: الهدم/الإخلاء لا ينقل الملكية، يُتحقق من الشاغل والبائع.",
     "status_source": "العفو الدولية عبر Radio Free Syria — هدم القنيطرة",
     "status_source_url": "https://radiofreesyria.com/amnesty-calls-for-war-crimes-investigation-into-israeli-demolitions-in-southern-syria/",
     "status_date": "2026"
@@ -1713,7 +1715,7 @@ export const INJUSTICE_AREAS = [
     "name": "رسم الرواضي",
     "governorate": "القنيطرة",
     "category": "displacement",
-    "level": "banned",
+    "level": "review",
     "lat": 33.05,
     "lng": 35.87,
     "radius": 1000,
@@ -1721,7 +1723,7 @@ export const INJUSTICE_AREAS = [
     "source": "منظمة العفو الدولية",
     "sourceUrl": "https://www.amnesty.ie/syria_israels_deliberate_destruction_of_civilian_homes_in_quneitra_must_be_investigated_as_war_crimes/",
     "restitution_status": "new_displacement",
-    "status_after_fall": "تهجير/هدم جديد بعد السقوط: قوات إسرائيلية أخلت وهدمت بيوتاً هنا كانون الأول 2024–2025 ووثقت العفو الدولية ذلك — يبقى محظوراً.",
+    "status_after_fall": "تهجير/هدم جديد بعد السقوط: قوات إسرائيلية أخلت وهدمت بيوتاً هنا كانون الأول 2024–2025 ووثقت العفو الدولية ذلك — مراجعة: الهدم/الإخلاء لا ينقل الملكية، يُتحقق من الشاغل والبائع.",
     "status_source": "العفو الدولية عبر Radio Free Syria — هدم القنيطرة",
     "status_source_url": "https://radiofreesyria.com/amnesty-calls-for-war-crimes-investigation-into-israeli-demolitions-in-southern-syria/",
     "status_date": "2026"
@@ -1731,7 +1733,7 @@ export const INJUSTICE_AREAS = [
     "name": "الرفيد",
     "governorate": "القنيطرة",
     "category": "displacement",
-    "level": "banned",
+    "level": "review",
     "lat": 32.98,
     "lng": 35.87,
     "radius": 1000,
@@ -1739,7 +1741,7 @@ export const INJUSTICE_AREAS = [
     "source": "منظمة العفو الدولية",
     "sourceUrl": "https://www.amnesty.ie/syria_israels_deliberate_destruction_of_civilian_homes_in_quneitra_must_be_investigated_as_war_crimes/",
     "restitution_status": "new_displacement",
-    "status_after_fall": "تهجير/هدم جديد بعد السقوط: قوات إسرائيلية أخلت وهدمت بيوتاً هنا كانون الأول 2024–2025 ووثقت العفو الدولية ذلك — يبقى محظوراً.",
+    "status_after_fall": "تهجير/هدم جديد بعد السقوط: قوات إسرائيلية أخلت وهدمت بيوتاً هنا كانون الأول 2024–2025 ووثقت العفو الدولية ذلك — مراجعة: الهدم/الإخلاء لا ينقل الملكية، يُتحقق من الشاغل والبائع.",
     "status_source": "العفو الدولية عبر Radio Free Syria — هدم القنيطرة",
     "status_source_url": "https://radiofreesyria.com/amnesty-calls-for-war-crimes-investigation-into-israeli-demolitions-in-southern-syria/",
     "status_date": "2026"
@@ -5641,7 +5643,7 @@ export const INJUSTICE_AREAS = [
     "name": "قرى وأحياء الساحل المنكوبة آذار 2025 (اللاذقية وطرطوس وبانياس وجبلة والقرداحة)",
     "governorate": "اللاذقية وطرطوس",
     "category": "displacement",
-    "level": "banned",
+    "level": "review",
     "lat": 35.45,
     "lng": 35.95,
     "radius": 25000,
@@ -5649,7 +5651,7 @@ export const INJUSTICE_AREAS = [
     "source": "لجنة التحقيق الأممية — الساحل كانون الثاني–آذار 2025",
     "sourceUrl": "https://reliefweb.int/report/syrian-arab-republic/violations-against-civilians-coastal-and-western-central-syria-january-march-2025-enar",
     "restitution_status": "new_displacement",
-    "status_after_fall": "تهجير جديد بعد السقوط: لجنة التحقيق الأممية وثقت نهباً وحرقاً وتهجيراً واسعاً آذار 2025 واستمرار نهب واحتلال ممتلكات حتى آب 2025؛ لا استرداد شامل موثق — محظور كعنقود، والتحقق بالقرية.",
+    "status_after_fall": "تهجير جديد بعد السقوط: لجنة التحقيق الأممية وثقت نهباً وحرقاً وتهجيراً واسعاً آذار 2025 واستمرار نهب واحتلال ممتلكات حتى آب 2025؛ لا استرداد شامل موثق — مراجعة كعنقود: الحرق/النهب لا ينقل الملكية، يُحظر فقط عقار محتل/مستولى عليه بعينه.",
     "status_source": "لجنة التحقيق الأممية — الساحل كانون الثاني–آذار 2025",
     "status_source_url": "https://reliefweb.int/report/syrian-arab-republic/violations-against-civilians-coastal-and-western-central-syria-january-march-2025-enar",
     "status_date": "2025-08-14"
@@ -5659,7 +5661,7 @@ export const INJUSTICE_AREAS = [
     "name": "المنطقة العازلة وقرى القنيطرة ودرعا تحت الاحتلال الإسرائيلي منذ كانون الأول 2024",
     "governorate": "القنيطرة ودرعا",
     "category": "displacement",
-    "level": "banned",
+    "level": "review",
     "lat": 33.05,
     "lng": 35.85,
     "radius": 15000,
@@ -5667,7 +5669,7 @@ export const INJUSTICE_AREAS = [
     "source": "العفو الدولية عبر Radio Free Syria — هدم القنيطرة",
     "sourceUrl": "https://radiofreesyria.com/amnesty-calls-for-war-crimes-investigation-into-israeli-demolitions-in-southern-syria/",
     "restitution_status": "new_displacement",
-    "status_after_fall": "احتلال/تهجير جديد بعد السقوط منذ 8 كانون الأول 2024، هدم 23 بيتاً على الأقل حتى منتصف 2025 — محظور كعنقود.",
+    "status_after_fall": "احتلال/تهجير جديد بعد السقوط منذ 8 كانون الأول 2024، هدم 23 بيتاً على الأقل حتى منتصف 2025 — مراجعة كعنقود: الاحتلال/الهدم لا ينقل الملكية، بيع المالك مشروع ويُتحقق من إمكان التسليم.",
     "status_source": "العفو الدولية عبر Radio Free Syria — هدم القنيطرة",
     "status_source_url": "https://radiofreesyria.com/amnesty-calls-for-war-crimes-investigation-into-israeli-demolitions-in-southern-syria/",
     "status_date": "2026"
@@ -5695,7 +5697,7 @@ export const INJUSTICE_AREAS = [
     "name": "قرى السويداء الدرزية المحروقة/المهجرة تموز 2025",
     "governorate": "السويداء",
     "category": "displacement",
-    "level": "banned",
+    "level": "review",
     "lat": 32.75,
     "lng": 36.55,
     "radius": 20000,
@@ -5703,7 +5705,7 @@ export const INJUSTICE_AREAS = [
     "source": "The Truce Record — عودة السويداء 2026",
     "sourceUrl": "https://www.thetrucerecord.org/returning-to-sweida-syria-who-has-gone-home-2026",
     "restitution_status": "new_displacement",
-    "status_after_fall": "تهجير جديد بعد السقوط: نحو 155 ألفاً عاجزون عن العودة آذار 2026 وعودة محدودة (عشرات الأسر بقرى معدودة) — محظور كعنقود. السويداء مستبعدة من السحب أصلاً.",
+    "status_after_fall": "تهجير جديد بعد السقوط: نحو 155 ألفاً عاجزون عن العودة آذار 2026 وعودة محدودة (عشرات الأسر بقرى معدودة) — مراجعة كعنقود: الحرق لا ينقل الملكية، يُحظر فقط عقار مستولى عليه بعينه. السويداء مستبعدة من السحب أصلاً.",
     "status_source": "The Truce Record — عودة السويداء 2026",
     "status_source_url": "https://www.thetrucerecord.org/returning-to-sweida-syria-who-has-gone-home-2026",
     "status_date": "2026-12"
