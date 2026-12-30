@@ -38,6 +38,11 @@ export function normalizeInjusticeAreaRow(row = {}) {
     confidence: injusticeConfidence(row),
     polygon_geojson: row.polygon_geojson || row.polygon || null,
     boundary_source: String(row.boundary_source || (row.polygon_geojson ? "OpenStreetMap" : "")).trim(),
+    restitution_status: String(row.restitution_status || "unknown").trim(),
+    status_after_fall: String(row.status_after_fall || "").trim(),
+    status_source: String(row.status_source || "").trim(),
+    status_source_url: String(row.status_source_url || "").trim(),
+    status_date: String(row.status_date || "").trim(),
   };
   if (!area.aliases.length) area.aliases = injusticeAreaAliases(area);
   return area;
@@ -62,7 +67,7 @@ async function fetchPublishedAreas() {
     "slug,name,governorate,level,lat,lng,radius_m,category,reason,source,source_url,aliases";
   // أعمدة الرابط الصريح بعد لصق SQL الربط؛ قبلها تُقرأ الأعمدة القديمة.
   let { data, error } = await query(
-    `${base},district_id,village_id,location_link_note,confidence,polygon_geojson,boundary_source,district:districts(name),village:villages(name)`
+    `${base},district_id,village_id,location_link_note,confidence,polygon_geojson,boundary_source,restitution_status,status_after_fall,status_source,status_source_url,status_date,district:districts(name),village:villages(name)`
   );
   if (error) ({ data, error } = await query(
     `${base},district_id,village_id,location_link_note,district:districts(name),village:villages(name)`
@@ -77,6 +82,11 @@ async function fetchPublishedAreas() {
       polygon_geojson: row.polygon_geojson || fb.polygon_geojson || fb.polygon || null,
       boundary_source: row.boundary_source || fb.boundary_source || "",
       confidence: row.confidence || fb.confidence,
+      restitution_status: row.restitution_status || fb.restitution_status,
+      status_after_fall: row.status_after_fall || fb.status_after_fall,
+      status_source: row.status_source || fb.status_source,
+      status_source_url: row.status_source_url || fb.status_source_url,
+      status_date: row.status_date || fb.status_date,
     });
   }).filter((area) => area.name);
   return rows.length ? rows : null;
