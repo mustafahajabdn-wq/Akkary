@@ -134,4 +134,29 @@ assert.equal(want.comparisonReason, "want_budget");
 assert.equal(want.median, 1100);
 assert.equal(analyzePrice({ ...base, type: "unknown" }, []), null);
 
+// الفئة بمجموعتها: شقة تقارن ببيت/منزل، لا بمحل أو أرض أو بيت عربي
+const apartmentGroup = analyzePrice(base, [
+  sample(2, 1000, { category: "بيت" }),
+  sample(3, 1100, { category: "منزل" }),
+  sample(4, 1200),
+  sample(5, 100, { category: "محل تجاري" }),
+  sample(6, 100, { category: "أرض" }),
+  sample(7, 100, { category: "بيت عربي" }),
+]);
+assert.equal(apartmentGroup.count, 3);
+assert.equal(apartmentGroup.median, 1100);
+assert.equal(apartmentGroup.category, "شقة/بيت");
+
+// محل تجاري يقارن بمحل، لا بشقة
+const shopGroup = analyzePrice({ ...base, category: "محل تجاري" }, [
+  sample(2, 2000, { category: "محل" }),
+  sample(3, 2100, { category: "محل تجاري" }),
+  sample(4, 2200, { category: "محل" }),
+  sample(5, 100, { category: "شقة" }),
+  sample(6, 100, { category: "أرض" }),
+]);
+assert.equal(shopGroup.count, 3);
+assert.equal(shopGroup.median, 2100);
+assert.equal(shopGroup.category, "محل");
+
 console.log("price-analysis tests passed");
