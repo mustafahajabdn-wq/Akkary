@@ -10,10 +10,11 @@ import { formatListingPrice } from "../../shared/utils/listingFormatters.js";
 // إلا إن فعّلت الإدارة خيار اتجاهه المنفصل لحساب صاحب الإعلان
 // (الافتراضي غير مفعّل)، والتحقق والجلب خادمياً عبر /api/match-action
 // حتى لا تظهر المطابقات لحساب غير مفعّل أو قبل لصق SQL.
-// إعداد want_match_section_enabled العام يبقى بوابة إضافية لقسم الطلب.
+// المفتاحان العامان للموقع كله بوابة إضافية لكل اتجاه: want_match_section_enabled
+// للطلب وsupply_match_section_enabled للعرض؛ إطفاء العام يخفي قسمه مهما كان خيار اليوزر.
 // لا تُجلب ولا تُعرض أي بيانات إدارية: لا هواتف ولا روابط مجموعات
 // ولا extra_fields؛ الجلب مقيد بالحقول العامة للإعلان فقط.
-export default function WantMatchSection({ item, DC, enabled = true }) {
+export default function WantMatchSection({ item, DC, enabled = true, supplyEnabled = true }) {
   if (!DC) DC = C;
   const [matches, setMatches] = useState(null); // null = جارٍ التحميل
   const isWant = isWantListingType(item?.type);
@@ -21,7 +22,7 @@ export default function WantMatchSection({ item, DC, enabled = true }) {
   const [matchEnabled, setMatchEnabled] = useState(false);
 
   useEffect(() => {
-    if (!item?.id || (!isSupply && !isWant) || (isWant && !enabled)) {
+    if (!item?.id || (!isSupply && !isWant) || (isWant && !enabled) || (isSupply && !supplyEnabled)) {
       setMatchEnabled(false);
       setMatches([]);
       return;
@@ -37,7 +38,7 @@ export default function WantMatchSection({ item, DC, enabled = true }) {
       })
       .catch(() => { if (!cancelled) { setMatchEnabled(false); setMatches([]); } });
     return () => { cancelled = true; };
-  }, [enabled, isSupply, isWant, item?.id]);
+  }, [enabled, supplyEnabled, isSupply, isWant, item?.id]);
 
   if (!matchEnabled) return null;
 
