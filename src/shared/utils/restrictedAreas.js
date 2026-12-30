@@ -215,6 +215,12 @@ function sharedInjusticeAliases(areas) {
   const shared = new Set(
     [...byAlias.entries()].filter(([, govs]) => govs.size > 1).map(([alias]) => alias)
   );
+  // أسماء أماكن معروفة التكرار في سوريا ولو بقيت منطقة واحدة منها في
+  // الخريطة بعد حذف أخرى (حسينية وادي بردى ليست حسينية دمشق): الاسم
+  // وحده لا يحسم، يلزمه سياق محافظة أو قرب إحداثيات.
+  for (const name of ["الحسينية", "الحميدية", "المرجة", "الرميلة", "الكورنيش الجنوبي"]) {
+    shared.add(normalizeArabicText(name));
+  }
   sharedAliasCache.set(list, shared);
   return shared;
 }
