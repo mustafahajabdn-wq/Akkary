@@ -17,6 +17,7 @@ const LEVELS = {
 };
 
 const CONFIDENCE = { high: "ثقة عالية", medium: "ثقة متوسطة", low: "ثقة منخفضة" };
+const RESTITUTION = { restored: "✅ رُدت لأصحابها كاملة", partially_restored: "🟢 رُدت جزئياً", in_progress: "🔄 استرداد جارٍ/متنازع عليه", blocked: "⛔ الاسترداد معطّل", new_displacement: "🔴 تهجير جديد بعد السقوط", unknown: "❔ لا دليل خاص بعد السقوط" };
 const CATEGORIES = {
   regulation: "تنظيم مرسوم 66 / قانون 10",
   expropriation: "استملاك",
@@ -40,6 +41,7 @@ export default function AdminInjusticeMapPage({ DC }) {
   const [show, setShow] = useState({ banned: true, review: true });
   const [cat, setCat] = useState("all");
   const [conf, setConf] = useState("all");
+  const [rest, setRest] = useState("all");
   const [maint, setMaint] = useState("");
   const [reports, setReports] = useState([]);
   const [query, setQuery] = useState("");
@@ -82,9 +84,9 @@ export default function AdminInjusticeMapPage({ DC }) {
 
   const visible = useMemo(() => areas.filter(a =>
     show[a.level] && (cat === "all" || a.category === cat) &&
-    (conf === "all" || a.confidence === conf) &&
+    (conf === "all" || a.confidence === conf) && (rest === "all" || a.restitution_status === rest) &&
     (!query.trim() || a.name.includes(query.trim()) || a.governorate.includes(query.trim()))
-  ), [areas, show, cat, query]);
+  ), [areas, show, cat, conf, rest, query]);
 
   useEffect(() => {
     let cancelled = false;
@@ -116,7 +118,7 @@ export default function AdminInjusticeMapPage({ DC }) {
       circle.bindPopup(
         `<div dir="rtl" style="font-family:inherit;min-width:200px">` +
         `<b>${esc(a.name)}</b>${isClusterInjusticeArea(a) ? " — عنقود" : ""}<br/>${esc(a.governorate)} — ${esc(LEVELS[a.level].label)} — ${esc(CATEGORIES[a.category] || a.category)}<br/>` +
-        `<span>${esc(a.reason)}</span><br/>` +
+        `<span>${esc(a.reason)}</span><br/>` + (a.status_after_fall ? `<span><b>${esc(RESTITUTION[a.restitution_status] || a.restitution_status)}</b> — ${esc(a.status_after_fall)}</span><br/>` : "") +
         `<span>درجة الثقة: ${esc(CONFIDENCE[a.confidence] || a.confidence || "—")} — ${a.polygon_geojson ? "حدود مضلع من OpenStreetMap (حدود المكان، ليست حداً قانونياً للظلم)" : "دائرة تقريبية"}</span><br/>` +
         ((a.district_id != null || a.village_id != null)
           ? `<span>🔗 مرتبطة بمعرّف بسجل موقع: ${esc(a.linkedName || "")} (${a.district_id != null ? "منطقة/حي" : "قرية"} #${esc(a.district_id ?? a.village_id)})</span><br/>`
@@ -208,6 +210,14 @@ export default function AdminInjusticeMapPage({ DC }) {
           </button>
         ))}
       </div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
+        <button onClick={() => setRest("all")} style={{ border: "1px solid #6B7280", borderRadius: 999, padding: "4px 12px", fontSize: 12, background: rest === "all" ? "#374151" : "transparent", color: rest === "all" ? "#fff" : "#374151", fontWeight: 700, cursor: "pointer" }}>حالة ما بعد السقوط: الكل</button>
+        {Object.entries(RESTITUTION).map(([k, label]) => (
+          <button key={k} onClick={() => setRest(rest === k ? "all" : k)} style={{ border: "1px solid #6B7280", borderRadius: 999, padding: "4px 12px", fontSize: 12, background: rest === k ? "#374151" : "transparent", color: rest === k ? "#fff" : "#374151", fontWeight: 700, cursor: "pointer" }}>
+            {label}: {areas.filter(a => a.restitution_status === k).length}
+          </button>
+        ))}
+      </div>
       <div style={card}>
         <b>صيانة الخريطة والربط والحظر الأدنى</b>
         <div style={{ fontSize: 12, opacity: 0.85, margin: "6px 0" }}>
@@ -232,6 +242,7 @@ export default function AdminInjusticeMapPage({ DC }) {
         <div style={card}>
           <b>{selected.name}</b>{isClusterInjusticeArea(selected) ? " — عنقود" : ""} — {selected.governorate} — {LEVELS[selected.level].label} — {CATEGORIES[selected.category] || selected.category}
           <div style={{ fontSize: 13, marginTop: 6 }}>{selected.reason}</div>
+          {selected.status_after_fall && <div style={{ fontSize: 13, marginTop: 6 }}><b>{RESTITUTION[selected.restitution_status] || selected.restitution_status}</b> — {selected.status_after_fall} {selected.status_source_url ? <a href={selected.status_source_url} target="_blank" rel="noreferrer">({selected.status_source}، {selected.status_date})</a> : null}</div>}
           <div style={{ fontSize: 13, marginTop: 6 }}>درجة الثقة: {CONFIDENCE[selected.confidence] || selected.confidence || "—"} — {selected.polygon_geojson ? `حدود مضلع (${selected.boundary_source || "OpenStreetMap"})، حدود مكان لا حد قانوني للظلم` : "دائرة تقريبية"}</div>
           <div style={{ fontSize: 13, marginTop: 6 }}>
             {selected.district_id != null || selected.village_id != null
