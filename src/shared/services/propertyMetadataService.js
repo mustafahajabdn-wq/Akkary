@@ -58,10 +58,6 @@ export async function fetchListingsSampleColumns() {
     }
   } catch {}
 
-  try {
-    const { data, error } = await sb.from("listings").select("*").limit(1);
-    if (!error && data?.[0]) return Object.keys(data[0]);
-  } catch {}
-
+  // لا select("*") احتياطياً: كان يجلب صف إعلان كاملاً بـextra_fields الإداري.
   return FALLBACK_LISTING_COLUMNS;
 }
