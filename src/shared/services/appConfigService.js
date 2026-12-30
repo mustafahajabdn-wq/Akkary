@@ -68,7 +68,7 @@ function readLocalSettingsCache() {
     if (!parsed?.data || !isFresh(parsed?.ts)) return null;
 
     return {
-      data: parsed.data,
+      data: pickKeys(parsed.data, PUBLIC_SETTING_KEYS),
       ts: parsed.ts,
     };
   } catch {
@@ -101,20 +101,36 @@ function setSettingsCache(data, ts = now()) {
   }
 }
 
+// مفاتيح عامة فقط تصل للزائر؛ مفاتيح الإدارة (استثمار/أجهزة مالك/إيقافات)
+// لا تُجلب هنا أبداً وتُقرأ عبر واجهة الإدارة المحمية.
+export const PUBLIC_SETTING_KEYS = [
+  "ads_enabled","ads_interval","ads_card_size","app_name_ar","app_name_en",
+  "auth_methods","card_show_seller_name","card_show_price_on_contact","card_show_time_ago",
+  "contact_numbers_login_required","featured_count","force_cache_version",
+  "listing_duration_sell","listing_duration_rent","listing_duration_want_buy","listing_duration_want_rent",
+  "maintenance","max_images","max_listings_individual","max_listings_office","max_video_size_mb",
+  "meta_pixel_enabled","meta_pixel_id","role_permissions","support_email","support_whatsapp",
+  "supply_match_section_enabled","tagline_ar","tagline_en",
+  "track_contact_click","track_page_view","track_property_view","track_search",
+  "visitor_presence_enabled","want_auto_approve","want_match_section_enabled",
+  "whatsapp_offer","whatsapp_request"
+];
+
 async function fetchAllAppSettingsFromDB() {
   const sb = getSupabase();
   if (!sb) return {};
 
   const { data, error } = await sb
     .from("app_settings")
-    .select("key,value");
+    .select("key,value")
+    .in("key", PUBLIC_SETTING_KEYS);
 
   if (error) {
     console.warn("Failed to load app settings:", error);
     return appSettingsCache || readLocalSettingsCache()?.data || {};
   }
 
-  return rowsToMap(data || []);
+  return pickKeys(rowsToMap(data || []), PUBLIC_SETTING_KEYS);
 }
 
 /**
