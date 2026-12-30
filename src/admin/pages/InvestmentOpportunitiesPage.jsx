@@ -496,7 +496,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
       const score = g => (optouts.more_requests?.[String(g.demand.id)] ? 1000 : 0) + (normalizeSentEntry(sentMatches[String(g.demand.id)]).supplyIds.length ? 0 : 500) + g.best;
       return score(b) - score(a);
     });
-    const opportunities = findOpportunities(listings.filter(phoneAllowed), reviews);
+    const opportunities = findOpportunities(listings, reviews);
     return { groups, opportunities };
   }, [listings, phoneAllowed, reviews, optouts, sentMatches]);
 
