@@ -624,6 +624,7 @@ function OwnershipReportModal({
   const [reportType, setReportType] = useState("");
   const [description, setDescription] = useState("");
   const [contactPhone, setContactPhone] = useState("");
+  const [areaName, setAreaName] = useState("");
   const [done, setDone] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -648,7 +649,8 @@ function OwnershipReportModal({
           listing_id: itemId,
           report_type: reportType,
           description: description.trim(),
-          contact_phone: contactPhone.trim()
+          contact_phone: contactPhone.trim(),
+          area_name: areaName.trim()
         })
       });
       const data = await response.json().catch(() => null);
@@ -719,6 +721,9 @@ function OwnershipReportModal({
           style={M.textarea(DC, 70)}
         />
 
+        <div style={labelStyle}>اسم منطقة الظلم إن عرفته (اختياري)</div>
+        <input value={areaName} onChange={e => setAreaName(e.target.value)} maxLength={200}
+          placeholder="مثال: ماروتا، مزة 86، أراضي أوقاف..." aria-label="اسم منطقة الظلم" style={M.input(DC)} />
         <div style={labelStyle}>رقم تواصل (اختياري)</div>
         <input
           value={contactPhone}
