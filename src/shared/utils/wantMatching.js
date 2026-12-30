@@ -173,4 +173,16 @@ function isShowWantMatchesEnabled(profile, expectedWant = false) {
   return profile?.show_want_matches === true;
 }
 
-export { norm, words, textOf, includesAny, safeObject, areaOf, transactionOf, assetTypeOf, matchScore, matchCounterpartTypes, isWantListingType, isShowWantMatchesEnabled };
+// المفتاحان العامان للموقع كله، منفصلان لكل اتجاه والافتراضي مفعّل
+// (حتى يعمل خيار اليوزر)؛ إطفاء العام يخفي المطابقة مهما كان خيار اليوزر.
+// يقبل خريطة إعدادات أو صفوف app_settings.
+const GLOBAL_MATCH_KEYS = { want: "want_match_section_enabled", supply: "supply_match_section_enabled" };
+function isGlobalMatchEnabled(settings, expectedWant = false) {
+  const key = expectedWant ? GLOBAL_MATCH_KEYS.want : GLOBAL_MATCH_KEYS.supply;
+  let value;
+  if (Array.isArray(settings)) value = settings.find(row => row?.key === key)?.value;
+  else value = settings?.[key];
+  return String(value ?? "true") !== "false";
+}
+
+export { norm, words, textOf, includesAny, safeObject, areaOf, transactionOf, assetTypeOf, matchScore, matchCounterpartTypes, isWantListingType, isShowWantMatchesEnabled, isGlobalMatchEnabled, GLOBAL_MATCH_KEYS };
