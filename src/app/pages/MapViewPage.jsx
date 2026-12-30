@@ -151,10 +151,10 @@ function getAreaValue(row) {
       row?.total_area ??
       row?.land_area ??
       row?.build_area ??
-      row?.extra_fields?.net_area ??
-      row?.extra_fields?.total_area ??
-      row?.extra_fields?.land_area ??
-      row?.extra_fields?.build_area,
+      row?.extra_net_area ??
+      row?.extra_total_area ??
+      row?.extra_land_area ??
+      row?.extra_build_area,
     0
   );
 }
@@ -377,7 +377,7 @@ async function fetchMapListingsInBounds({ bounds, ...ctx }) {
   const listQuery = buildBoundsQuery(sb, bounds, ctx, `
       id, user_id, title, price, currency, type, category, city, district, village,
       rooms, beds, floor, net_area, total_area, land_area, build_area, facade,
-      map_lat, map_lng, lat, lng, location_accuracy, geo_source, extra_fields,
+      map_lat, map_lng, lat, lng, location_accuracy, geo_source, extra_net_area:extra_fields->>net_area, extra_total_area:extra_fields->>total_area, extra_land_area:extra_fields->>land_area, extra_build_area:extra_fields->>build_area,
       condition, finishing, heating, elevator, parking, furnished, ownership,
       facing_dir, total_floors, created_at, expires_at,
       profiles(id,name,avatar_url,verified,account_type)
