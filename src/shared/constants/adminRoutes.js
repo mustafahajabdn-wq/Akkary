@@ -30,6 +30,7 @@ export const adminRoutePaths = {
   adminPropertyFields: "/admin/property-fields",
   adminSQL: "/admin/sql",
   adminNeighborhoods: "/admin/neighborhoods",
+  adminHotels: "/admin/hotels",
 };
 
 export const adminDynamicRoutes = [
