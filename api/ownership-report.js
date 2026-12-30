@@ -6,6 +6,8 @@ import {
   readJsonBody,
   sendJson,
 } from "./_lib/adminUtils.js";
+import { INJUSTICE_AREAS } from "../src/shared/data/injusticeAreas.js";
+import { findInjusticeAreaStatus } from "./_lib/injusticeAreasLogic.js";
 
 // بلاغ إشكال ملكية في منطقة الإعلان، من زر «⚖️ إبلاغ عن إشكال ملكية
 // في المنطقة» في صفحة التفاصيل. الكتابة خادمياً بمفتاح service_role
@@ -90,6 +92,7 @@ export default async function handler(req, res) {
     const reportType = String(body.report_type ?? "").trim();
     const description = String(body.description ?? "").trim().slice(0, 1000);
     const contactRaw = String(body.contact_phone ?? "").trim();
+    const areaNameInput = String(body.area_name ?? "").trim().slice(0, 200);
     const contactPhone = contactRaw ? normalizePhone(contactRaw) : "";
 
     if (!/^\d+$/.test(listingId) || !REPORT_TYPES.has(reportType)) {
@@ -103,7 +106,7 @@ export default async function handler(req, res) {
     }
 
     const listingResult = await supabase(
-      `/rest/v1/listings?select=id,city,district,admin_status&id=eq.${encodeURIComponent(listingId)}&limit=1`
+      `/rest/v1/listings?select=id,city,district,village,location_detail,lat,lng,map_lat,map_lng,admin_status&id=eq.${encodeURIComponent(listingId)}&limit=1`
     );
     const listing = Array.isArray(listingResult.data) ? listingResult.data[0] : null;
     if (!listingResult.ok || !listing) {
@@ -158,10 +161,17 @@ export default async function handler(req, res) {
       });
     }
 
-    const insert = await supabase("/rest/v1/ownership_reports", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Prefer: "return=representation" },
-      body: JSON.stringify({
+    // دمج البلاغ مع خريطة الظلم: المنطقة تُحسم خادمياً من موقع الإعلان
+    // وإحداثياته، أو من اسم منطقة كتبه المبلّغ وطابق منطقة معروفة.
+    let matchedArea = findInjusticeAreaStatus(listing, INJUSTICE_AREAS);
+    if ((!matchedArea || matchedArea.status === "clean") && areaNameInput) {
+      const byName = INJUSTICE_AREAS.find((a) =>
+        a.name.includes(areaNameInput) || areaNameInput.includes(a.name.split("/")[0].trim()));
+      if (byName) matchedArea = { status: byName.level, area: byName.name, slug: byName.id };
+    }
+    const areaSlug = matchedArea && matchedArea.status !== "clean" ? (matchedArea.slug || "") : "";
+    const areaName = areaSlug ? matchedArea.area : (areaNameInput || "");
+    const insertBody = {
         listing_id: Number(listingId),
         city: listing.city || null,
         district: listing.district || null,
@@ -170,8 +180,25 @@ export default async function handler(req, res) {
         contact_phone: contactPhone || null,
         status: "new",
         reporter_ip_hash: hash || null,
-      }),
+        injustice_area_slug: areaSlug || null,
+        injustice_area_name: areaName || null,
+        village: listing.village || null,
+        lat: listing.lat ?? listing.map_lat ?? null,
+        lng: listing.lng ?? listing.map_lng ?? null,
+      };
+    let insert = await supabase("/rest/v1/ownership_reports", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Prefer: "return=representation" },
+      body: JSON.stringify(insertBody),
     });
+    if (!insert.ok && /injustice_area|village|lat|lng|schema cache|column/i.test(JSON.stringify(insert.data || ""))) {
+      const { injustice_area_slug, injustice_area_name, village, lat, lng, ...legacy } = insertBody;
+      insert = await supabase("/rest/v1/ownership_reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Prefer: "return=representation" },
+        body: JSON.stringify(legacy),
+      });
+    }
     if (!insert.ok) {
       if (tableMissing(insert)) {
         return sendJson(res, 503, { ok: false, message: NOT_READY_MESSAGE });
@@ -197,6 +224,8 @@ export default async function handler(req, res) {
       ok: true,
       message: "تم إرسال بلاغ إشكال الملكية، وسيُراجع من الإدارة. شكراً لك.",
       hidden,
+      injustice_area_slug: areaSlug || null,
+      injustice_area_name: areaName || null,
     });
   } catch {
     return sendJson(res, 500, {
