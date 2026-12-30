@@ -1406,12 +1406,11 @@ export function fetchSavedAdminQueries() {
 }
 
 export async function executeAdminSql(query) {
-  return adminInvokeRpc("exec_sql", {
+  const result = await adminFetchJson("/api/admin/request", {
+    action: "execute_sql",
     query
-  }, {
-    fallback: null,
-    throwOnError: true
   });
+  return result?.data ?? result;
 }
 
 export async function executeAdminSqlViaRpc(query) {
