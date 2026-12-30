@@ -686,7 +686,7 @@ async function handleNeighborhoodsRequest(req, res) {
     const enabled = String(settingMap.neighborhood_map_enabled ?? "true") !== "false";
     let overrides = {};
     try { overrides = JSON.parse(settingMap.neighborhood_overrides || "{}") || {}; } catch { overrides = {}; }
-    if (!enabled) return send(200, { ok: true, enabled: false, items: [] });
+    // عند الإخفاء تُرجع البيانات مع enabled=false حتى تستطيع الإدارة التحرير، والصفحة العامة تخفيها.
 
     const cityName = new Map(cities.map((c) => [c.id, c.name]));
     const districtById = new Map(districts.map((d) => [d.id, d]));
@@ -800,7 +800,7 @@ async function handleNeighborhoodsRequest(req, res) {
     ].filter(Boolean).sort((a, b) => b.score - a.score);
 
     return send(200, {
-      ok: true, enabled: true, items,
+      ok: true, enabled, items,
       note: "مؤشر من بيانات مفتوحة وإعلانات الموقع، لا حكم نهائي على الحي",
       generatedAt: new Date().toISOString(),
     }, "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800");
