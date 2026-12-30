@@ -1362,32 +1362,41 @@ export async function setProfileImageBan(userId, banned, bannedBy = null, reason
   return fetchProfileImageBan(userId);
 }
 
-// إظهار تطابق العرض مع المطلوب: حقل في profiles، الافتراضي غير
-// مفعّل. قبل لصق SQL تعود ready=false ولا يظهر شيء للزوار.
+// إظهار التطابق: خياران منفصلان لكل حساب، كل واحد ميزة، والافتراضي
+// غير مفعّل. قبل لصق SQL تعود ready=false ولا يظهر شيء للزوار.
+const MATCH_TOGGLE_FIELDS = {
+  supply: "show_supply_want_matches",
+  want: "show_want_supply_matches",
+};
 function isMissingSupplyMatchColumnError(error) {
   const text = String(error?.message || error || "");
-  return /show_want_matches|42703|does not exist|Could not find/i.test(text);
+  return /show_(supply_want|want_supply|want)_matches|42703|does not exist|Could not find/i.test(text);
 }
-
 export async function fetchSupplyWantMatch(userId) {
   try {
     const rows = await adminGet(
-      `/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=show_want_matches,show_want_matches_at,show_want_matches_by`,
+      `/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=show_supply_want_matches,show_want_supply_matches`,
       []
     );
     const row = Array.isArray(rows) ? rows[0] || null : null;
-    return { ready: true, enabled: Boolean(row?.show_want_matches), row };
+    return {
+      ready: true,
+      supply: Boolean(row?.show_supply_want_matches),
+      want: Boolean(row?.show_want_supply_matches),
+      row,
+    };
   } catch (error) {
-    if (isMissingSupplyMatchColumnError(error)) return { ready: false, enabled: false, row: null };
+    if (isMissingSupplyMatchColumnError(error)) return { ready: false, supply: false, want: false, row: null };
     throw error;
   }
 }
-
-export async function setSupplyWantMatch(userId, enabled, changedBy = null) {
+export async function setSupplyWantMatch(userId, kind, enabled, changedBy = null) {
+  const field = MATCH_TOGGLE_FIELDS[kind];
+  if (!field) throw new Error("unknown match toggle");
   await patchAdminUserProfile(userId, {
-    show_want_matches: Boolean(enabled),
-    show_want_matches_at: new Date().toISOString(),
-    show_want_matches_by: changedBy || null,
+    [field]: Boolean(enabled),
+    [`${field}_at`]: new Date().toISOString(),
+    [`${field}_by`]: changedBy || null,
   });
   return fetchSupplyWantMatch(userId);
 }
