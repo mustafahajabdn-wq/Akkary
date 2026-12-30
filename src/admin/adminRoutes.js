@@ -3,7 +3,7 @@
 export const adminPageRoutes = [
   { path: "dashboard", pageName: "adminDashboard", component: "AdminDashboard" },
   { path: "visitors", pageName: "adminVisitors", component: "AdminVisitorsPage" },
-  { path: "injustice-map", pageName: "adminInjusticeMap", component: "AdminInjusticeMapPage" },
+  { path: "injustice-map", pageName: "adminInjusticeMap", component: "UnifiedLocationsPage", initialTab: "map" },
   { path: "users", pageName: "adminUsers", component: "AdminUsers" },
   { path: "advertiser-phones", pageName: "adminAdvertiserPhones", component: "AdminAdvertiserPhonesPage" },
   { path: "advertiser-access", pageName: "adminAdvertiserAccess", component: "AdminAdvertiserAccessPage" },
@@ -14,7 +14,7 @@ export const adminPageRoutes = [
   { path: "ownership-reports", pageName: "adminOwnershipReports", component: "AdminOwnershipReportsPage" },
   { path: "support", pageName: "adminSupport", component: "AdminSupportPage" },
   { path: "stories", pageName: "adminStories", component: "AdminStoriesPage" },
-  { path: "restricted-areas", pageName: "adminListings", component: "RestrictedAreasPage" },
+  { path: "restricted-areas", pageName: "adminListings", component: "UnifiedLocationsPage", initialTab: "hierarchy" },
   { path: "reports", pageName: "adminReports", component: "AdminReports" },
   { path: "broadcast", pageName: "adminBroadcast", component: "AdminBroadcast" },
   { path: "settings", pageName: "adminSettings", component: "AdminSettings" },
