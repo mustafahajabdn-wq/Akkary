@@ -1,7 +1,7 @@
 import { buildAdminHeaders, buildSupabaseUrl } from "./_lib/adminUtils.js";
 import { isValidDemandToken } from "./_lib/matchToken.js";
 import { applyMatchOptout, normalizePhone, readMatchOptouts } from "./_lib/matchOptouts.js";
-import { matchScore, matchCounterpartTypes, isWantListingType, isShowWantMatchesEnabled } from "../src/shared/utils/wantMatching.js";
+import { matchScore, matchCounterpartTypes, isWantListingType, isShowWantMatchesEnabled, isGlobalMatchEnabled } from "../src/shared/utils/wantMatching.js";
 
 // روابط خيارات رسالة التطابقات: المزيد / إيقاف / احذف رقمي.
 // GET يعرض صفحة تأكيد فقط ولا ينفّذ شيئاً، حتى لا تُفعّل معاينة واتساب
@@ -104,6 +104,8 @@ async function readParams(req) {
 // لا تُعرض إلا إن فعّلت الإدارة خيار اتجاهها لحساب صاحب الإعلان:
 // العرض show_supply_want_matches والطلب show_want_supply_matches،
 // منفصلين والافتراضي غير مفعّل (قبل لصق SQL يعود للقديم إن وُجد).
+// وفوقهما المفتاحان العامان للموقع كله (want/supply_match_section_enabled،
+// الافتراضي مفعّل): إطفاء العام يخفي المطابقة خادمياً مهما كان خيار اليوزر.
 // التحقق هنا خادمياً، ولا تُرجع أي مطابقة لحساب غير مفعّل.
 async function listingMatches(res, listingId, expectedWant) {
   const send = payload => {
@@ -121,6 +123,14 @@ async function listingMatches(res, listingId, expectedWant) {
   const listing = Array.isArray(listings) ? listings[0] : null;
   const counterpartTypes = listing ? matchCounterpartTypes(listing.type) : null;
   if (!listing || !counterpartTypes || isWantListingType(listing.type) !== expectedWant || !listing.user_id || !listing.city) {
+    return send({ enabled: false, matches: [] });
+  }
+  const settingsRes = await fetch(
+    buildSupabaseUrl(`/rest/v1/app_settings?select=key,value&key=in.("want_match_section_enabled","supply_match_section_enabled")`),
+    { headers: buildAdminHeaders() }
+  ).catch(() => null);
+  const settingRows = settingsRes?.ok ? await settingsRes.json().catch(() => []) : [];
+  if (!isGlobalMatchEnabled(settingRows, expectedWant)) {
     return send({ enabled: false, matches: [] });
   }
   let profileRes = await fetch(
