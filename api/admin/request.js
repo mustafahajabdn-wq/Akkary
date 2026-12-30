@@ -30,6 +30,7 @@ const ALLOWED_REST_TABLES = new Set([
   "listings",
   "match_optouts",
   "ownership_reports",
+  "poi_places",
   "messages",
   "notifications",
   "profiles",
@@ -183,6 +184,10 @@ function assertAllowedAdminRequest({ path, method, role, allowedPages }) {
       if (upperMethod !== "GET") {
         fail(405, "Visitor analytics are read-only");
       }
+    }
+    // خدمات الخريطة: الاستيراد الشهري للمدير الكامل فقط.
+    if (tableName === "poi_places" && !isFullAdmin) {
+      fail(403, "POI places require a full admin role");
     }
     // مناطق الظلم الموحدة: قراءة للإدارة، والكتابة للمدير الكامل فقط.
     if (tableName === "injustice_areas" && upperMethod !== "GET" && !isFullAdmin) {
