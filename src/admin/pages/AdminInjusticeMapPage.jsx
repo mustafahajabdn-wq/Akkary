@@ -39,12 +39,18 @@ function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-export default function AdminInjusticeMapPage({ DC, embedded = false, active = true, onSelectArea, focusRequest, onStats, externalQuery }) {
+export default function AdminInjusticeMapPage({ DC, embedded = false, active = true, onSelectArea, focusRequest, onStats, externalQuery, externalLevel }) {
   const mapRef = useRef(null);
   const mapInst = useRef(null);
   const layerRef = useRef(null);
   const circlesRef = useRef(new Map());
   const [show, setShow] = useState({ banned: true, review: true });
+  // فلتر المستوى الموحد من الصفحة المتكاملة: الكل/محظورة/مشبوهة.
+  useEffect(() => {
+    if (externalLevel === "banned") setShow({ banned: true, review: false });
+    else if (externalLevel === "review") setShow({ banned: false, review: true });
+    else if (externalLevel === "all") setShow({ banned: true, review: true });
+  }, [externalLevel]);
   const [cat, setCat] = useState("all");
   const [conf, setConf] = useState("all");
   const [rest, setRest] = useState("all");
@@ -101,7 +107,7 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
     let cancelled = false;
     ensureLeafletLoaded({ addZFix: true }).then(L => {
       if (cancelled || !mapRef.current || mapInst.current) return;
-      const map = L.map(mapRef.current, { scrollWheelZoom: false, touchZoom: true, zoomControl: true }).setView([35.0, 38.3], 6);
+      const map = L.map(mapRef.current, { scrollWheelZoom: false, touchZoom: true, zoomControl: true, preferCanvas: true }).setView([35.0, 38.3], 6);
       map.scrollWheelZoom.disable();
       L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19, attribution: "&copy; OpenStreetMap",
