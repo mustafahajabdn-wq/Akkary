@@ -1448,6 +1448,38 @@ export async function applyLowestLevelBan() {
   return result?.data || result;
 }
 
+
+// استيراد خدمات الخريطة (poi_places) من ملف الجمع الشهري المضغوط
+// public/poi-syria.json.gz (OSM + HOTOSM/HDX، سكربت collect-poi-syria).
+// دفعات upsert على dedupe_key ثم حذف ما لم يعد في الجمع الجديد.
+export async function importPoiPlaces(onProgress) {
+  const res = await fetch(`/poi-syria.json.gz?v=${Date.now()}`);
+  if (!res.ok || !res.body) throw new Error("تعذر جلب ملف خدمات الخريطة");
+  let text;
+  if (typeof DecompressionStream !== "undefined") {
+    text = await new Response(
+      res.body.pipeThrough(new DecompressionStream("gzip"))
+    ).text();
+  } else {
+    throw new Error("المتصفح لا يدعم فك ضغط الملف، جرّب متصفحاً أحدث");
+  }
+  const { meta, rows } = JSON.parse(text);
+  if (!Array.isArray(rows) || !rows.length) throw new Error("ملف خدمات الخريطة فارغ");
+  for (let i = 0; i < rows.length; i += 500) {
+    await adminPost(
+      "/rest/v1/poi_places?on_conflict=dedupe_key",
+      rows.slice(i, i + 500),
+      { prefer: "resolution=merge-duplicates,return=minimal" }
+    );
+    onProgress?.(Math.min(i + 500, rows.length), rows.length);
+  }
+  await adminDelete(
+    `/rest/v1/poi_places?collected_at=lt.${encodeURIComponent(meta.collected_at)}`
+  );
+  const total = await adminCount("/rest/v1/poi_places?select=id");
+  return { meta, total };
+}
+
 export function saveAdminQuery(payload) {
   return adminPost("/rest/v1/admin_queries", payload);
 }
