@@ -226,7 +226,20 @@ function listingCoords(listing = {}) {
   return { lat, lng };
 }
 
+// قاعدة مصطفى 2026-12-30: المرصد السوري (syriahr) لا يُعتمد وحده أبداً للحظر؛
+// مصدره الوحيد/الأساسي يخفض الثقة إلى low (ومتوسطة كحد أقصى إن بقي محظوراً
+// بتأكيد آخر)، ولا يرفع منطقة إلى محظورة بلا مصدر مستقل.
+export function isSohRSoleSource(area = {}) {
+  const src = String(area.source || "");
+  const url = String(area.sourceUrl || area.source_url || "");
+  if (!/syriahr\.com/.test(url) && !src.includes("المرصد السوري")) return false;
+  // مصدر مستقل مذكور قبل المرصد أو برابط غيره = ليس وحيداً
+  if (url && !/syriahr\.com/.test(url)) return false;
+  const others = src.split(/[؛;]/).map((s) => s.trim()).filter((s) => s && !s.includes("المرصد السوري"));
+  return others.length === 0;
+}
 export function injusticeConfidence(area = {}) {
+  if (isSohRSoleSource(area)) return area.level === "banned" ? "medium" : "low";
   if (["high","medium","low"].includes(area.confidence)) return area.confidence;
   const text = `${area.reason || ""} ${area.source || ""}`;
   if (!area.sourceUrl && !area.source_url) return "low";
