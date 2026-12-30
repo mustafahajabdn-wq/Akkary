@@ -1,0 +1,43 @@
+{
+  "collected_at": "2026-12-30T08:28:30.901Z",
+  "total": 16531,
+  "by_category": {
+    "hospital": 934,
+    "kindergarten": 89,
+    "market": 1697,
+    "mosque": 2721,
+    "park": 1683,
+    "pharmacy": 1963,
+    "restaurant": 2602,
+    "school": 4842
+  },
+  "by_source": {
+    "osm+hotosm": 12057,
+    "osm": 4432,
+    "hotosm": 42
+  },
+  "named": 11295,
+  "duplicates_merged": 25843,
+  "rejected_outside_syria": 0,
+  "sources": {
+    "osm": {
+      "dataset_date": "2026-12-30",
+      "license": "ODbL",
+      "url": "https://www.openstreetmap.org/copyright"
+    },
+    "hotosm": {
+      "dataset_dates": {
+        "education": "2026-12-02",
+        "health": "2026-12-02",
+        "poi": "2026-12-02"
+      },
+      "license": "ODbL",
+      "url": "https://data.humdata.org/organization/hot"
+    },
+    "boundary": {
+      "dataset_date": "2026-12-18",
+      "license": "CC BY-IGO",
+      "url": "https://data.humdata.org/dataset/cod-ab-syr"
+    }
+  }
+}
