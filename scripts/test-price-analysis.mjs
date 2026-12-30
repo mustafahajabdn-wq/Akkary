@@ -98,7 +98,40 @@ assert.equal(insufficient.insufficient, true);
 assert.equal(insufficient.count, 2);
 assert.equal(insufficient.district, "جنوب الملعب");
 assert.equal(analyzePrice(base, []).count, 0);
-assert.equal(analyzePrice({ ...base, district: "" }, [sample(2, 1), sample(3, 2), sample(4, 3)]), null);
-assert.equal(analyzePrice({ ...base, type: "want_buy" }, []), null);
+const missingDistrict = analyzePrice({ ...base, district: "" }, [sample(2, 1000), sample(3, 1100), sample(4, 1200)]);
+assert.equal(missingDistrict.unavailable, true);
+assert.deepEqual(missingDistrict.missing, ["district"]);
+
+// بلا سعر: الوسيط والنطاق التقديري يظهران والمقارنة معطّلة
+const unpriced = analyzePrice({ ...base, price: 0 }, [sample(2, 1000), sample(3, 1100), sample(4, 1200)]);
+assert.equal(unpriced.comparisonAvailable, false);
+assert.equal(unpriced.comparisonReason, "no_price");
+assert.equal(unpriced.diffPct, null);
+assert.equal(unpriced.median, 1100);
+assert.equal(unpriced.estimatedPrice, 110000);
+assert.equal(unpriced.estimatedMin, 100000);
+assert.equal(unpriced.estimatedMax, 120000);
+
+// بلا سعر وعيّنات الحي بالليرة فقط: تُختار عملة العيّنات الكافية
+const unpricedSyp = analyzePrice({ ...base, price: 0 }, [
+  sample(2, 100000, { currency: "SYP" }),
+  sample(3, 110000, { currency: "SYP" }),
+  sample(4, 120000, { currency: "SYP" }),
+]);
+assert.equal(unpricedSyp.currency, "SYP");
+assert.equal(unpricedSyp.median, 110000);
+
+// بسعر وبلا مساحة: الوسيط يظهر ولا تقدير لمساحة مجهولة
+const noArea = analyzePrice({ ...base, total_area: 0 }, [sample(2, 1000), sample(3, 1100), sample(4, 1200)]);
+assert.equal(noArea.comparisonReason, "no_area");
+assert.equal(noArea.median, 1100);
+assert.equal(noArea.estimatedPrice, null);
+
+// طلب شراء: وسيط سوق البيع وتقدير، والميزانية لا تُعامل كسعر عرض
+const want = analyzePrice({ ...base, type: "want_buy" }, [sample(2, 1000), sample(3, 1100), sample(4, 1200)]);
+assert.equal(want.isWant, true);
+assert.equal(want.comparisonReason, "want_budget");
+assert.equal(want.median, 1100);
+assert.equal(analyzePrice({ ...base, type: "unknown" }, []), null);
 
 console.log("price-analysis tests passed");

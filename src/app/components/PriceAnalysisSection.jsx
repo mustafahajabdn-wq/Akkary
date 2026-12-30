@@ -14,16 +14,23 @@ import {
 // قسم «تحليل السعر» تحت الأسئلة في تبويبة الأسئلة بصفحة الإعلان:
 // سعر متر الإعلان مقابل وسيط عيّنات من الحي نفسه، مقسمة بحسب الموقع
 // (شارع رئيسي/فرعي/خلفي) لأن بيتاً على الشارع لا يقارن ببيت خلفي.
-// عند قلة عيّنات الحي عن 3 يبقى ظاهراً غير فعّال مع ذكر ذلك،
-// ويُخفى فقط عند عدم أهلية الإعلان أو تعذر الجلب.
+// يبقى ظاهراً لكل إعلان: بلا سعر يعرض وسيط الحي ونطاقاً تقديرياً
+// لمساحته مع تعطيل المقارنة، وعند قلة العيّنات أو نقص البيانات أو
+// تعذر الجلب يبقى ظاهراً غير فعّال مع ذكر السبب.
 export default function PriceAnalysisSection({ item, DC }) {
   if (!DC) DC = C;
   const eligibility = priceAnalysisEligibility(item);
   const [analysis, setAnalysis] = useState(null);
+  const [loadState, setLoadState] = useState("loading");
 
   useEffect(() => {
     setAnalysis(null);
-    if (!eligibility) return;
+    if (!eligibility || eligibility.missing.length) {
+      setLoadState("ready");
+      if (eligibility) setAnalysis(analyzePrice(item, []));
+      return;
+    }
+    setLoadState("loading");
     let cancelled = false;
     fetchPriceAnalysisSamples({
       city: item.city,
@@ -31,62 +38,90 @@ export default function PriceAnalysisSection({ item, DC }) {
       typeVariants: LISTING_TYPE_VARIANTS[eligibility.typeKey],
     })
       .then(samples => {
-        if (!cancelled) setAnalysis(analyzePrice(item, samples));
+        if (!cancelled) {
+          setAnalysis(analyzePrice(item, samples));
+          setLoadState("ready");
+        }
       })
       .catch(() => {
-        if (!cancelled) setAnalysis(null);
+        if (!cancelled) setLoadState("error");
       });
     return () => { cancelled = true; };
     // item يتغير مرجعه مع تحديثات الصفحة؛ الجلب على هوية الإعلان وحقوله المؤثرة فقط.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item?.id, item?.city, item?.district, item?.category, item?.type, item?.price, item?.currency, item?.total_area, item?.net_area, item?.land_area]);
 
-  if (!eligibility || !analysis) return null;
+  const shell = (badge, body) => (
+    <div
+      aria-disabled="true"
+      style={{
+        ...S.card(DC, { padding: 14, marginTop: 10, marginBottom: 0 }),
+        opacity: 0.75,
+      }}
+    >
+      <div style={{ ...S.centerBetween, gap: 8, marginBottom: 8 }}>
+        <div style={{ fontSize: 15, fontWeight: 800, color: DC.text }}>{"تحليل السعر 📊"}</div>
+        <span
+          style={{
+            fontSize: 11,
+            fontWeight: 800,
+            color: DC.text2,
+            background: DC.neutralSoft,
+            borderRadius: 20,
+            padding: "3px 10px",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {badge}
+        </span>
+      </div>
+      <div style={{ fontSize: 12, color: DC.text2, lineHeight: 1.8 }}>{body}</div>
+    </div>
+  );
+
+  if (!eligibility) {
+    return shell("غير فعّال", "نوع هذا الإعلان غير مصنّف بيعاً أو إيجاراً أو طلباً، فلا يمكن اختيار عيّنات مقارنة له بعد.");
+  }
+  if (loadState === "loading" || !analysis) {
+    return shell("جارٍ التحميل", "جارٍ حساب وسيط سعر المتر في الحي…");
+  }
+  if (loadState === "error") {
+    return shell("غير فعّال", "تعذّر جلب عيّنات الحي الآن. أعد فتح الإعلان للمحاولة مجدداً.");
+  }
+  if (analysis.unavailable) {
+    const missingLabels = { city: "المدينة", district: "الحي", category: "نوع العقار" };
+    const missing = analysis.missing.map(key => missingLabels[key]).join(" و");
+    return shell(
+      "غير فعّال",
+      `ينقص الإعلان تحديد ${missing}، فلا يمكن حساب وسيط حي موثوق له بعد.`
+    );
+  }
 
   // عيّنات الحي أقل من 3: القسم ظاهر لكن غير فعّال، مع ذكر السبب.
   if (analysis.insufficient) {
-    return (
-      <div
-        aria-disabled="true"
-        style={{
-          ...S.card(DC, { padding: 14, marginTop: 10, marginBottom: 0 }),
-          opacity: 0.65,
-        }}
-      >
-        <div style={{ ...S.centerBetween, gap: 8, marginBottom: 8 }}>
-          <div style={{ fontSize: 15, fontWeight: 800, color: DC.text }}>{"تحليل السعر 📊"}</div>
-          <span
-            style={{
-              fontSize: 11,
-              fontWeight: 800,
-              color: DC.text2,
-              background: DC.neutralSoft,
-              borderRadius: 20,
-              padding: "3px 10px",
-              whiteSpace: "nowrap",
-            }}
-          >
-            غير فعّال
-          </span>
-        </div>
-        <div style={{ fontSize: 12, color: DC.text2, lineHeight: 1.8 }}>
-          عيّنات {analysis.district} أقل من 3 (المتوفرة {analysis.count})،
-          فلا يمكن حساب متوسط موثوق لسعر المتر بعد. يفعّل تلقائياً عند توفر
-          3 إعلانات مقارنة فأكثر في الحي.
-        </div>
-      </div>
+    return shell(
+      "غير فعّال",
+      <>
+        عيّنات {analysis.district} أقل من 3 (المتوفرة {analysis.count})،
+        فلا يمكن حساب متوسط موثوق لسعر المتر بعد. يفعّل تلقائياً عند توفر
+        3 إعلانات مقارنة فأكثر في الحي.
+        {analysis.comparisonReason === "no_price" && " وسعر هذا الإعلان غير مذكور، فالمقارنة معطّلة أيضاً."}
+      </>
     );
   }
 
   const { currency, typeKey } = analysis;
-  const diffRounded = Math.round(Math.abs(analysis.diffPct));
-  const isCheaper = analysis.diffPct < -0.5;
-  const isPricier = analysis.diffPct > 0.5;
-  const diffLabel = isCheaper
-    ? `أرخص من الوسيط ${diffRounded}٪`
-    : isPricier
-      ? `أغلى من الوسيط ${diffRounded}٪`
-      : "قريب من الوسيط";
+  const comparisonAvailable = analysis.comparisonAvailable && analysis.diffPct !== null;
+  const diffRounded = comparisonAvailable ? Math.round(Math.abs(analysis.diffPct)) : 0;
+  const isCheaper = comparisonAvailable && analysis.diffPct < -0.5;
+  const isPricier = comparisonAvailable && analysis.diffPct > 0.5;
+  const diffLabel = !comparisonAvailable
+    ? "المقارنة غير فعّالة"
+    : isCheaper
+      ? `أرخص من الوسيط ${diffRounded}٪`
+      : isPricier
+        ? `أغلى من الوسيط ${diffRounded}٪`
+        : "قريب من الوسيط";
   const diffStyle = {
     fontSize: 11,
     fontWeight: 800,
@@ -103,7 +138,7 @@ export default function PriceAnalysisSection({ item, DC }) {
 
   // موضع سعر المتر داخل النطاق، من اليمين (الأدنى) إلى اليسار (الأعلى).
   const rangeSpan = analysis.max - analysis.min;
-  const ownPos = rangeSpan > 0
+  const ownPos = comparisonAvailable && rangeSpan > 0
     ? Math.min(100, Math.max(0, ((analysis.ownPerMeter - analysis.min) / rangeSpan) * 100))
     : null;
   const medianPos = rangeSpan > 0
@@ -177,7 +212,15 @@ export default function PriceAnalysisSection({ item, DC }) {
 
       <div style={sx.row}>
         <span style={sx.label}>سعر متر هذا الإعلان</span>
-        <span style={sx.value}>{formatPerMeter(analysis.ownPerMeter, currency, typeKey)}</span>
+        <span style={sx.value}>
+          {comparisonAvailable
+            ? formatPerMeter(analysis.ownPerMeter, currency, typeKey)
+            : analysis.comparisonReason === "no_price"
+              ? "السعر غير مذكور"
+              : analysis.comparisonReason === "no_area"
+                ? "المساحة غير مذكورة"
+                : "ميزانية طلب لا سعر عرض"}
+        </span>
       </div>
       <div style={sx.row}>
         <span style={sx.label}>وسيط سعر المتر ({scopeLabel})</span>
@@ -193,19 +236,35 @@ export default function PriceAnalysisSection({ item, DC }) {
         <span style={sx.label}>عدد العيّنات المقارنة</span>
         <span style={sx.value}>{analysis.count}</span>
       </div>
-      <div style={sx.rowLast}>
-        <span style={sx.label}>سعر تقريبي بوسيط الحي لمساحته</span>
-        <span style={sx.value}>
-          {formatMoney(analysis.estimatedPrice, currency)}
-          {typeKey === "rent" ? "/شهر" : ""}
-        </span>
-      </div>
+      {analysis.estimatedPrice !== null ? (
+        <>
+          <div style={sx.row}>
+            <span style={sx.label}>تقدير بوسيط الحي لمساحته</span>
+            <span style={sx.value}>
+              {formatMoney(analysis.estimatedPrice, currency)}
+              {typeKey === "rent" ? "/شهر" : ""}
+            </span>
+          </div>
+          <div style={sx.rowLast}>
+            <span style={sx.label}>النطاق التقديري لمساحته</span>
+            <span style={sx.value}>
+              {formatMoney(analysis.estimatedMin, currency)} – {formatMoney(analysis.estimatedMax, currency)}
+              {typeKey === "rent" ? "/شهر" : ""}
+            </span>
+          </div>
+        </>
+      ) : (
+        <div style={sx.rowLast}>
+          <span style={sx.label}>التقدير لمساحته</span>
+          <span style={sx.value}>المساحة غير مذكورة</span>
+        </div>
+      )}
 
-      {ownPos !== null && (
+      {medianPos !== null && (
         <div style={sx.barWrap}>
           <div style={sx.bar}>
             <span style={{ ...sx.medianMark, right: `${medianPos}%` }} />
-            <span style={{ ...sx.ownMark, right: `${ownPos}%` }} />
+            {ownPos !== null && <span style={{ ...sx.ownMark, right: `${ownPos}%` }} />}
           </div>
           <div style={sx.barLabels}>
             <span>الأدنى {formatPerMeter(analysis.min, currency, typeKey)}</span>
@@ -226,6 +285,7 @@ export default function PriceAnalysisSection({ item, DC }) {
         مقارنة بإعلانات {analysis.category} {typeKey === "rent" ? "للإيجار" : "للبيع"} النشطة في{" "}
         {analysis.district}، بعد استبعاد الأسعار الشاذة. الأسعار المعلنة لا أسعار البيع الفعلية،
         ويبقى الفرق بحسب الشارع والإكساء والطابق.
+        {!comparisonAvailable && " التقدير أعلاه من وسيط الحي ونطاقه، وليس سعر هذا الإعلان."}
       </div>
     </div>
   );

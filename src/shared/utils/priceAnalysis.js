@@ -10,7 +10,9 @@
 //   لمتوسط الحي العام مع تنبيه «عيّنات قليلة»، وإن قلّ العام عن 3
 //   لا حساب أصلاً، لكن القسم يبقى ظاهراً غير فعّال مع ذكر ذلك وعدد
 //   العيّنات المتوفرة (insufficient) بدل إخفائه.
-// - إعلانات الطلب (want_buy/want_rent) خارج التحليل: سعرها ميزانية لا عرض.
+// - يظهر القسم لكل إعلان، حتى بلا سعر أو مساحة أو عيّنات كافية؛ عندها
+//   تُعرض بيانات الحي المتاحة وتُعطّل المقارنة مع ذكر السبب. إعلانات
+//   الطلب تُقارن بسوق العرض المقابل، لكن ميزانيتها لا تُعامل كسعر عرض.
 
 export const MIN_PRICE_SAMPLES = 3;
 
@@ -183,38 +185,46 @@ function summarize(values) {
   };
 }
 
-// أهلية الإعلان للتحليل من حقوله وحده، قبل أي جلب.
+// سياق الإعلان للتحليل من حقوله وحده، قبل أي جلب. لا يشترط سعراً
+// أو مساحة: غيابهما يعطّل المقارنة فقط، ولا يخفي القسم أو وسيط الحي.
 export function priceAnalysisEligibility(item) {
-  const typeKey = listingTypeKey(item);
-  if (typeKey !== "sell" && typeKey !== "rent") return null;
-  const ownPerMeter = pricePerMeter(item);
-  if (!ownPerMeter) return null;
-  if (!String(item?.city || "").trim() || !String(item?.district || "").trim()) return null;
-  if (!String(item?.category || "").trim()) return null;
+  const rawTypeKey = listingTypeKey(item);
+  if (!rawTypeKey) return null;
+  const isWant = rawTypeKey === "want";
+  const normalizedType = normalizeArabicText(item?.type);
+  const typeKey = isWant
+    ? (normalizedType.includes("rent") || normalizedType.includes("ايجار") ? "rent" : "sell")
+    : rawTypeKey;
+  const ownPrice = listingPrice(item);
+  const ownArea = listingArea(item);
+  const ownPerMeter = !isWant && ownPrice > 0 && ownArea > 0 ? ownPrice / ownArea : null;
+  const missing = [];
+  if (!String(item?.city || "").trim()) missing.push("city");
+  if (!String(item?.district || "").trim()) missing.push("district");
+  if (!String(item?.category || "").trim()) missing.push("category");
   return {
     typeKey,
+    isWant,
     currency: listingCurrencyKey(item),
+    ownPrice,
     ownPerMeter,
-    ownArea: listingArea(item),
+    ownArea,
     locationClass: listingLocationClass(item),
+    missing,
+    comparisonAvailable: Boolean(ownPerMeter),
+    comparisonReason: isWant ? "want_budget" : ownPrice <= 0 ? "no_price" : ownArea <= 0 ? "no_area" : null,
   };
 }
 
-// samples: إعلانات عامة الحقول من المدينة نفسها (الجلب في listingService).
-// هنا تُصفّى بدقة: النوع والفئة والعملة والحي، ويُستبعد الإعلان نفسه.
-export function analyzePrice(item, samples) {
-  const eligibility = priceAnalysisEligibility(item);
-  if (!eligibility || !Array.isArray(samples)) return null;
-
+function districtRows(item, samples, eligibility, currency) {
   const district = normalizeArabicText(item.district);
   const city = normalizeArabicText(item.city);
   const category = normalizeArabicText(item.category);
-
   const rows = [];
   for (const sample of samples) {
     if (!sample || String(sample.id) === String(item.id)) continue;
     if (listingTypeKey(sample) !== eligibility.typeKey) continue;
-    if (listingCurrencyKey(sample) !== eligibility.currency) continue;
+    if (listingCurrencyKey(sample) !== currency) continue;
     if (normalizeArabicText(sample.city) !== city) continue;
     if (normalizeArabicText(sample.district) !== district) continue;
     if (normalizeArabicText(sample.category) !== category) continue;
@@ -222,17 +232,43 @@ export function analyzePrice(item, samples) {
     if (!perMeter) continue;
     rows.push({ perMeter, locationClass: listingLocationClass(sample) });
   }
+  return rows;
+}
 
-  const general = summarize(rows.map(row => row.perMeter));
+// samples: إعلانات عامة الحقول من المدينة نفسها (الجلب في listingService).
+// هنا تُصفّى بدقة: النوع والفئة والعملة والحي، ويُستبعد الإعلان نفسه.
+// بلا سعر معلن نختار عملة العيّنات الكافية في الحي (المذكورة أولاً إن
+// كفت)، حتى يظهر الوسيط والتقدير بدل قسم فارغ.
+export function analyzePrice(item, samples) {
+  const eligibility = priceAnalysisEligibility(item);
+  if (!eligibility || !Array.isArray(samples)) return null;
+  const base = {
+    ...eligibility,
+    district: String(item.district || "").trim(),
+    category: String(item.category || "").trim(),
+    city: String(item.city || "").trim(),
+  };
+  if (eligibility.missing.length) {
+    return { ...base, unavailable: true, insufficient: true, count: 0 };
+  }
+
+  const currencies = eligibility.comparisonAvailable
+    ? [eligibility.currency]
+    : [...new Set([eligibility.currency, "USD", "SYP"])];
+  const candidates = currencies.map(currency => {
+    const rows = districtRows(item, samples, eligibility, currency);
+    return { currency, rows, general: summarize(rows.map(row => row.perMeter)) };
+  });
+  const chosen = candidates.find(candidate => candidate.general)
+    || candidates.sort((a, b) => b.rows.length - a.rows.length)[0];
+  const { rows, general } = chosen;
+
   if (!general) {
-    // عيّنات الحي الصالحة أقل من الحد الأدنى: لا وسيط موثوق، لكن
-    // النتيجة تُعاد موسومة ليظهر القسم غير فعّال مع ذكر السبب والعدد.
     return {
-      ...eligibility,
+      ...base,
+      currency: chosen.currency,
       insufficient: true,
       count: trimPriceOutliers(rows.map(row => row.perMeter)).length,
-      district: String(item.district).trim(),
-      category: String(item.category).trim(),
     };
   }
 
@@ -248,14 +284,16 @@ export function analyzePrice(item, samples) {
       summary = classSummary;
       scope = "class";
     } else {
-      // فئة موقع الإعلان معروفة لكن عيّناتها قليلة: متوسط الحي مع تنبيه.
       fewSamples = true;
     }
   }
 
-  const diffPct = ((eligibility.ownPerMeter - summary.median) / summary.median) * 100;
+  const diffPct = eligibility.ownPerMeter
+    ? ((eligibility.ownPerMeter - summary.median) / summary.median) * 100
+    : null;
   return {
-    ...eligibility,
+    ...base,
+    currency: chosen.currency,
     scope,
     fewSamples,
     count: summary.count,
@@ -263,9 +301,9 @@ export function analyzePrice(item, samples) {
     min: summary.min,
     max: summary.max,
     diffPct,
-    estimatedPrice: summary.median * eligibility.ownArea,
-    district: String(item.district).trim(),
-    category: String(item.category).trim(),
+    estimatedPrice: eligibility.ownArea > 0 ? summary.median * eligibility.ownArea : null,
+    estimatedMin: eligibility.ownArea > 0 ? summary.min * eligibility.ownArea : null,
+    estimatedMax: eligibility.ownArea > 0 ? summary.max * eligibility.ownArea : null,
   };
 }
 
