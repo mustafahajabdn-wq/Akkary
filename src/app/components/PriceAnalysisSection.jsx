@@ -14,7 +14,8 @@ import {
 // قسم «تحليل السعر» تحت الأسئلة في تبويبة الأسئلة بصفحة الإعلان:
 // سعر متر الإعلان مقابل وسيط عيّنات من الحي نفسه، مقسمة بحسب الموقع
 // (شارع رئيسي/فرعي/خلفي) لأن بيتاً على الشارع لا يقارن ببيت خلفي.
-// يُخفى كلياً عند نقص البيانات أو تعذر الجلب، فلا يظهر قسم فارغ.
+// عند قلة عيّنات الحي عن 3 يبقى ظاهراً غير فعّال مع ذكر ذلك،
+// ويُخفى فقط عند عدم أهلية الإعلان أو تعذر الجلب.
 export default function PriceAnalysisSection({ item, DC }) {
   if (!DC) DC = C;
   const eligibility = priceAnalysisEligibility(item);
@@ -41,6 +42,41 @@ export default function PriceAnalysisSection({ item, DC }) {
   }, [item?.id, item?.city, item?.district, item?.category, item?.type, item?.price, item?.currency, item?.total_area, item?.net_area, item?.land_area]);
 
   if (!eligibility || !analysis) return null;
+
+  // عيّنات الحي أقل من 3: القسم ظاهر لكن غير فعّال، مع ذكر السبب.
+  if (analysis.insufficient) {
+    return (
+      <div
+        aria-disabled="true"
+        style={{
+          ...S.card(DC, { padding: 14, marginTop: 10, marginBottom: 0 }),
+          opacity: 0.65,
+        }}
+      >
+        <div style={{ ...S.centerBetween, gap: 8, marginBottom: 8 }}>
+          <div style={{ fontSize: 15, fontWeight: 800, color: DC.text }}>{"تحليل السعر 📊"}</div>
+          <span
+            style={{
+              fontSize: 11,
+              fontWeight: 800,
+              color: DC.text2,
+              background: DC.neutralSoft,
+              borderRadius: 20,
+              padding: "3px 10px",
+              whiteSpace: "nowrap",
+            }}
+          >
+            غير فعّال
+          </span>
+        </div>
+        <div style={{ fontSize: 12, color: DC.text2, lineHeight: 1.8 }}>
+          عيّنات {analysis.district} أقل من 3 (المتوفرة {analysis.count})،
+          فلا يمكن حساب متوسط موثوق لسعر المتر بعد. يفعّل تلقائياً عند توفر
+          3 إعلانات مقارنة فأكثر في الحي.
+        </div>
+      </div>
+    );
+  }
 
   const { currency, typeKey } = analysis;
   const diffRounded = Math.round(Math.abs(analysis.diffPct));
