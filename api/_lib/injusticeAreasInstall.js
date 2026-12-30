@@ -1,7 +1,7 @@
 // تنفيذ معدّ مسبقاً لجدول مناطق الظلم الموحد من صفحة محرر SQL.
 // المتصفح لا يرسل أي SQL: يرسل اسم الإجراء فقط، والخادم وحده يبني
 // العبارات الثابتة أدناه ويعبّئ المناطق من ملف البيانات نفسه، ثم لا
-// ينشر شيئاً إلا بعد تحقق العدد والمجموعة كاملة (231 = 63 + 168).
+// ينشر شيئاً إلا بعد تحقق العدد والمجموعة كاملة (العدد مشتق من البيانات).
 import { INJUSTICE_AREAS } from "../../src/shared/data/injusticeAreas.js";
 import {
   injusticeAreaAliases,
@@ -9,10 +9,12 @@ import {
   injusticeConfidence,
 } from "../../src/shared/utils/restrictedAreas.js";
 
+// العدّادات مشتقة من البيانات نفسها حتى لا تنكسر التعبئة عند تغيير
+// مستوى منطقة (حرق/تهجير لا يغيّر الملكية) دون تحديث رقم مثبّت.
 export const INJUSTICE_AREAS_EXPECTED = Object.freeze({
-  total: 231,
-  banned: 63,
-  review: 168,
+  total: INJUSTICE_AREAS.length,
+  banned: INJUSTICE_AREAS.filter((a) => a.level === "banned").length,
+  review: INJUSTICE_AREAS.filter((a) => a.level === "review").length,
 });
 
 // عبارات الإنشاء نفسها في supabase/injustice_areas.sql (الجزء الأول).
