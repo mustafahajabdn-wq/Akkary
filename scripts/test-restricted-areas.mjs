@@ -338,17 +338,18 @@ for (const sharedName of ["الحسينية", "الحميدية", "المرجة"
   assert.equal(status.status, "review", sharedName);
   assert.equal(status.ambiguous_shared_name, true, sharedName);
 }
-// سياق المحافظة يحسم: حسينية الحسكة محظورة، وحسينية ريف دمشق مشبوهة.
+// سياق المحافظة يحسم: حسينية تل حميس حُذفت من الخريطة (حيازة فقط)،
+// فحسينية الحسكة نظيفة، وحسينية ريف دمشق مشبوهة.
 assert.equal(
   findListingAreaStatus({ city: "الحسكة", district: "الحسينية" }, unifiedIndex).status,
-  "banned"
+  "clean"
 );
 assert.equal(
   findListingAreaStatus({ city: "ريف دمشق", district: "الحسينية" }, unifiedIndex).status,
   "review"
 );
 // إحداثيات قرب الدائرة تحسم ولو غاب سياق المحافظة.
-const husainiyaBanned = INJUSTICE_AREAS.find((a) => a.id === "husainiya-tal-hamis");
+const husainiyaBanned = INJUSTICE_AREAS.find((a) => a.id === "review-25");
 assert.equal(
   findListingAreaStatus({
     city: "وادي بردى",
@@ -356,7 +357,7 @@ assert.equal(
     lat: husainiyaBanned.lat,
     lng: husainiyaBanned.lng,
   }, unifiedIndex).status,
-  "banned"
+  "review"
 );
 
 console.log("restricted area tests passed: location flags + unified injustice source + explicit links + shared names");
