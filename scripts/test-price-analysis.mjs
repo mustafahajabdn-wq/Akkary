@@ -92,8 +92,12 @@ assert.equal(fallback.scope, "district");
 assert.equal(fallback.fewSamples, true);
 assert.equal(fallback.count, 4);
 
-// بيانات غير كافية: لا تحليل
-assert.equal(analyzePrice(base, [sample(2, 1000), sample(3, 1100)]), null);
+// عيّنات الحي أقل من 3: لا حساب، لكن نتيجة موسومة للعرض غير الفعّال
+const insufficient = analyzePrice(base, [sample(2, 1000), sample(3, 1100)]);
+assert.equal(insufficient.insufficient, true);
+assert.equal(insufficient.count, 2);
+assert.equal(insufficient.district, "جنوب الملعب");
+assert.equal(analyzePrice(base, []).count, 0);
 assert.equal(analyzePrice({ ...base, district: "" }, [sample(2, 1), sample(3, 2), sample(4, 3)]), null);
 assert.equal(analyzePrice({ ...base, type: "want_buy" }, []), null);
 
