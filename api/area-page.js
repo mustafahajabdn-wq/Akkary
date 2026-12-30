@@ -839,6 +839,8 @@ async function handleHotelsRequest(req, res) {
       address: ov.address ?? h.address, priceApprox: ov.priceApprox ?? h.priceApprox,
       phone: ov.phone ?? h.phone,
       priceDate: ov.priceDate ?? h.priceDate, priceSource: ov.priceSource ?? h.priceSource,
+      features: ov.features ?? h.features ?? [],
+      recommendations: ov.recommendations ?? h.recommendations ?? 0,
       edited: Boolean(overrides[h.key]) };
   }).filter(Boolean);
   return send(200, { ok: true, enabled, items, generatedAt: new Date().toISOString() },
