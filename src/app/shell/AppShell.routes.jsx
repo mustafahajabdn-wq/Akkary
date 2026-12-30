@@ -27,6 +27,7 @@ const LoginHistoryPage = lazy(() => import("../pages/LoginHistoryPage.jsx"));
 const SavedSearchesPage = lazy(() => import("../pages/SavedSearchesPage.jsx"));
 const MapViewPage = lazy(() => import("../pages/MapViewPage.jsx"));
 const NeighborhoodsPage = lazy(() => import("../pages/NeighborhoodsPage.jsx"));
+const HotelsPage = lazy(() => import("../pages/HotelsPage.jsx"));
 const NotificationsPage = lazy(() => import("../pages/NotificationsPage.jsx"));
 const SettingsPage = lazy(() => import("../pages/SettingsPage.jsx"));
 const HelpPage = lazy(() => import("../pages/HelpPage.jsx"));
@@ -371,6 +372,7 @@ export default function AppRoutes({
       />
 
       <Route path="/neighborhoods" element={<NeighborhoodsPage {...common} />} />
+      <Route path="/hotels" element={<HotelsPage {...common} />} />
 
       <Route
         path="/notifications"
