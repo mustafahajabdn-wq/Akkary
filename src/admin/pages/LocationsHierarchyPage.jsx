@@ -408,7 +408,7 @@ function LocationCard({
   );
 }
 
-export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLocation, focusRequest }) {
+export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLocation, focusRequest, externalSearch, onSearchChange }) {
   const navigate = useNavigate();
   const [data, setData] = React.useState({ cities: [], districts: [], villages: [], schemaReady: true });
   const [injusticeAreas, setInjusticeAreas] = React.useState([]);
@@ -419,6 +419,10 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
   const [selectedRegionId, setSelectedRegionId] = React.useState("");
   const [selectedDistrictId, setSelectedDistrictId] = React.useState("");
   const [search, setSearch] = React.useState("");
+  // بحث موحد من الصفحة المتكاملة: يفلتر التسلسل والخريطة معاً.
+  React.useEffect(() => {
+    if (externalSearch != null) setSearch(externalSearch);
+  }, [externalSearch]);
   const [restrictedOnly, setRestrictedOnly] = React.useState(false);
   const [missingCoordsOnly, setMissingCoordsOnly] = React.useState(false);
   const [selectedVillageId, setSelectedVillageId] = React.useState("");
@@ -1382,7 +1386,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
         <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
           <input
             value={search}
-            onChange={event => setSearch(event.target.value)}
+            onChange={event => { setSearch(event.target.value); onSearchChange?.(event.target.value); }}
             placeholder="بحث في كل الجداول: مدينة أو منطقة أو حي أو قرية..."
             style={{ ...inputStyle(DC), flex: 1, minWidth: 0 }}
           />
