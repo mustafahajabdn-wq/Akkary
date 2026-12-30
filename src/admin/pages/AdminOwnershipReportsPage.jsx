@@ -10,7 +10,7 @@ import { S } from "../../shared/styles/primitives.js";
 // (admin_status = hidden_by_reports) وتظهر هنا شارة الإخفاء.
 const REPORTS_TABLE = "ownership_reports";
 const COLUMNS =
-  "id,listing_id,city,district,report_type,description,contact_phone,status,created_at,updated_at";
+  "id,listing_id,city,district,village,report_type,description,contact_phone,status,injustice_area_slug,injustice_area_name,created_at,updated_at";
 const HIDE_THRESHOLD = 3;
 
 const TYPE_LABELS = {
@@ -61,10 +61,12 @@ export default function AdminOwnershipReportsPage({ setPage, DC, user }) {
     setLoading(true);
     setError("");
     try {
-      const data = await adminGet(
-        `/rest/v1/${REPORTS_TABLE}?select=${COLUMNS}&order=created_at.desc&limit=10000`,
-        []
-      );
+      let data;
+      try {
+        data = await adminGet(`/rest/v1/${REPORTS_TABLE}?select=${COLUMNS}&order=created_at.desc&limit=10000`, []);
+      } catch {
+        data = await adminGet(`/rest/v1/${REPORTS_TABLE}?select=id,listing_id,city,district,report_type,description,contact_phone,status,created_at,updated_at&order=created_at.desc&limit=10000`, []);
+      }
       const reports = Array.isArray(data) ? data : [];
       setRows(reports);
       const ids = [...new Set(reports.map(row => row.listing_id).filter(id => id != null))];
@@ -115,6 +117,9 @@ export default function AdminOwnershipReportsPage({ setPage, DC, user }) {
       const haystack = [
         row.city,
         row.district,
+        row.village,
+        row.injustice_area_name,
+        row.injustice_area_slug,
         TYPE_LABELS[row.report_type],
         row.description,
         String(row.listing_id ?? ""),
@@ -388,7 +393,7 @@ export default function AdminOwnershipReportsPage({ setPage, DC, user }) {
                         )}
                       </td>
                       <td style={{ ...cellStyle, whiteSpace: "nowrap" }}>
-                        {[row.city, row.district].filter(Boolean).join(" — ") || "—"}
+                        {[row.city, row.district, row.village].filter(Boolean).join(" — ") || "—"}{row.injustice_area_name ? ` · 🗺️ منطقة ظلم: ${row.injustice_area_name}` : ""}
                       </td>
                       <td style={{ ...cellStyle, whiteSpace: "nowrap", fontWeight: 800 }}>
                         ⚖️ {TYPE_LABELS[row.report_type] || row.report_type}
