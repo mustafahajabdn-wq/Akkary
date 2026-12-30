@@ -21,9 +21,9 @@ export default function HotelsPage({ DC }) {
         L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap"}).addTo(mapInst.current);
         layerRef.current=L.layerGroup().addTo(mapInst.current); }
       layerRef.current.clearLayers();
-      shown.slice(0,500).forEach(i=>{ L.circleMarker([i.lat,i.lng],{radius:7,color:"#fff",weight:1.5,fillColor:i.priceApprox?"#16a34a":"#2563eb",fillOpacity:.9})
+      shown.filter(i=>i.lat!=null&&i.lng!=null).slice(0,500).forEach(i=>{ L.circleMarker([i.lat,i.lng],{radius:7,color:"#fff",weight:1.5,fillColor:i.priceApprox?"#16a34a":"#2563eb",fillOpacity:.9})
         .addTo(layerRef.current).bindTooltip(i.name).on("click",()=>setSelected(i)); });
-      if(shown.length) mapInst.current.fitBounds(L.latLngBounds(shown.slice(0,500).map(i=>[i.lat,i.lng])).pad(.08));
+      if(shown.length) mapInst.current.fitBounds(L.latLngBounds(shown.filter(i=>i.lat!=null&&i.lng!=null).slice(0,500).map(i=>[i.lat,i.lng])).pad(.08));
       setTimeout(()=>mapInst.current?.invalidateSize(),60);
     }).catch(()=>{});
     return ()=>{cancelled=true};
@@ -31,7 +31,7 @@ export default function HotelsPage({ DC }) {
   const card={background:DC?.card||"#fff",color:DC?.text||"#111",borderRadius:14,padding:14,marginBottom:10,boxShadow:"0 1px 6px rgba(0,0,0,.08)"};
   const detail=(i)=>(<div style={{fontSize:13,marginTop:6,lineHeight:1.9}}>
     <div>📍 {i.address||i.addressApprox||i.city}</div>
-    <div>🧭 الإحداثيات: <span dir="ltr">{Number(i.lat).toFixed(6)}, {Number(i.lng).toFixed(6)}</span> · <a href={`https://www.openstreetmap.org/?mlat=${i.lat}&mlon=${i.lng}#map=16/${i.lat}/${i.lng}`} target="_blank" rel="noreferrer">افتح على الخريطة</a></div>
+    {i.lat!=null&&i.lng!=null?<div>🧭 الإحداثيات: <span dir="ltr">{Number(i.lat).toFixed(6)}, {Number(i.lng).toFixed(6)}</span> ({i.geoPrecision==="exact"?"دقيقة":i.geoPrecision==="neighborhood"?"تقريبية للحي":"تقريبية للمدينة"}) · <a href={`https://www.openstreetmap.org/?mlat=${i.lat}&mlon=${i.lng}#map=16/${i.lat}/${i.lng}`} target="_blank" rel="noreferrer">افتح على الخريطة</a></div>:<div>🧭 الإحداثيات غير معروفة</div>}
     {i.summary&&<div style={{background:"#fffbeb",borderRadius:10,padding:"7px 10px",marginTop:6}}>💬 {i.summary}</div>}
     {i.priceApprox?<div>💵 السعر التقريبي: <b>{i.priceApprox}</b>{i.priceDate?` (${i.priceDate})`:""}</div>:<div>💵 السعر: غير مذكور بمصدرنا</div>}
     {i.phone?<div>📞 <a href={`tel:${i.phone.split("/")[0].trim()}`} dir="ltr">{i.phone}</a></div>:<div>📞 الهاتف: غير مذكور</div>}
