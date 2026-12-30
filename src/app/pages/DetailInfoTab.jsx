@@ -368,6 +368,26 @@ function buildDetailRows(item) {
   return rows.filter(row => hasValue(row[1]));
 }
 
+// قيم boolean لا تظهر خاماً (true/false) للناس: المعروفة تُعرض بعبارة عربية،
+// والداخلية/المكررة (مثل owner_direct مع «مالك/من المالك مباشرة») تُخفى.
+const BOOLEAN_EXTRA_LABELS = {
+  negotiable: ["قابل للتفاوض", "غير قابل للتفاوض"],
+  furnished: ["مفروش", "غير مفروش"],
+  elevator: ["يوجد مصعد", "لا يوجد مصعد"],
+  garden: ["يوجد حديقة", "لا توجد حديقة"],
+  installments: ["التقسيط ممكن", "التقسيط غير ممكن"],
+  also_rent: ["متاح للإيجار أيضاً", null],
+  also_for_sale: ["متاح للبيع أيضاً", null],
+  rent_alternative: ["متاح للإيجار أيضاً", null]
+};
+
+function booleanExtraValue(key, value) {
+  const leaf = String(key).split(".").pop();
+  const labels = BOOLEAN_EXTRA_LABELS[leaf];
+  if (!labels) return null;
+  return value ? labels[0] : labels[1];
+}
+
 function parseExtraFields(extraFields) {
   if (!extraFields) return [];
 
@@ -388,6 +408,21 @@ function parseExtraFields(extraFields) {
       if (!hasValue(value)) continue;
 
       const fullKey = parentKey ? parentKey + "." + key : key;
+      const boolValue = typeof value === "boolean" ? value
+        : value === "true" ? true
+        : value === "false" ? false
+        : null;
+      if (boolValue !== null) {
+        const label = booleanExtraValue(fullKey, boolValue);
+        if (label) {
+          values.push({
+            key: fullKey,
+            value: label,
+            visibility: visibility[fullKey] ?? visibility[key] ?? "admin"
+          });
+        }
+        continue;
+      }
       if (value && typeof value === "object") {
         if (Array.isArray(value)) {
           values.push({
