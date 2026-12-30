@@ -5,6 +5,7 @@ import { IslamicPattern, Wave } from "../../shared/components/icons.jsx";
 import { S } from "../../shared/styles/primitives.js";
 import LocationsHierarchyDisplayPage from "./LocationsHierarchyDisplayPage.jsx";
 import AdminInjusticeMapPage from "./AdminInjusticeMapPage.jsx";
+import { importPoiPlaces } from "../services/adminService.js";
 
 // صفحة واحدة متكاملة (مصطفى 2026-12-30): المدن والمناطق + خريطة مناطق
 // الظلم في عرض واحد بلا تبويبات — ترويسة وإحصاءات، بحث موحد لاصق يفلتر
@@ -23,6 +24,8 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
   const [hierarchyFocus, setHierarchyFocus] = React.useState(null);
   const [mapFocus, setMapFocus] = React.useState(null);
   const [wide, setWide] = React.useState(false);
+  const [poiBusy, setPoiBusy] = React.useState(false);
+  const [poiStatus, setPoiStatus] = React.useState("");
   const rootRef = React.useRef(null);
   const nonce = React.useRef(0);
   const mapSectionRef = React.useRef(null);
@@ -54,6 +57,23 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
   }, []);
 
   const scrollTo = ref => ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+
+  // تحديث خدمات الخريطة (مدارس/مشافٍ/مساجد…) من ملف الجمع الشهري
+  // المفتوح المصدر إلى جدول poi_places.
+  const handleImportPoi = async () => {
+    if (poiBusy) return;
+    setPoiBusy(true);
+    setPoiStatus("جارٍ الاستيراد…");
+    try {
+      const { meta, total } = await importPoiPlaces((done, all) =>
+        setPoiStatus(`جارٍ الاستيراد… ${done}/${all}`));
+      setPoiStatus(`✅ خدمات الخريطة: ${total} مكاناً (جمع ${String(meta.collected_at).slice(0, 10)})`);
+    } catch (e) {
+      setPoiStatus(`تعذر الاستيراد: ${e?.message || e} — هل نُفّذ SQL إنشاء جدول poi_places؟`);
+    } finally {
+      setPoiBusy(false);
+    }
+  };
 
   // من الخريطة إلى التسلسل: اختيار منطقة يفتح سجلها المرتبط في مكانه.
   const handleSelectArea = React.useCallback(area => {
@@ -201,6 +221,26 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
         </div>
         {selectionBar}
       </div>
+
+      {isFullAdmin && (
+        <details style={{ margin: "10px 14px 0" }}>
+          <summary style={{ fontSize: 12, fontWeight: 900, color: DC?.text2 || "#475569", cursor: "pointer" }}>
+            🏫 خدمات الخريطة (مدارس، مشافٍ، مساجد…)
+          </summary>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+            <button type="button" onClick={handleImportPoi} disabled={poiBusy} style={{
+              border: "none", borderRadius: 999, padding: "8px 14px", background: C.primary,
+              color: "#fff", fontFamily: "inherit", fontSize: 12, fontWeight: 900,
+              cursor: poiBusy ? "wait" : "pointer", opacity: poiBusy ? 0.6 : 1,
+            }}>
+              {poiBusy ? "جارٍ التحديث…" : "⬇️ تحديث خدمات الخريطة"}
+            </button>
+            {poiStatus && (
+              <span style={{ fontSize: 12, fontWeight: 800, color: DC?.text || "#17251D" }}>{poiStatus}</span>
+            )}
+          </div>
+        </details>
+      )}
 
       <div style={wide && isFullAdmin
         ? { display: "grid", gridTemplateColumns: "1fr 1fr", alignItems: "start", maxWidth: 1500, margin: "0 auto" }
