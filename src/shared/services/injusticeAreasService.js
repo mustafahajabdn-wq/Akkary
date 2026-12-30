@@ -1,6 +1,6 @@
 import { getSupabase } from "./supabaseClient.js";
 import { INJUSTICE_AREAS } from "../data/injusticeAreas.js";
-import { injusticeAreaAliases } from "../utils/restrictedAreas.js";
+import { injusticeAreaAliases, injusticeConfidence } from "../utils/restrictedAreas.js";
 
 // المصدر الموحد لمناطق الظلم العقاري: جدول injustice_areas في قاعدة
 // البيانات هو المرجع بعد لصق SQL تعبئته ونشره (is_published). قبل ذلك —
@@ -35,6 +35,9 @@ export function normalizeInjusticeAreaRow(row = {}) {
     location_link_note: String(row.location_link_note || "").trim(),
     linkedName: String(row.district?.name || row.village?.name || "").trim(),
     linkedType: row.district_id != null ? "district" : row.village_id != null ? "village" : null,
+    confidence: injusticeConfidence(row),
+    polygon_geojson: row.polygon_geojson || row.polygon || null,
+    boundary_source: String(row.boundary_source || (row.polygon_geojson ? "OpenStreetMap" : "")).trim(),
   };
   if (!area.aliases.length) area.aliases = injusticeAreaAliases(area);
   return area;
@@ -59,11 +62,23 @@ async function fetchPublishedAreas() {
     "slug,name,governorate,level,lat,lng,radius_m,category,reason,source,source_url,aliases";
   // أعمدة الرابط الصريح بعد لصق SQL الربط؛ قبلها تُقرأ الأعمدة القديمة.
   let { data, error } = await query(
-    `${base},district_id,village_id,location_link_note,district:districts(name),village:villages(name)`
+    `${base},district_id,village_id,location_link_note,confidence,polygon_geojson,boundary_source,district:districts(name),village:villages(name)`
   );
+  if (error) ({ data, error } = await query(
+    `${base},district_id,village_id,location_link_note,district:districts(name),village:villages(name)`
+  ));
   if (error) ({ data, error } = await query(base));
   if (error) return null;
-  const rows = (data || []).map(normalizeInjusticeAreaRow).filter((area) => area.name);
+  const fallbackBySlug = new Map(INJUSTICE_AREAS.map((a) => [a.id, a]));
+  const rows = (data || []).map((row) => {
+    const fb = fallbackBySlug.get(row.slug) || {};
+    return normalizeInjusticeAreaRow({
+      ...fb, ...row,
+      polygon_geojson: row.polygon_geojson || fb.polygon_geojson || fb.polygon || null,
+      boundary_source: row.boundary_source || fb.boundary_source || "",
+      confidence: row.confidence || fb.confidence,
+    });
+  }).filter((area) => area.name);
   return rows.length ? rows : null;
 }
 
