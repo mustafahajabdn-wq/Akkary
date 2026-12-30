@@ -12,14 +12,14 @@ import { ensureLeafletLoaded } from "../../shared/utils/leafletLoader.js";
 // لاحقاً تُدمج مع زر «إبلاغ عن إشكال ملكية» ونظام تبليغ مفتوح المصدر.
 
 const LEVELS = {
-  banned: { label: "🔴 محظور موثق", color: "#DC2626" },
-  review: { label: "🟡 مشبوه / مراجعة", color: "#D97706" },
+  banned: { label: "🔴 محظورة", color: "#DC2626" },
+  review: { label: "🟡 مشبوهة", color: "#D97706" },
 };
 
 const CONFIDENCE = { high: "ثقة عالية", medium: "ثقة متوسطة", low: "ثقة منخفضة" };
 const RESTITUTION = { restored: "✅ رُدت لأصحابها كاملة", partially_restored: "🟢 رُدت جزئياً", in_progress: "🔄 استرداد جارٍ/متنازع عليه", blocked: "⛔ الاسترداد معطّل", new_displacement: "🔴 تهجير جديد بعد السقوط", unknown: "❔ لا دليل خاص بعد السقوط" };
 const CATEGORIES = {
-  regulation: "تنظيم مرسوم 66 / قانون 10",
+  regulation: "تنظيم ناقل للملكية (مرسوم 66 / قانون 10)",
   expropriation: "استملاك",
   seizure: "استيلاء / مصادرة",
   flooding: "غمر سدود",
@@ -94,7 +94,8 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
     let cancelled = false;
     ensureLeafletLoaded({ addZFix: true }).then(L => {
       if (cancelled || !mapRef.current || mapInst.current) return;
-      const map = L.map(mapRef.current).setView([35.0, 38.3], 6);
+      const map = L.map(mapRef.current, { scrollWheelZoom: false, touchZoom: true, zoomControl: true }).setView([35.0, 38.3], 6);
+      map.scrollWheelZoom.disable();
       L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19, attribution: "&copy; OpenStreetMap",
       }).addTo(map);
@@ -181,8 +182,11 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
       {!embedded && <><BackButton />
       <h2 style={{ margin: "8px 0 4px" }}>🗺️ خريطة مناطق الظلم العقاري</h2></>}
       <p style={{ margin: "0 0 12px", fontSize: 13, opacity: 0.8 }}>
+        {areasLoading ? "" : `${areas.length} منطقة ظلم: ${counts.banned} محظورة، ${counts.review} مشبوهة، ${counts.linked} مرتبطة بسجل موقع. `}
         المواقع دوائر تقريبية على مستوى الحي/البلدة، ليست حدوداً قانونية دقيقة ولا حكماً قانونياً نهائياً؛
-        الحسم لكل عقار بسجله وأصل أرضه. الحظر على أدنى مستوى فقط، وما فوقه مشبوه، والعنقود موسوم ولا يُحظر بسببه ما حوله.
+        الحسم لكل عقار بسجله وأصل أرضه، والظلم المقصود ظلم أصل الملكية (استملاك/مصادرة/تنظيم ناقل/وقف/غمر/إصلاح زراعي)، لا مجرد حرق أو تهجير أو حيازة بلا نقل ملكية.
+        الحظر على أدنى مستوى فقط، وما فوقه مشبوه، والعنقود موسوم ولا يُحظر بسببه ما حوله.
+        مصدر كل منطقة مذكور في بطاقتها؛ المرصد السوري لا يُعتمد وحده للحظر، وأي مصدر توثيقي لا يحل محل سجل الملكية.
         {areasLoading
           ? " جارٍ تحميل المناطق…"
           : areasSource === "database"
@@ -201,6 +205,12 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
             {v.label}: {counts[key]}
           </button>
         ))}
+        <span style={{ border: "1px solid #6B7280", borderRadius: 999, padding: "6px 12px", fontWeight: 700, fontSize: 13 }}>
+          الإجمالي: {areas.length}
+        </span>
+        <span style={{ border: "1px solid #1D4ED8", color: "#1D4ED8", borderRadius: 999, padding: "6px 12px", fontWeight: 700, fontSize: 13 }}>
+          🔗 مرتبطة بسجل موقع: {counts.linked}
+        </span>
         <input value={query} onChange={e => setQuery(e.target.value)} placeholder="بحث بالاسم…"
           style={{
             flex: 1, minWidth: 140, borderRadius: 999, padding: "6px 14px",
