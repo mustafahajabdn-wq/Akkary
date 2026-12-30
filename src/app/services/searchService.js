@@ -8,6 +8,7 @@ import { formatListingTimeAgo } from "../../shared/utils/time.js";
 import { getAllDistrictNames as getAllCachedDistrictNames } from "./geoCache.js";
 import { expandCategoryFilterValues } from "../../shared/utils/categoryGroups.js";
 import { resolveSellerDisplay } from "../../shared/utils/sellerDisplay.js";
+import { applyAdvertiserTypeQuery } from "../../shared/utils/listingFilters.js";
 
 // أعمدة عامة صريحة فقط: ما تحتاجه البطاقة والفلترة النصية في الصفحة.
 // لا extra_fields (فيها قيم إدارية لا يمكن تجريدها على مستوى العميل)،
@@ -118,13 +119,14 @@ export async function searchListings(parsedQuery, options = {}) {
 
   let query = sb
     .from("listings")
-    .select(`${SEARCH_COLUMNS}, profiles(id,name,avatar_url,verified,account_type), listing_images(url,is_main)`)
+    .select(`${SEARCH_COLUMNS}, advertiser_type:extra_fields->>advertiser_type, owner_direct:extra_fields->>owner_direct, profiles(id,name,avatar_url,verified,account_type), listing_images(url,is_main)`)
     .eq("status", "active")
     .eq("admin_status", "approved")
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
 
   query = applyServerFilters(query, parsedQuery);
+  query = applyAdvertiserTypeQuery(query, options.advertiserType);
 
   const { data, error } = await query;
   if (error) throw error;
