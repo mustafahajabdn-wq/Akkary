@@ -307,27 +307,37 @@ export async function fetchListingDetail(listingId, options = {}) {
   const { publicOnly = true } = options;
   const sb = getSupabase();
 
-  let query = sb
-    .from("listings")
-    .select(`${PUBLIC_LISTING_COLUMNS},messenger_id,extra_fields, profiles(id,name,avatar_url,verified,account_type,phone), listing_images(url,is_main)`)
-    .eq("id", listingId);
+  // مهلة صريحة + إعادة محاولة واحدة: طلب معلّق (شبكة ضعيفة أو قفل
+  // جلسة) كان يترك صفحة الإعلان على «جارٍ تحميل الإعلان...» بلا نهاية.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let query = sb
+      .from("listings")
+      .select(`${PUBLIC_LISTING_COLUMNS},messenger_id,extra_fields, profiles(id,name,avatar_url,verified,account_type,phone), listing_images(url,is_main)`)
+      .eq("id", listingId);
 
-  if (publicOnly) {
-    query = query
-      .eq("status", "active")
-      .eq("admin_status", "approved")
-      .lte("created_at", new Date().toISOString())
-      .or(`expires_at.is.null,expires_at.gte.${new Date().toISOString().slice(0, 10)}`);
+    if (publicOnly) {
+      query = query
+        .eq("status", "active")
+        .eq("admin_status", "approved")
+        .lte("created_at", new Date().toISOString())
+        .or(`expires_at.is.null,expires_at.gte.${new Date().toISOString().slice(0, 10)}`);
+    }
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 7000) : null;
+    try {
+      const q = controller ? query.abortSignal(controller.signal) : query;
+      const { data, error } = await q.maybeSingle();
+      if (!error) return mapListingDetail(data);
+      console.error("[listingService] fetchListingDetail", error);
+      if (attempt === 1) return null;
+    } catch (err) {
+      console.error("[listingService] fetchListingDetail", err);
+      if (attempt === 1) return null;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
-
-  const { data, error } = await query.maybeSingle();
-
-  if (error) {
-    console.error("[listingService] fetchListingDetail", error);
-    return null;
-  }
-
-  return mapListingDetail(data);
+  return null;
 }
 
 export async function fetchListingRow(listingId) {
