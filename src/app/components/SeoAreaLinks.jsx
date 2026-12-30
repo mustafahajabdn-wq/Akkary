@@ -7,9 +7,10 @@ import { cities as geoCities } from "../../shared/utils/geo.js";
 // ما فيه إعلانات محمّلة فعلاً وبترتيب عددها، والأحياء تُشتق من الإعلانات
 // فلا نشير أبداً إلى مدينة أو حي بلا إعلانات.
 
-function areaHref(city, district = "") {
+function areaHref(city, district = "", categoryType = "") {
   const slug = (value) =>
     encodeURIComponent(String(value || "").trim().replace(/\s+/g, "-"));
+  if (categoryType && !district) return `/real-estate/${slug(city)}/${categoryType}`;
   return district
     ? `/real-estate/${slug(city)}/${slug(district)}`
     : `/real-estate/${slug(city)}`;
@@ -27,6 +28,20 @@ export default function SeoAreaLinks({ listings = [], DC }) {
     const known = geoCities.filter((city) => counts.has(city));
     const ordered = known.sort((a, b) => counts.get(b) - counts.get(a));
     return ordered.length ? ordered.slice(0, 8) : geoCities.slice(0, 8);
+  }, [listings]);
+  const topCityCategories = useMemo(() => {
+    const slugMap = { "شقة:sell":"apartments-sale","شقة:rent":"apartments-rent","محل تجاري:sell":"shops-sale","محل تجاري:rent":"shops-rent","بيت عربي:sell":"houses-sale","بيت عربي:rent":"houses-rent","أرض سكنية:sell":"lands-sale","فيلا:sell":"villas-sale" };
+    const labelMap = { "apartments-sale":"شقق للبيع","apartments-rent":"شقق للإيجار","shops-sale":"محلات للبيع","shops-rent":"محلات للإيجار","houses-sale":"بيوت للبيع","houses-rent":"بيوت للإيجار","lands-sale":"أراضي للبيع","villas-sale":"فلل للبيع" };
+    const counts = new Map();
+    for (const item of Array.isArray(listings) ? listings : []) {
+      const city = String(item?.city || "").trim();
+      const slug = slugMap[`${String(item?.category||"").trim()}:${item?.type}`];
+      if (!city || !slug) continue;
+      const key = `${city}||${slug}`;
+      const e = counts.get(key) || { city, slug, label: labelMap[slug], count: 0 };
+      e.count += 1; counts.set(key, e);
+    }
+    return [...counts.values()].filter(e=>e.count>=3).sort((a,b)=>b.count-a.count).slice(0,12);
   }, [listings]);
   const topDistricts = useMemo(() => {
     const counts = new Map();
@@ -82,6 +97,19 @@ export default function SeoAreaLinks({ listings = [], DC }) {
           ))}
         </div>
       </nav>
+
+      {topCityCategories.length > 0 && (
+        <nav aria-label="بحث بحسب المدينة والنوع" style={{ marginTop: 18 }}>
+          <h2 style={headingStyle}>ابحث بحسب المدينة</h2>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            {topCityCategories.map(({ city, slug, label }) => (
+              <a key={`${city}-${slug}`} href={areaHref(city, "", slug)} style={linkStyle}>
+                {label} في {city}
+              </a>
+            ))}
+          </div>
+        </nav>
+      )}
 
       {topDistricts.length > 0 && (
         <nav aria-label="عقارات الأحياء" style={{ marginTop: 18 }}>
