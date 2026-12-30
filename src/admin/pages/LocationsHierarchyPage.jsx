@@ -408,7 +408,7 @@ function LocationCard({
   );
 }
 
-export default function LocationsHierarchyPage({ DC }) {
+export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLocation, focusRequest }) {
   const navigate = useNavigate();
   const [data, setData] = React.useState({ cities: [], districts: [], villages: [], schemaReady: true });
   const [injusticeAreas, setInjusticeAreas] = React.useState([]);
@@ -739,6 +739,20 @@ export default function LocationsHierarchyPage({ DC }) {
     openVillage(result.item);
   }
 
+  // طلب تركيز من خريطة الظلم: الانتقال لسجل الموقع المرتبط بمعرّف.
+  const focusNonce = focusRequest?.nonce;
+  React.useEffect(() => {
+    if (!focusRequest || loading) return;
+    if (focusRequest.type === "village") {
+      const v = data.villages.find(r => String(r.id) === String(focusRequest.id));
+      if (v) openVillage(v);
+    } else if (focusRequest.type === "district") {
+      const d = districtById.get(String(focusRequest.id));
+      if (d) { if (d.level_type === "region") openRegion(d); else openNeighborhood(d); }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusNonce, loading]);
+
   async function refreshCaches() {
     clearRestrictedAreaRulesCache();
     await Promise.all([
@@ -779,7 +793,13 @@ export default function LocationsHierarchyPage({ DC }) {
     setForm(emptyForm());
   }
 
+  function notifyOpen(kind, item) {
+    const key = kind === "village" ? `village-${item.id}` : kind === "city" ? null : `district-${item.id}`;
+    onOpenLocation?.({ kind, item, linkedAreas: key ? linkedAreasByRecord.get(key) || [] : [] });
+  }
+
   function openCity(city) {
+    notifyOpen("city", city);
     pushSnapshot();
     clearFilters();
     setStatView(null);
@@ -794,6 +814,7 @@ export default function LocationsHierarchyPage({ DC }) {
   }
 
   function openRegion(region) {
+    notifyOpen("region", region);
     pushSnapshot();
     clearFilters();
     setStatView(null);
@@ -816,6 +837,7 @@ export default function LocationsHierarchyPage({ DC }) {
   }
 
   function openNeighborhood(neighborhood) {
+    notifyOpen("neighborhood", neighborhood);
     pushSnapshot();
     clearFilters();
     setStatView(null);
@@ -829,6 +851,7 @@ export default function LocationsHierarchyPage({ DC }) {
   }
 
   function openVillage(village) {
+    notifyOpen("village", village);
     pushSnapshot();
     clearFilters();
     setStatView(null);
@@ -1169,7 +1192,7 @@ export default function LocationsHierarchyPage({ DC }) {
 
   return (
     <div style={S.pageShell(DC)} dir="rtl">
-      <div style={S.primaryHero(C.primary)}>
+      {!embedded && (<div style={S.primaryHero(C.primary)}>
         <IslamicPattern opacity={0.1} color="#FFFFFF" width={430} height={200} />
         <div style={S.absTopRight14}>
           <BackButton onPress={goBack} />
@@ -1179,7 +1202,7 @@ export default function LocationsHierarchyPage({ DC }) {
           <div style={S.whiteMeta12}>المدينة ← المنطقة ← الحي ← قرى / أحياء</div>
         </div>
         <Wave />
-      </div>
+      </div>)}
 
       <div style={{ padding: "12px 14px 90px" }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, textAlign: "center" }}>
