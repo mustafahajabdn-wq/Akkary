@@ -192,18 +192,77 @@ function listingKey(kind, ids) {
   return REVIEW_PREFIX + kind + "_" + clean.join("_");
 }
 
-function opportunityReasons(item) {
-  const text = textOf(item);
-  const reasons = [];
-  if (includesAny(text, ["ارض", "أرض", "مزرعة"])) reasons.push("أرض قد تناسب التطوير أو الاستثمار الزراعي");
-  if (includesAny(text, ["محل", "تجاري", "مستودع", "هنغار", "مخزن"])) reasons.push("أصل تجاري قابل لدراسة التشغيل أو التأجير");
-  if (includesAny(text, ["مصنع", "معمل", "ورشة"])) reasons.push("أصل إنتاجي قد يناسب التشغيل أو الشراكة");
-  if (includesAny(text, ["فندق", "مشروع", "بناء", "مبنى", "مكتب"])) reasons.push("عقار أو مشروع يستحق دراسة جدوى");
-  return reasons;
+// فرصة حقيقية فقط: من المالك حصراً، بيع بالدولار، سعر متر أقل بـ30%+
+// من وسيط الحي (أو المدينة إن قلّت عينة الحي) بعينة 5+، مع فحص سلامة السعر.
+// الليرة مستبعدة لاختلاط القديمة بالجديدة في الأسعار المعلنة.
+const OPP_MIN_DISCOUNT = 0.30;
+const OPP_MIN_SAMPLES = 5;
+function oppGroup(category) {
+  const c = String(category || "");
+  if (c.includes("مزرعة")) return "مزرعة";
+  if (c.includes("أرض") || c.includes("ارض")) return "أرض";
+  if (["محل", "تجاري", "مكتب", "مستودع", "صالة", "عيادة", "معمل", "مطعم", "صيدلية", "قبو"].some(w => c.includes(w))) return "تجاري";
+  return "سكني";
+}
+const OPP_PPM_BOUNDS = { "أرض": [3, 3000], "مزرعة": [3, 3000], "سكني": [40, 8000], "تجاري": [80, 15000] };
+function oppPpm(item) {
+  if (norm(item.type) !== "sell" || item.currency !== "USD") return 0;
+  const price = Number(item.price) || 0;
+  const area = Number(item.total_area) || Number(item.net_area) || 0;
+  if (price < 1000 || area <= 0) return 0;
+  const ppm = price / area;
+  const [lo, hi] = OPP_PPM_BOUNDS[oppGroup(item.category)];
+  return ppm >= lo && ppm <= hi ? ppm : 0;
+}
+function isOwnerDirect(item) {
+  return item.owner_direct === true || item.advertiser_type === "مالك";
+}
+function medianOf(values) {
+  const v = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(v.length / 2);
+  return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
+}
+function findOpportunities(listings, reviews) {
+  const byDistrict = new Map(), byCity = new Map();
+  const push = (map, key, ppm) => { if (!map.has(key)) map.set(key, []); map.get(key).push(ppm); };
+  for (const item of listings) {
+    const ppm = oppPpm(item);
+    if (!ppm || !item.city) continue;
+    push(byDistrict, item.city + "|" + (item.district || "") + "|" + oppGroup(item.category), ppm);
+    push(byCity, item.city + "|" + oppGroup(item.category), ppm);
+  }
+  const seen = new Set();
+  const out = [];
+  for (const item of listings) {
+    if (!isOwnerDirect(item)) continue;
+    const ppm = oppPpm(item);
+    if (!ppm || !item.city) continue;
+    const districtVals = byDistrict.get(item.city + "|" + (item.district || "") + "|" + oppGroup(item.category)) || [];
+    const cityVals = byCity.get(item.city + "|" + oppGroup(item.category)) || [];
+    const scope = districtVals.length >= OPP_MIN_SAMPLES ? "الحي" : "المدينة";
+    const vals = scope === "الحي" ? districtVals : cityVals;
+    if (vals.length < OPP_MIN_SAMPLES) continue;
+    const median = medianOf(vals);
+    const discount = 1 - ppm / median;
+    if (discount < OPP_MIN_DISCOUNT) continue;
+    const dedupeKey = [String(item.phone || "").replace(/\D/g, ""), item.price, Number(item.total_area) || Number(item.net_area) || 0].join("|");
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    const key = listingKey("opportunity", [item.id]);
+    if (reviews[key]?.status === "rejected") continue;
+    out.push({
+      kind: "opportunity", key, item, discount,
+      reasons: [
+        "من المالك مباشرة",
+        "أقل بـ" + Math.round(discount * 100) + "% من وسيط " + scope + " (" + Math.round(ppm) + "$/م² مقابل " + Math.round(median) + "$/م²، عينة " + vals.length + ")"
+      ]
+    });
+  }
+  return out.sort((a, b) => b.discount - a.discount);
 }
 // ===== تصميم جديد كلياً: 3 تبويبات، بطاقة واحدة لكل طلب، زر إرسال واحد =====
-const CACHE_KEY = "opp_listings_cache_v2";
-const COLS = "id,title,city,district,type,category,price,currency,status,admin_status,created_at,phone,phone2,total_area,net_area,rooms";
+const CACHE_KEY = "opp_listings_cache_v3";
+const COLS = "id,title,city,district,type,category,price,currency,status,admin_status,created_at,phone,phone2,total_area,net_area,rooms,advertiser_type:extra_fields->>advertiser_type,owner_direct:extra_fields->owner_direct";
 
 function priceText(item) {
   return Number(item?.price) > 0 ? Number(item.price).toLocaleString("en-US") + " " + (item.currency || "") : "السعر عند التواصل";
@@ -437,10 +496,7 @@ export default function InvestmentOpportunitiesPage({ setPage, DC, user }) {
       const score = g => (optouts.more_requests?.[String(g.demand.id)] ? 1000 : 0) + (normalizeSentEntry(sentMatches[String(g.demand.id)]).supplyIds.length ? 0 : 500) + g.best;
       return score(b) - score(a);
     });
-    const opportunities = listings
-      .filter(i => intentOf(i) !== "demand" && phoneAllowed(i))
-      .map(item => ({ kind: "opportunity", key: listingKey("opportunity", [item.id]), item, reasons: opportunityReasons(item) }))
-      .filter(r => r.reasons.length && reviews[r.key]?.status !== "rejected");
+    const opportunities = findOpportunities(listings.filter(phoneAllowed), reviews);
     return { groups, opportunities };
   }, [listings, phoneAllowed, reviews, optouts, sentMatches]);
 
