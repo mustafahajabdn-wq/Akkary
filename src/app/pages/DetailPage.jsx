@@ -233,7 +233,7 @@ function DetailPage({
       } else {
         setFetchError(true);
       }
-    }, 8000);
+    }, 16000);
 
     const isOwnerOrAdminPreview =
       prevPage === "myListings" ||
@@ -953,8 +953,14 @@ function DetailPage({
           {fetchError ? (
             <>
               <div style={DS.icon48Mb12}>🔍</div>
-              <div style={DS.errorTitle(DC)}>الإعلان غير موجود</div>
-              <div style={DS.errorText}>ربما تم حذفه أو الرابط غير صحيح</div>
+              <div style={DS.errorTitle(DC)}>تعذّر تحميل الإعلان</div>
+              <div style={DS.errorText}>ربما حُذف، أو الاتصال ضعيف. جرّب مرة أخرى.</div>
+              <button
+                onClick={() => window.location.reload()}
+                style={DS.homeButton}
+              >
+                إعادة المحاولة
+              </button>
               <button
                 onClick={() =>
                   navigate("/", {
