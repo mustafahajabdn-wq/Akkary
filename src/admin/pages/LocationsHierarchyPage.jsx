@@ -408,7 +408,7 @@ function LocationCard({
   );
 }
 
-export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLocation, focusRequest, externalSearch, onSearchChange }) {
+export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLocation, focusRequest, externalSearch, onSearchChange, externalStatus }) {
   const navigate = useNavigate();
   const [data, setData] = React.useState({ cities: [], districts: [], villages: [], schemaReady: true });
   const [injusticeAreas, setInjusticeAreas] = React.useState([]);
@@ -423,6 +423,10 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
   React.useEffect(() => {
     if (externalSearch != null) setSearch(externalSearch);
   }, [externalSearch]);
+  // فلتر المستوى الموحد: محظورة فقط عند اختيارها من الصفحة المتكاملة.
+  React.useEffect(() => {
+    if (externalStatus != null) setRestrictedOnly(externalStatus === "banned");
+  }, [externalStatus]);
   const [restrictedOnly, setRestrictedOnly] = React.useState(false);
   const [missingCoordsOnly, setMissingCoordsOnly] = React.useState(false);
   const [selectedVillageId, setSelectedVillageId] = React.useState("");
