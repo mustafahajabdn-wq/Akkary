@@ -29,6 +29,12 @@ const CATEGORIES = {
   mixed: "مختلط / مراجعة",
 };
 
+// تطبيع بحث: المزة = مزة، ة=ه، ى=ي، بلا تشكيل — حتى يجد البحث المنطقة
+function normSearch(v) {
+  return String(v ?? "").replace(/[ً-ٰٟ]/g, "").replace(/ة/g, "ه").replace(/ى/g, "ي")
+    .replace(/(^|\s)ال/g, "$1").trim().toLowerCase();
+}
+
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
@@ -88,7 +94,7 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
   const visible = useMemo(() => areas.filter(a =>
     show[a.level] && (cat === "all" || a.category === cat) &&
     (conf === "all" || a.confidence === conf) && (rest === "all" || a.restitution_status === rest) &&
-    (!query.trim() || a.name.includes(query.trim()) || a.governorate.includes(query.trim()))
+    (!query.trim() || normSearch(a.name).includes(normSearch(query)) || normSearch(a.governorate).includes(normSearch(query)))
   ), [areas, show, cat, conf, rest, query]);
 
   useEffect(() => {
@@ -143,6 +149,20 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, selected]);
 
+  // البحث يركّز الخريطة على المناطق المطابقة (المزة ← مزة 86 وما حولها)
+  useEffect(() => {
+    if (!query.trim() || !visible.length || !mapInst.current || !window.L) return undefined;
+    const t = setTimeout(() => {
+      if (!mapInst.current || !window.L) return;
+      const pts = visible.filter(a => a.lat != null && a.lng != null).map(a => [a.lat, a.lng]);
+      if (!pts.length) return;
+      if (pts.length === 1) mapInst.current.flyTo(pts[0], 12);
+      else mapInst.current.flyToBounds(window.L.latLngBounds(pts).pad(0.25), { maxZoom: 12 });
+    }, 450);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, visible.length]);
+
   // عند إظهار تبويب الخريطة بعد إخفائه يعيد Leaflet حساب الحجم.
   useEffect(() => {
     if (active && mapInst.current) setTimeout(() => mapInst.current?.invalidateSize(), 60);
@@ -186,10 +206,10 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
       {(
         <details style={{ margin: "0 0 10px", fontSize: 12, opacity: 0.85 }}>
           <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 12 }}>
-            ℹ️ {areasLoading ? "جارٍ تحميل المناطق…" : `${areas.length} منطقة ظلم: ${counts.banned} محظورة، ${counts.review} مشبوهة، ${counts.linked} مرتبطة بسجل موقع`} — قواعد الخريطة ومصدرها
+            ℹ️ {areasLoading ? "جارٍ تحميل المناطق…" : embedded ? "قواعد الخريطة ومصدرها" : `${areas.length} منطقة ظلم: ${counts.banned} محظورة، ${counts.review} مشبوهة، ${counts.linked} مرتبطة بسجل موقع — قواعد الخريطة ومصدرها`}
           </summary>
           <p style={{ margin: "6px 0 0", lineHeight: 1.7 }}>
-        {areasLoading ? "" : `${areas.length} منطقة ظلم: ${counts.banned} محظورة، ${counts.review} مشبوهة، ${counts.linked} مرتبطة بسجل موقع. `}
+        {areasLoading || embedded ? "" : `${areas.length} منطقة ظلم: ${counts.banned} محظورة، ${counts.review} مشبوهة، ${counts.linked} مرتبطة بسجل موقع. `}
         المواقع دوائر تقريبية على مستوى الحي/البلدة، ليست حدوداً قانونية دقيقة ولا حكماً قانونياً نهائياً؛
         الحسم لكل عقار بسجله وأصل أرضه، والظلم المقصود ظلم أصل الملكية (استملاك/مصادرة/تنظيم ناقل/وقف/غمر/إصلاح زراعي)، لا مجرد حرق أو تهجير أو حيازة بلا نقل ملكية.
         الحظر على أدنى مستوى فقط، وما فوقه مشبوه، والعنقود موسوم ولا يُحظر بسببه ما حوله.
@@ -211,15 +231,17 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
               background: show[key] ? v.color : "transparent",
               color: show[key] ? "#fff" : v.color, fontWeight: 700, cursor: "pointer",
             }}>
-            {v.label}: {counts[key]}
+            {v.label}{embedded ? "" : `: ${counts[key]}`}
           </button>
         ))}
+        {!embedded && (<>
         <span style={{ border: "1px solid #6B7280", borderRadius: 999, padding: "6px 12px", fontWeight: 700, fontSize: 13 }}>
           الإجمالي: {areas.length}
         </span>
         <span style={{ border: "1px solid #1D4ED8", color: "#1D4ED8", borderRadius: 999, padding: "6px 12px", fontWeight: 700, fontSize: 13 }}>
           🔗 مرتبطة بسجل موقع: {counts.linked}
         </span>
+        </>)}
         {externalQuery == null && <input value={ownQuery} onChange={e => setOwnQuery(e.target.value)} placeholder="بحث بالاسم…"
           style={{
             flex: 1, minWidth: 140, borderRadius: 999, padding: "6px 14px",
@@ -227,6 +249,8 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
             color: DC?.text || "#111",
           }} />}
       </div>
+
+      <div ref={mapRef} style={{ height: "55vh", minHeight: 340, borderRadius: 14, overflow: "hidden", marginBottom: 12, zIndex: 0 }} />
 
       <details style={{...card, padding: "10px 12px"}}>
         <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 13 }}>🔎 فلاتر الخريطة{cat !== "all" || conf !== "all" || rest !== "all" ? " — مفعّلة" : ""}</summary>
@@ -289,7 +313,6 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
       </div>
         </div>
       </details>
-      <div ref={mapRef} style={{ height: "55vh", minHeight: 340, borderRadius: 14, overflow: "hidden", marginBottom: 12, zIndex: 0 }} />
 
       {selected && (
         <div style={card}>
@@ -313,7 +336,7 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
       <details style={card}>
         <summary style={{ cursor: "pointer" }}>
           <b>المناطق المعروضة: {visible.length}</b>
-          <span style={{ fontSize: 12, opacity: 0.8 }}> — مرتبطة بمعرّف بسجل موقع: {counts.linked} من {areas.length}، والباقي عناقيد واسعة أو بلا سجل مطابق</span>
+          {!embedded && <span style={{ fontSize: 12, opacity: 0.8 }}> — مرتبطة بمعرّف بسجل موقع: {counts.linked} من {areas.length}، والباقي عناقيد واسعة أو بلا سجل مطابق</span>}
         </summary>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
           {visible.map(a => (
