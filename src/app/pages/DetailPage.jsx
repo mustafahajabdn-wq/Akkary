@@ -523,7 +523,10 @@ function DetailPage({
   const [poiOpen, setPoiOpen] = useState(false);
   const [loadingPoi, setLoadingPoi] = useState({});
   const [activePoi, setActivePoi] = useState({});
+  const [poiStatus, setPoiStatus] = useState("");
   const poiMarkersRef = useRef({});
+  const poiCacheRef = useRef({});
+  const poiInFlightRef = useRef({});
 
   useEffect(() => {
     return () => {
@@ -571,7 +574,7 @@ function DetailPage({
       label: "مشافٍ",
       icon: "🏥",
       color: "#DC2626",
-      query: 'nwr["amenity"="hospital"]'
+      query: 'nwr["amenity"~"^(hospital|clinic)$"]'
     },
     {
       key: "pharmacy",
@@ -585,7 +588,7 @@ function DetailPage({
       label: "متاجر",
       icon: "🛒",
       color: "#D97706",
-      query: 'nwr["shop"="supermarket"]'
+      query: 'nwr["shop"~"^(supermarket|convenience|grocery)$"]'
     },
     {
       key: "mosque",
@@ -596,17 +599,17 @@ function DetailPage({
     },
     {
       key: "restaurant",
-      label: "مطاعم",
+      label: "مطاعم ومقاهٍ",
       icon: "🍽️",
       color: "#EA580C",
-      query: 'nwr["amenity"="restaurant"]'
+      query: 'nwr["amenity"~"^(restaurant|cafe|fast_food)$"]'
     },
     {
       key: "park",
       label: "حدائق",
       icon: "🌳",
       color: "#65A30D",
-      query: 'nwr["leisure"="park"]'
+      query: 'nwr["leisure"~"^(park|garden)$"]'
     }
   ];
 
@@ -625,71 +628,82 @@ function DetailPage({
     return Math.round(2 * R * Math.asin(Math.sqrt(a)));
   };
 
+  const escapePoiHtml = (v) =>
+    String(v || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  const formatPoiDist = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} كم` : `${m} م`);
+
+  const showPoiMarkers = (type, lat, lng, items) => {
+    (poiMarkersRef.current[type.key] || []).forEach((m) => miniMapInst.current.removeLayer(m));
+    const markers = items.map((it) => {
+      const icon = window.L.divIcon({
+        className: "",
+        html: `<div style="width:26px;height:26px;border-radius:50%;background:${type.color};border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font-size:13px;line-height:1">${type.icon}</div>`,
+        iconSize: [26, 26],
+        iconAnchor: [13, 13]
+      });
+      const marker = window.L.marker([it.lat, it.lng], { icon }).addTo(miniMapInst.current);
+      marker.bindPopup(
+        `<div style="font-family:Tajawal,sans-serif;direction:rtl;text-align:right"><b>${type.icon} ${escapePoiHtml(it.name || type.label)}</b><br/>يبعد ${formatPoiDist(it.dist)} عن الإعلان</div>`
+      );
+      return marker;
+    });
+    poiMarkersRef.current[type.key] = markers;
+    setPoiLayers((p) => ({ ...p, [type.key]: markers.length }));
+    setActivePoi((p) => ({ ...p, [type.key]: markers.length > 0 }));
+    setPoiStatus(
+      markers.length
+        ? `${type.icon} أقرب ${markers.length} ${type.label} — الأقرب على بعد ${formatPoiDist(items[0].dist)}`
+        : `لا توجد ${type.label} مسجلة على الخريطة ضمن 1.5 كم`
+    );
+    if (markers.length) {
+      const bounds = window.L.latLngBounds([[lat, lng], ...items.map((it) => [it.lat, it.lng])]);
+      miniMapInst.current.fitBounds(bounds, { padding: [36, 36], maxZoom: 16 });
+    }
+  };
+
   const fetchPoi = async (type, lat, lng) => {
-    if (!window.L || !miniMapInst.current) return;
+    if (!window.L || !miniMapInst.current || poiInFlightRef.current[type.key]) return;
 
-    setLoadingPoi((p) => ({
-      ...p,
-      [type.key]: true
-    }));
+    if (activePoi[type.key]) {
+      (poiMarkersRef.current[type.key] || []).forEach((m) => miniMapInst.current.removeLayer(m));
+      poiMarkersRef.current[type.key] = [];
+      setActivePoi((p) => ({ ...p, [type.key]: false }));
+      setPoiStatus("");
+      return;
+    }
 
-    const wasActive = !!activePoi[type.key];
+    const cacheKey = `${type.key}:${lat.toFixed(3)},${lng.toFixed(3)}`;
+    if (poiCacheRef.current[cacheKey]) {
+      showPoiMarkers(type, lat, lng, poiCacheRef.current[cacheKey]);
+      return;
+    }
+
+    poiInFlightRef.current[type.key] = true;
+    setLoadingPoi((p) => ({ ...p, [type.key]: true }));
+    setPoiStatus("");
 
     try {
-      if (wasActive) {
-        (poiMarkersRef.current[type.key] || []).forEach((m) => {
-          miniMapInst.current.removeLayer(m);
-        });
-
-        poiMarkersRef.current[type.key] = [];
-
-        setPoiLayers((p) => ({
-          ...p,
-          [type.key]: 0
-        }));
-
-        setActivePoi((p) => ({
-          ...p,
-          [type.key]: false
-        }));
-
-        setLoadingPoi((p) => ({
-          ...p,
-          [type.key]: false
-        }));
-
-        return;
-      }
-
-      const query = `[out:json][timeout:10];(${type.query}(around:1500,${lat},${lng}););out center 12;`;
-
+      const query = `[out:json][timeout:15];(${type.query}(around:1500,${lat},${lng}););out center 80;`;
       const mirrors = [
+        "https://overpass.openstreetmap.fr/api/interpreter",
         "https://overpass-api.de/api/interpreter",
-        "https://overpass.kumi.systems/api/interpreter",
-        "https://overpass.openstreetmap.fr/api/interpreter"
+        "https://overpass.kumi.systems/api/interpreter"
       ];
-
       let json = null;
       let lastError = null;
-
       for (const url of mirrors) {
         const ctrl = new AbortController();
-        const timeoutId = setTimeout(() => ctrl.abort(), 8000);
-
+        const timeoutId = setTimeout(() => ctrl.abort(), 12000);
         try {
           const res = await fetch(url, {
             method: "POST",
-            headers: {
-              "Content-Type": "text/plain;charset=UTF-8"
-            },
+            headers: { "Content-Type": "text/plain;charset=UTF-8" },
             body: query,
             signal: ctrl.signal
           });
-
           clearTimeout(timeoutId);
-
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
           json = await res.json();
           break;
         } catch (err) {
@@ -697,70 +711,40 @@ function DetailPage({
           lastError = err;
         }
       }
-
       if (!json) throw lastError || new Error("All Overpass mirrors failed");
 
-      const items = (json?.elements || []).slice(0, 8);
-
-      (poiMarkersRef.current[type.key] || []).forEach((m) => {
-        miniMapInst.current.removeLayer(m);
-      });
-
-      poiMarkersRef.current[type.key] = [];
-
-      const markers = items
+      // الأقرب أولاً، بلا تكرار (نفس المكان عقدة ومبنى معاً في OSM)
+      const seen = new Set();
+      const items = (json?.elements || [])
         .map((el) => {
           const mLat = el.lat || el.center?.lat;
           const mLng = el.lon || el.center?.lon;
-
           if (!mLat || !mLng) return null;
-
-          const dist = haversineMeters(lat, lng, mLat, mLng);
-
-          const marker = window.L.circleMarker([mLat, mLng], {
-            radius: 7,
-            color: type.color,
-            weight: 2,
-            fillColor: type.color,
-            fillOpacity: 0.9
-          }).addTo(miniMapInst.current);
-
-          marker.bindPopup(
-            `<div style="font-family:Tajawal,sans-serif;direction:rtl;text-align:right"><b>${type.icon} ${
-              el.tags?.name || type.label
-            }</b><br/>يبعد ${dist} م</div>`
-          );
-
-          return marker;
+          return {
+            lat: mLat,
+            lng: mLng,
+            name: el.tags?.["name:ar"] || el.tags?.name || "",
+            dist: haversineMeters(lat, lng, mLat, mLng)
+          };
         })
-        .filter(Boolean);
+        .filter(Boolean)
+        .sort((a, b) => a.dist - b.dist)
+        .filter((it) => {
+          const k = `${it.name}|${it.lat.toFixed(3)},${it.lng.toFixed(3)}`;
+          if (seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        })
+        .slice(0, 10);
 
-      poiMarkersRef.current[type.key] = markers;
-
-      setPoiLayers((p) => ({
-        ...p,
-        [type.key]: markers.length
-      }));
-
-      setActivePoi((p) => ({
-        ...p,
-        [type.key]: markers.length > 0
-      }));
+      poiCacheRef.current[cacheKey] = items;
+      showPoiMarkers(type, lat, lng, items);
     } catch (e) {
-      setPoiLayers((p) => ({
-        ...p,
-        [type.key]: 0
-      }));
-
-      setActivePoi((p) => ({
-        ...p,
-        [type.key]: false
-      }));
+      setActivePoi((p) => ({ ...p, [type.key]: false }));
+      setPoiStatus(`تعذر تحميل ${type.label} الآن، حاول مجدداً`);
     } finally {
-      setLoadingPoi((p) => ({
-        ...p,
-        [type.key]: false
-      }));
+      poiInFlightRef.current[type.key] = false;
+      setLoadingPoi((p) => ({ ...p, [type.key]: false }));
     }
   };
 
@@ -776,6 +760,7 @@ function DetailPage({
     poiMarkersRef.current = {};
     setPoiLayers({});
     setActivePoi({});
+    setPoiStatus("");
   };
 
   useEffect(() => {
@@ -1284,7 +1269,7 @@ function DetailPage({
                   >
                     <span>{type.icon}</span>
                     <span>{isLoading ? "⏳" : type.label}</span>
-                    {count > 0 && <span style={DS.poiCount(isActive)}>{count}</span>}
+                    {count !== undefined && <span style={DS.poiCount(isActive)}>{count}</span>}
                   </button>
                 );
               })}
@@ -1300,6 +1285,11 @@ function DetailPage({
                 </button>
               )}
             </div>
+            {poiStatus && (
+              <div style={{ marginTop: 6, display: "inline-block", background: "var(--aq-surface)", color: "var(--aq-text-2)", border: "1px solid var(--aq-border)", borderRadius: 999, padding: "4px 10px", fontSize: 11, fontWeight: 700, boxShadow: "0 2px 10px rgba(0,0,0,0.10)" }}>
+                {poiStatus}
+              </div>
+            )}
           </div>
 
           <div ref={miniMapRef} style={DS.mapCanvas} />
