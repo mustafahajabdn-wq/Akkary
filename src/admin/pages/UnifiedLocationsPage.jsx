@@ -22,7 +22,8 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
   const [openedLocation, setOpenedLocation] = React.useState(null);
   const [hierarchyFocus, setHierarchyFocus] = React.useState(null);
   const [mapFocus, setMapFocus] = React.useState(null);
-  const [wide, setWide] = React.useState(() => typeof window !== "undefined" && window.innerWidth >= 980);
+  const [wide, setWide] = React.useState(false);
+  const rootRef = React.useRef(null);
   const nonce = React.useRef(0);
   const mapSectionRef = React.useRef(null);
   const hierarchySectionRef = React.useRef(null);
@@ -30,10 +31,16 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
   const syncedAreaId = React.useRef(null);
   const syncedLocationKey = React.useRef(null);
 
+  // جنباً إلى جنب فقط إذا اتسعت الحاوية نفسها، لا نافذة العرض: عمود
+  // الهاتف المتمركز في شاشة واسعة يبقى مكدّساً (خريطة كاملة ثم تسلسل).
   React.useEffect(() => {
-    const onResize = () => setWide(window.innerWidth >= 980);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    const el = rootRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(entries => {
+      setWide((entries[0]?.contentRect?.width || 0) >= 980);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
 
   // رابط /admin/injustice-map: الصفحة نفسها، والنزول عند قسم الخريطة.
@@ -143,7 +150,7 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
   );
 
   return (
-    <div style={S.pageShell(DC)} dir="rtl">
+    <div ref={rootRef} style={S.pageShell(DC)} dir="rtl">
       <div style={S.primaryHero(C.primary)}>
         <IslamicPattern opacity={0.1} color="#FFFFFF" width={430} height={200} />
         <div style={S.absTopRight14}>
