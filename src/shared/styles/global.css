@@ -150,7 +150,9 @@ body,
 }
 
 html {
+  /* clip لا hidden: hidden على html/body يصنع حاوية تمرير ويكسر position:sticky */
   overflow-x: hidden;
+  overflow-x: clip;
   overscroll-behavior-y: none;
   -webkit-text-size-adjust: 100%;
 }
@@ -159,6 +161,7 @@ body {
   min-height: 100vh;
   height: auto;
   overflow-x: hidden;
+  overflow-x: clip;
   background: var(--aq-bg);
   color: var(--aq-text);
   font-family: var(--aq-font);
