@@ -158,7 +158,7 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
         </div>
         <div style={S.relZ1}>
           <div style={S.title20White}>🗺️ المدن والمناطق وخريطة الظلم</div>
-          <div style={S.whiteMeta12}>المدينة ← المنطقة ← الحي ← قرى / أحياء · مناطق الظلم على الخريطة وفي التسلسل، متزامنة</div>
+          <div style={S.whiteMeta12}>المدينة ← المنطقة ← الحي الرئيسي ← قرية / حي فرعي · مناطق الظلم على الخريطة وفي التسلسل، متزامنة</div>
         </div>
         <Wave />
       </div>
@@ -182,7 +182,7 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
           <input
             value={query}
             onChange={e => setQuery(e.target.value)}
-            placeholder="🔎 بحث موحد: مدينة، منطقة، حي، قرية، أو منطقة ظلم…"
+            placeholder="🔎 بحث موحد: مدينة، منطقة، حي رئيسي، قرية / حي فرعي، أو منطقة ظلم…"
             style={{
               flex: 1, minWidth: 0, boxSizing: "border-box", borderRadius: 11, padding: "10px 12px",
               border: `1px solid ${DC?.border || "#CBD5E1"}`, background: DC?.white || "#fff",
