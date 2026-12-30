@@ -5,6 +5,7 @@ import { INJUSTICE_AREAS } from "../../src/shared/data/injusticeAreas.js";
 import {
   buildRestrictedAreaIndex,
   findListingAreaStatus,
+  injusticeConfidence,
 } from "../../src/shared/utils/restrictedAreas.js";
 
 export function fallbackInjusticeAreas() {
@@ -26,6 +27,13 @@ export function normalizeInjusticeAreaRow(row = {}) {
     source: String(row.source || "").trim(),
     sourceUrl: String(row.source_url || row.sourceUrl || "").trim(),
     aliases: Array.isArray(row.aliases) ? row.aliases : [],
+    district_id: row.district_id ?? null,
+    village_id: row.village_id ?? null,
+    location_link_note: String(row.location_link_note || "").trim(),
+    linkedName: String(row.district?.name || row.village?.name || row.linkedName || "").trim(),
+    confidence: injusticeConfidence(row),
+    polygon_geojson: row.polygon_geojson || row.polygon || null,
+    boundary_source: String(row.boundary_source || "").trim(),
   };
 }
 
