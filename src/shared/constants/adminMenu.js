@@ -123,6 +123,12 @@ export function buildAdminProfileMenu(user, counts = {}) {
       show: isFullAdmin || canAccess("adminListings")
     },
     {
+      icon: "🏘️",
+      label: "أفضلية الأحياء",
+      action: "adminNeighborhoods",
+      show: isFullAdmin
+    },
+    {
       icon: "🚩",
       label: "البلاغات",
       action: "adminReports",
