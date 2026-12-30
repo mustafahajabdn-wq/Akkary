@@ -3,8 +3,10 @@
 //
 // قواعد الحساب المتفق عليها:
 // - سعر المتر = السعر ÷ المساحة، فقط عند وجود سعر ومساحة موجبتين.
-// - العيّنات من النوع والفئة والعملة والحي والمدينة نفسها، مع استبعاد
-//   الأسعار الشاذة جداً قبل حساب الوسيط والنطاق.
+// - العيّنات من النوع وفئة العقار والعملة والحي والمدينة نفسها، مع
+//   استبعاد الأسعار الشاذة جداً قبل حساب الوسيط والنطاق. الفئة بمجموعتها:
+//   شقة/بيت/منزل معاً (بيت عربي مستقل)، ومحل = محل تجاري، ولا تُقارن
+//   شقة بمحل أو أرض أبداً.
 // - الموقع يقسّم العيّنات: شارع رئيسي / شارع فرعي / خلفي، لأن بيتاً على
 //   الشارع لا يقارن ببيت خلفي. إن قلّت عيّنات فئة الموقع عن 3 نرجع
 //   لمتوسط الحي العام مع تنبيه «عيّنات قليلة»، وإن قلّ العام عن 3
@@ -13,6 +15,8 @@
 // - يظهر القسم لكل إعلان، حتى بلا سعر أو مساحة أو عيّنات كافية؛ عندها
 //   تُعرض بيانات الحي المتاحة وتُعطّل المقارنة مع ذكر السبب. إعلانات
 //   الطلب تُقارن بسوق العرض المقابل، لكن ميزانيتها لا تُعامل كسعر عرض.
+
+import { categoryDisplayLabel, sameCategoryGroup } from "./categoryGroups.js";
 
 export const MIN_PRICE_SAMPLES = 3;
 
@@ -219,7 +223,6 @@ export function priceAnalysisEligibility(item) {
 function districtRows(item, samples, eligibility, currency) {
   const district = normalizeArabicText(item.district);
   const city = normalizeArabicText(item.city);
-  const category = normalizeArabicText(item.category);
   const rows = [];
   for (const sample of samples) {
     if (!sample || String(sample.id) === String(item.id)) continue;
@@ -227,7 +230,7 @@ function districtRows(item, samples, eligibility, currency) {
     if (listingCurrencyKey(sample) !== currency) continue;
     if (normalizeArabicText(sample.city) !== city) continue;
     if (normalizeArabicText(sample.district) !== district) continue;
-    if (normalizeArabicText(sample.category) !== category) continue;
+    if (!sameCategoryGroup(sample.category, item.category)) continue;
     const perMeter = pricePerMeter(sample);
     if (!perMeter) continue;
     rows.push({ perMeter, locationClass: listingLocationClass(sample) });
@@ -245,7 +248,7 @@ export function analyzePrice(item, samples) {
   const base = {
     ...eligibility,
     district: String(item.district || "").trim(),
-    category: String(item.category || "").trim(),
+    category: categoryDisplayLabel(item.category),
     city: String(item.city || "").trim(),
   };
   if (eligibility.missing.length) {
