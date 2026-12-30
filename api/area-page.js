@@ -840,6 +840,7 @@ async function handleHotelsRequest(req, res) {
       phone: ov.phone ?? h.phone,
       priceDate: ov.priceDate ?? h.priceDate, priceSource: ov.priceSource ?? h.priceSource,
       features: ov.features ?? h.features ?? [],
+      summary: ov.summary ?? h.summary ?? "", addressApprox: ov.addressApprox ?? h.addressApprox ?? "",
       recommendations: ov.recommendations ?? h.recommendations ?? 0,
       edited: Boolean(overrides[h.key]) };
   }).filter(Boolean);
