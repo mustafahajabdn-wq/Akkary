@@ -42,14 +42,52 @@ export default async function handler(req, res) {
   }
 
   try {
-    await requireAdminUser(req);
+    const admin = await requireAdminUser(req);
 
     const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = ensureAdminEnv();
 
+    const body = await readJsonBody(req);
     const {
       bucket = "listing-images",
       paths = []
-    } = await readJsonBody(req);
+    } = body || {};
+
+    // حذف صورة ملف مستخدم (شخصية/غلاف): مدير كامل فقط، يمسح
+    // حقل profiles وملف التخزين إن كان في bucketنا تحت profiles/{id}/.
+    if (body?.action === "delete_profile_image") {
+      if (admin.role !== "admin") {
+        return sendJson(res, 403, { ok: false, error: "للمدير الكامل فقط" });
+      }
+      const userId = String(body.userId || "").trim();
+      const kind = body.kind === "cover" ? "cover" : body.kind === "avatar" ? "avatar" : "";
+      if (!userId || !kind) {
+        return sendJson(res, 400, { ok: false, error: "userId/kind مطلوبان" });
+      }
+      const field = kind === "avatar" ? "avatar_url" : "cover_url";
+      const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false }
+      });
+      const { data: profile, error: fetchError } = await supabase
+        .from("profiles").select(field).eq("id", userId).maybeSingle();
+      if (fetchError) throw fetchError;
+      if (!profile) return sendJson(res, 404, { ok: false, error: "المستخدم غير موجود" });
+      const oldUrl = profile[field] || "";
+      if (!oldUrl) return sendJson(res, 200, { ok: true, deleted: false, reason: "no_image", kind });
+      const { error: updateError } = await supabase
+        .from("profiles").update({ [field]: null }).eq("id", userId);
+      if (updateError) throw updateError;
+      let storageRemoved = false;
+      const marker = "/storage/v1/object/public/listing-images/";
+      const idx = oldUrl.indexOf(marker);
+      if (idx >= 0) {
+        const path = decodeURIComponent(oldUrl.slice(idx + marker.length).split("?")[0]);
+        if (path.startsWith(`profiles/${userId}/`) && SAFE_STORAGE_PATH.test(path) && !path.includes("..")) {
+          const { error: removeError } = await supabase.storage.from("listing-images").remove([path]);
+          storageRemoved = !removeError;
+        }
+      }
+      return sendJson(res, 200, { ok: true, deleted: true, kind, storageRemoved });
+    }
 
     if (!ALLOWED_BUCKETS.has(bucket)) {
       return sendJson(res, 400, {
