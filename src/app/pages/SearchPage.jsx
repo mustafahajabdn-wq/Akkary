@@ -6,6 +6,7 @@ import { IslamicPattern, Wave } from "../../shared/components/icons.jsx";
 import { ListingCard } from "../../shared/components/common/ListingCard.jsx";
 import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import { LoadMoreButton } from "../../shared/components/common/LoadMoreButton.jsx";
+import { AdvertiserTypeFilter } from "../../shared/components/common/AdvertiserTypeFilter.jsx";
 import { searchListings, getAllDistrictNames } from "../services/searchService.js";
 import { getCurrentUserId } from "../services/authService.js";
 import { findSavedSearchByQuery, insertSavedSearch } from "../services/savedSearchService.js";
@@ -945,6 +946,7 @@ export default function SearchPage({
   const [serverOffset, setServerOffset] = useState(cachedSearch?.serverOffset || 0);
   const [serverHasMore, setServerHasMore] = useState(cachedSearch?.serverHasMore || false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [advertiserType, setAdvertiserType] = useState(cachedSearch?.advertiserType || "all");
   const [notice, setNotice] = useState(null);
   const [savingSearch, setSavingSearch] = useState(false);
   const searchSeqRef = React.useRef(0);
@@ -966,12 +968,13 @@ export default function SearchPage({
       visibleCount,
       parsedQuery,
       serverOffset,
-      serverHasMore
+      serverHasMore,
+      advertiserType
     });
     if (searchStateCache.size > 5) {
       searchStateCache.delete(searchStateCache.keys().next().value);
     }
-  }, [location.pathname, query, results, tags, visibleCount, parsedQuery, serverOffset, serverHasMore]);
+  }, [location.pathname, query, results, tags, visibleCount, parsedQuery, serverOffset, serverHasMore, advertiserType]);
 
   // عند فتح صفحة منطقة من روابط SEO مثل /real-estate/ريف-دمشق/يلدا/apartments-sale
   // نحول الرابط إلى بحث جاهز داخل نفس صفحة البحث دون إنشاء صفحات React كثيرة.
@@ -1018,7 +1021,8 @@ export default function SearchPage({
       while (final.length < PAGE_SIZE && offset < AUTO_FETCH_LIMIT && hasMore) {
         const data = await searchListings(pq, {
           limit: SERVER_PAGE_SIZE,
-          offset
+          offset,
+          advertiserType: options.advertiserType ?? advertiserType
         });
 
         if (seq !== searchSeqRef.current) return;
@@ -1069,7 +1073,8 @@ export default function SearchPage({
     try {
       const data = await searchListings(parsedQuery, {
         limit: SERVER_PAGE_SIZE,
-        offset: serverOffset
+        offset: serverOffset,
+        advertiserType
       });
 
       if (seq !== searchSeqRef.current) return;
@@ -1167,7 +1172,7 @@ export default function SearchPage({
         {results && <>
           <div style={sx.s17}>
             <div>
-              <div style={sx.s18(DC)}>{!results.length ? "لا توجد نتائج" : canLoadMore ? `عرض ${visibleResults.length} من النتائج` : `${results.length} نتيجة`}</div>
+              <AdvertiserTypeFilter DC={DC} value={advertiserType} onChange={key => { setAdvertiserType(key); if (query) doSearch(query, { track: false, advertiserType: key }); }} />
               {tags.length > 0 && <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 6 }}>{tags.slice(0, 8).map(t => <span key={t} style={{ background: DC.primarySoft, color: DC.primary, borderRadius: 12, padding: "3px 8px", fontSize: 10, fontWeight: 700 }}>{t}</span>)}</div>}
             </div>
             {query && <button onClick={handleSaveSearch} disabled={savingSearch} style={sx.s19(DC)}>{savingSearch ? "..." : "🔔 حفظ"}</button>}
