@@ -1383,7 +1383,9 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
           )}
         </div>
 
-        <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+        {/* البحث الداخلي مخفي عند وجود البحث الموحد في الصفحة المتكاملة */}
+        <div style={{ display: externalSearch != null && (statView || level === "city") ? "none" : "flex", gap: 8, marginTop: 10 }}>
+          {externalSearch == null ? (<>
           <input
             value={search}
             onChange={event => { setSearch(event.target.value); onSearchChange?.(event.target.value); }}
@@ -1393,13 +1395,14 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
           {search ? (
             <button
               type="button"
-              onClick={() => setSearch("")}
+              onClick={() => { setSearch(""); onSearchChange?.(""); }}
               aria-label="مسح البحث"
               style={{ border: `1px solid ${DC?.border || "#CBD5E1"}`, borderRadius: 11, padding: "0 12px", background: DC?.white || "#fff", color: DC?.text2 || "#475569", fontFamily: "inherit", fontSize: 14, fontWeight: 900, cursor: "pointer" }}
             >
               ✕
             </button>
           ) : null}
+          </>) : null}
           {!statView && level !== "city" ? (
             <button
               type="button"
@@ -1728,8 +1731,8 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
                 />
               );
             })
-          ) : (
-            <div style={S.emptyStateCentered}>{error ? "تعذر قراءة الجداول، أعد المحاولة من الزر أعلاه" : search || restrictedOnly ? "لا نتائج مطابقة في هذا المستوى، جرّب البحث الشامل أعلاه" : "هذا المستوى فارغ في الجدول، أضف أول سجل من زر الإضافة"}</div>
+          ) : normalizedSearch && globalResults.total ? null : (
+            <div style={S.emptyStateCentered}>{error ? "تعذر قراءة الجداول، أعد المحاولة من الزر أعلاه" : search || restrictedOnly ? "لا نتائج مطابقة" : "هذا المستوى فارغ في الجدول، أضف أول سجل من زر الإضافة"}</div>
           )}
         </div>
       </div>
