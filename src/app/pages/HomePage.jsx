@@ -7,6 +7,7 @@ import { ListingCard } from "../../shared/components/common/ListingCard.jsx";
 import { AdCard } from "../../shared/components/common/AdCard.jsx";
 import { StoryViewer, StoriesBar } from "../components/common/Stories.jsx";
 import { LoadMoreButton } from "../../shared/components/common/LoadMoreButton.jsx";
+import { AdvertiserTypeFilter } from "../../shared/components/common/AdvertiserTypeFilter.jsx";
 import { FilterBar } from "../components/common/FilterBar.jsx";
 import InstallCard from "../components/InstallCard.jsx";
 import { AddStoryModal } from "../components/modals.jsx";
@@ -808,13 +809,7 @@ function HomePage({
     return items.sort((a, b) => dateValue(b) - dateValue(a));
   }, [filtered, listingSort]);
 
-  const shownCount = Math.min(visibleCount, filtered.length);
   const canLoadMoreHome = filtered.length > visibleCount || hasMoreListings;
-  const resultCountLabel = filtered.length === 0
-    ? "0 نتيجة"
-    : canLoadMoreHome
-      ? `عرض ${shownCount} من النتائج`
-      : `${filtered.length} نتيجة`;
 
   // فرز شريط الفلاتر وقائمة الترتيب الثانية حالة واحدة.
   useEffect(() => {
@@ -1328,7 +1323,7 @@ function HomePage({
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
-            <span style={sx.s23(DC)}>{resultCountLabel}</span>
+            <AdvertiserTypeFilter DC={DC} value={filters.advertiserType || "all"} onChange={key => setFilters(f => ({ ...f, advertiserType: key === "all" ? undefined : key }))} />
             <span style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
               <select
                 aria-label="ترتيب الإعلانات"
