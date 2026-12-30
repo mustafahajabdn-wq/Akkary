@@ -1,7 +1,7 @@
 import { buildAdminHeaders, buildSupabaseUrl } from "./_lib/adminUtils.js";
 import { isValidDemandToken } from "./_lib/matchToken.js";
 import { applyMatchOptout, normalizePhone, readMatchOptouts } from "./_lib/matchOptouts.js";
-import { matchScore } from "../src/shared/utils/wantMatching.js";
+import { matchScore, matchCounterpartTypes, isWantListingType, isShowWantMatchesEnabled } from "../src/shared/utils/wantMatching.js";
 
 // روابط خيارات رسالة التطابقات: المزيد / إيقاف / احذف رقمي.
 // GET يعرض صفحة تأكيد فقط ولا ينفّذ شيئاً، حتى لا تُفعّل معاينة واتساب
@@ -100,16 +100,11 @@ async function readParams(req) {
   return Object.fromEntries(url.searchParams);
 }
 
-// مطابقة العرض مع المطلوب: لا تُعرض إلا إن فعّلت الإدارة
-// show_want_matches لحساب صاحب إعلان العرض (الافتراضي غير مفعّل،
-// وقبل لصق SQL العمود يعود معطّلاً). التحقق هنا خادمياً، ولا تُرجع
-// أي مطابقة لحساب غير مفعّل.
-const WANT_TYPE_OF_SUPPLY = {
-  sell: "want_buy", "للبيع": "want_buy",
-  rent: "want_rent", "للإيجار": "want_rent", "للايجار": "want_rent"
-};
-
-async function supplyMatches(res, listingId) {
+// مطابقة الإعلان مع الطرف المقابل باتجاهيها: عرض←طلبات وطلب←عروض.
+// لا تُعرض إلا إن فعّلت الإدارة show_want_matches لحساب صاحب الإعلان
+// (الافتراضي غير مفعّل، وقبل لصق SQL العمود يعود معطّلاً).
+// التحقق هنا خادمياً، ولا تُرجع أي مطابقة لحساب غير مفعّل.
+async function listingMatches(res, listingId, expectedWant) {
   const send = payload => {
     res.statusCode = 200;
     res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -122,40 +117,44 @@ async function supplyMatches(res, listingId) {
     { headers: buildAdminHeaders() }
   );
   const listings = listingRes.ok ? await listingRes.json().catch(() => []) : [];
-  const supply = Array.isArray(listings) ? listings[0] : null;
-  const wantType = supply ? WANT_TYPE_OF_SUPPLY[supply.type] : null;
-  if (!supply || !wantType || !supply.user_id || !supply.city) {
+  const listing = Array.isArray(listings) ? listings[0] : null;
+  const counterpartTypes = listing ? matchCounterpartTypes(listing.type) : null;
+  if (!listing || !counterpartTypes || isWantListingType(listing.type) !== expectedWant || !listing.user_id || !listing.city) {
     return send({ enabled: false, matches: [] });
   }
   const profileRes = await fetch(
-    buildSupabaseUrl(`/rest/v1/profiles?select=show_want_matches&id=eq.${encodeURIComponent(supply.user_id)}&limit=1`),
+    buildSupabaseUrl(`/rest/v1/profiles?select=show_want_matches&id=eq.${encodeURIComponent(listing.user_id)}&limit=1`),
     { headers: buildAdminHeaders() }
   );
   const profiles = profileRes.ok ? await profileRes.json().catch(() => []) : [];
-  if (!Array.isArray(profiles) || profiles[0]?.show_want_matches !== true) {
+  if (!Array.isArray(profiles) || !isShowWantMatchesEnabled(profiles[0])) {
     return send({ enabled: false, matches: [] });
   }
-  const demands = [];
+  const typeFilter = `in.(${counterpartTypes.map(t => `"${t}"`).join(",")})`;
+  const counterparts = [];
   for (let offset = 0; offset < 3000; offset += 1000) {
     const r = await fetch(
-      buildSupabaseUrl(`/rest/v1/listings?select=${fields}&status=eq.active&admin_status=eq.approved&city=eq.${encodeURIComponent(supply.city)}&type=eq.${wantType}&id=neq.${encodeURIComponent(supply.id)}&order=created_at.desc&offset=${offset}&limit=1000`),
+      buildSupabaseUrl(`/rest/v1/listings?select=${fields}&status=eq.active&admin_status=eq.approved&city=eq.${encodeURIComponent(listing.city)}&type=${encodeURIComponent(typeFilter)}&id=neq.${encodeURIComponent(listing.id)}&order=created_at.desc&offset=${offset}&limit=1000`),
       { headers: buildAdminHeaders() }
     );
     const rows = r.ok ? await r.json().catch(() => []) : [];
     if (!Array.isArray(rows) || rows.length === 0) break;
-    demands.push(...rows);
+    counterparts.push(...rows);
     if (rows.length < 1000) break;
   }
-  const matches = demands
-    .map(demand => ({ supply: demand, result: matchScore(demand, supply) }))
+  const matches = counterparts
+    .map(other => ({
+      supply: other,
+      result: expectedWant ? matchScore(listing, other) : matchScore(other, listing)
+    }))
     .filter(row => row.result)
     .sort((a, b) => b.result.score - a.result.score)
     .slice(0, 6)
-    .map(({ supply: demand, result }) => ({
+    .map(({ supply: other, result }) => ({
       supply: {
-        id: demand.id, title: demand.title, city: demand.city,
-        district: demand.district, type: demand.type, category: demand.category,
-        price: demand.price, currency: demand.currency, total_area: demand.total_area
+        id: other.id, title: other.title, city: other.city,
+        district: other.district, type: other.type, category: other.category,
+        price: other.price, currency: other.currency, total_area: other.total_area
       },
       result
     }));
@@ -165,14 +164,14 @@ async function supplyMatches(res, listingId) {
 export default async function handler(req, res) {
   try {
     const params = await readParams(req);
-    if (String(params.a ?? "") === "supply_matches") {
+    if (["supply_matches", "want_matches"].includes(String(params.a ?? ""))) {
       const listingId = String(params.d ?? "").trim();
       if (!/^\d+$/.test(listingId)) {
         res.statusCode = 400;
         res.setHeader("Content-Type", "application/json; charset=utf-8");
         return res.end(JSON.stringify({ enabled: false, matches: [] }));
       }
-      return supplyMatches(res, listingId);
+      return listingMatches(res, listingId, String(params.a) === "want_matches");
     }
     const demandId = String(params.d ?? "").trim();
     const action = String(params.a ?? "").trim();
