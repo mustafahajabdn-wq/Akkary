@@ -33,7 +33,7 @@ function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-export default function AdminInjusticeMapPage({ DC }) {
+export default function AdminInjusticeMapPage({ DC, embedded = false, active = true, onSelectArea, focusRequest, onStats }) {
   const mapRef = useRef(null);
   const mapInst = useRef(null);
   const layerRef = useRef(null);
@@ -75,6 +75,8 @@ export default function AdminInjusticeMapPage({ DC }) {
     linked: areas.filter(a => a.district_id != null || a.village_id != null).length,
     polygons: areas.filter(a => a.polygon_geojson).length,
   }), [areas]);
+
+  useEffect(() => { onStats?.(counts); }, [counts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const catCounts = useMemo(() => {
     const m = {};
@@ -128,7 +130,7 @@ export default function AdminInjusticeMapPage({ DC }) {
           : `<span>المصدر: ${esc(a.source)}</span>`) +
         `</div>`
       );
-      circle.on("click", () => setSelected(a));
+      circle.on("click", () => { setSelected(a); onSelectArea?.(a); });
       circlesRef.current.set(a.id, circle);
     }
   }
@@ -138,8 +140,30 @@ export default function AdminInjusticeMapPage({ DC }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
+  // عند إظهار تبويب الخريطة بعد إخفائه يعيد Leaflet حساب الحجم.
+  useEffect(() => {
+    if (active && mapInst.current) setTimeout(() => mapInst.current?.invalidateSize(), 60);
+  }, [active]);
+
+  // طلب تركيز من التسلسل: منطقة ظلم بمعرّفها أو نقطة موقع بإحداثياته.
+  const focusNonce = focusRequest?.nonce;
+  useEffect(() => {
+    if (!focusRequest || !active) return;
+    if (focusRequest.areaId != null) {
+      const a = areas.find(x => String(x.id) === String(focusRequest.areaId));
+      if (a) focusArea(a);
+    } else if (focusRequest.lat != null && focusRequest.lng != null && mapInst.current && window.L) {
+      mapInst.current.flyTo([focusRequest.lat, focusRequest.lng], 12);
+      window.L.popup().setLatLng([focusRequest.lat, focusRequest.lng])
+        .setContent(`<div dir="rtl"><b>${esc(focusRequest.label || "")}</b><br/>سجل موقع من التسلسل — لا منطقة ظلم مرتبطة بمعرّف</div>`)
+        .openOn(mapInst.current);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusNonce, active, areas.length]);
+
   function focusArea(a) {
     setSelected(a);
+    onSelectArea?.(a);
     if (mapInst.current) {
       mapInst.current.flyTo([a.lat, a.lng], a.radius > 4000 ? 9 : a.radius > 1500 ? 11 : 13);
       const c = circlesRef.current.get(a.id);
@@ -153,9 +177,9 @@ export default function AdminInjusticeMapPage({ DC }) {
   };
 
   return (
-    <div dir="rtl" style={{ padding: 14, maxWidth: 900, margin: "0 auto", color: DC?.text || "#111" }}>
-      <BackButton />
-      <h2 style={{ margin: "8px 0 4px" }}>🗺️ خريطة مناطق الظلم العقاري</h2>
+    <div dir="rtl" style={{ padding: embedded ? "12px 14px 90px" : 14, maxWidth: 900, margin: "0 auto", color: DC?.text || "#111" }}>
+      {!embedded && <><BackButton />
+      <h2 style={{ margin: "8px 0 4px" }}>🗺️ خريطة مناطق الظلم العقاري</h2></>}
       <p style={{ margin: "0 0 12px", fontSize: 13, opacity: 0.8 }}>
         المواقع دوائر تقريبية على مستوى الحي/البلدة، ليست حدوداً قانونية دقيقة ولا حكماً قانونياً نهائياً؛
         الحسم لكل عقار بسجله وأصل أرضه. الحظر على أدنى مستوى فقط، وما فوقه مشبوه، والعنقود موسوم ولا يُحظر بسببه ما حوله.
@@ -185,6 +209,9 @@ export default function AdminInjusticeMapPage({ DC }) {
           }} />
       </div>
 
+      <details style={{...card, padding: "10px 12px"}}>
+        <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 13 }}>🔎 فلاتر الخريطة{cat !== "all" || conf !== "all" || rest !== "all" ? " — مفعّلة" : ""}</summary>
+        <div style={{ marginTop: 10 }}>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
         <button onClick={() => setCat("all")}
           style={{ border: "1px solid #6B7280", borderRadius: 999, padding: "4px 12px", fontSize: 12,
@@ -218,6 +245,11 @@ export default function AdminInjusticeMapPage({ DC }) {
           </button>
         ))}
       </div>
+        </div>
+      </details>
+      <details style={{...card, padding: "10px 12px"}}>
+        <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 13 }}>🛠️ صيانة الخريطة والربط والحظر الأدنى</summary>
+        <div style={{ marginTop: 10 }}>
       <div style={card}>
         <b>صيانة الخريطة والربط والحظر الأدنى</b>
         <div style={{ fontSize: 12, opacity: 0.85, margin: "6px 0" }}>
@@ -236,6 +268,8 @@ export default function AdminInjusticeMapPage({ DC }) {
         </div>
         {maint && <div style={{ fontSize: 12, marginTop: 8, wordBreak: "break-word" }}>{maint}</div>}
       </div>
+        </div>
+      </details>
       <div ref={mapRef} style={{ height: "55vh", minHeight: 340, borderRadius: 14, overflow: "hidden", marginBottom: 12, zIndex: 0 }} />
 
       {selected && (
