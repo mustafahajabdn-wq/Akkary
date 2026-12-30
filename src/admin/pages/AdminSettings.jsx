@@ -11,7 +11,7 @@ import { requestLocalCacheRefresh } from "../../shared/services/cacheVersionServ
 // مجموعات الإعدادات
 const GROUPS = {
   "📢 الإعلانات المدفوعة": ["ads_enabled", "ads_interval", "featured_count"],
-  "🏠 نشر الإعلانات": ["max_listings_individual", "max_listings_office", "want_auto_approve", "want_match_section_enabled", "supply_match_section_enabled", "neighborhood_map_enabled", "max_images", "max_video_size_mb"],
+  "🏠 نشر الإعلانات": ["max_listings_individual", "max_listings_office", "want_auto_approve", "want_match_section_enabled", "supply_match_section_enabled", "neighborhood_map_enabled", "hotel_map_enabled", "max_images", "max_video_size_mb"],
   "⏳ مدة الإعلانات (يوم)": ["listing_duration_sell", "listing_duration_rent", "listing_duration_want_buy", "listing_duration_want_rent"],
   "🚩 الإشراف": ["reports_limit_to_hide_listing", "maintenance"],
   "👁️ الزوار والإحصائيات": ["visitor_presence_enabled"],
@@ -31,6 +31,7 @@ const SETTING_LABELS = {
   want_match_section_enabled: "🔗 قسم المطابقة عند فتح إعلان مطلوب — للموقع كله",
   supply_match_section_enabled: "🔗 قسم المطابقة عند فتح إعلان عرض — للموقع كله",
   neighborhood_map_enabled: "🏘️ خريطة أفضلية الأحياء — إظهار للعامة",
+  hotel_map_enabled: "🏨 خريطة الفنادق — إظهار للعامة",
   max_images: "🖼️ عدد الصور الأقصى",
   max_video_size_mb: "🎥 حجم الفيديو (MB)",
   reports_limit_to_hide_listing: "🚩 بلاغات الإخفاء التلقائي",
@@ -71,6 +72,7 @@ const SETTING_OPTIONS = {
   want_match_section_enabled: ["true", "false"],
   supply_match_section_enabled: ["true", "false"],
   neighborhood_map_enabled: ["true", "false"],
+  hotel_map_enabled: ["true", "false"],
   max_images: ["5", "10", "15", "20"],
   max_video_size_mb: ["10", "20", "30", "50", "100"],
   reports_limit_to_hide_listing: ["1", "2", "3", "5", "10"],
@@ -103,7 +105,8 @@ function mergeDefaultSettings(rows = []) {
     contact_numbers_login_required: "true",
     want_match_section_enabled: "true",
     supply_match_section_enabled: "true",
-    neighborhood_map_enabled: "true"
+    neighborhood_map_enabled: "true",
+    hotel_map_enabled: "true"
   }).forEach(([key, value]) => {
     if (!map.has(key)) {
       map.set(key, {
