@@ -6,11 +6,7 @@ import {
   deleteAllErrorLogs,
   deleteTableRow,
   executeAdminSql,
-  executeAdminSqlViaRpc,
   fetchSavedAdminQueries,
-  applyLowestLevelBan,
-  installInjusticeAreas,
-  linkInjusticeAreas,
   saveAdminQuery
 } from "../services/adminService.js";
 import { C } from "../../shared/constants/colors.js";
@@ -265,18 +261,7 @@ export default function AdminSQLPage({
   const [tab, setTab] = useState("editor");
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [deletingAllErrors, setDeletingAllErrors] = useState(false);
-  const [installingInjustice, setInstallingInjustice] = useState(false);
-  const [confirmInjusticeInstall, setConfirmInjusticeInstall] = useState(false);
-  const [injusticeInstallResult, setInjusticeInstallResult] = useState(null);
-  const [injusticeInstallError, setInjusticeInstallError] = useState("");
-  const [linkingInjustice, setLinkingInjustice] = useState(false);
-  const [confirmInjusticeLink, setConfirmInjusticeLink] = useState(false);
-  const [injusticeLinkResult, setInjusticeLinkResult] = useState(null);
-  const [injusticeLinkError, setInjusticeLinkError] = useState("");
-  const [applyingLowest, setApplyingLowest] = useState(false);
-  const [confirmLowest, setConfirmLowest] = useState(false);
-  const [lowestResult, setLowestResult] = useState(null);
-  const [lowestError, setLowestError] = useState("");
+  const [confirmDestructive, setConfirmDestructive] = useState(false);
   const textareaRef = useRef(null);
 
   useEffect(() => {
@@ -288,8 +273,20 @@ export default function AdminSQLPage({
     setQueries(Array.isArray(data) ? data : []);
   }
 
+  function isDestructive(q) {
+    const t = q.toLowerCase();
+    return /\b(drop|truncate)\b/.test(t) ||
+      (/\bdelete\s+from\b/.test(t) && !/\bwhere\b/.test(t)) ||
+      (/\bupdate\b/.test(t) && !/\bwhere\b/.test(t));
+  }
+
   async function runSQL() {
     if (!sql.trim()) return;
+    if (isDestructive(sql) && !confirmDestructive) {
+      setConfirmDestructive(true);
+      return;
+    }
+    setConfirmDestructive(false);
 
     setLoading(true);
     setError("");
@@ -297,88 +294,12 @@ export default function AdminSQLPage({
 
     try {
       const data = await executeAdminSql(sql);
-      setResults(Array.isArray(data) ? data : [data]);
-    } catch (e) {
-      setError("❌ " + e.message);
-    }
-
-    setLoading(false);
-  }
-
-  async function runViaRpc() {
-    if (!sql.trim()) return;
-
-    setLoading(true);
-    setError("");
-    setResults(null);
-
-    try {
-      const data = await executeAdminSqlViaRpc(sql);
       setResults(Array.isArray(data) ? data : data ? [data] : []);
     } catch (e) {
       setError("❌ " + e.message);
     }
 
     setLoading(false);
-  }
-
-  async function runInjusticeInstall() {
-    if (installingInjustice) return;
-
-    setConfirmInjusticeInstall(false);
-    setInstallingInjustice(true);
-    setInjusticeInstallError("");
-    setInjusticeInstallResult(null);
-
-    try {
-      const data = await installInjusticeAreas();
-      if (!data || typeof data.total !== "number") {
-        throw new Error("لم يرجع الخادم نتيجة التنفيذ");
-      }
-      setInjusticeInstallResult(data);
-    } catch (e) {
-      setInjusticeInstallError(
-        (e && e.message) || "تعذر تنفيذ جدول مناطق الظلم"
-      );
-    } finally {
-      setInstallingInjustice(false);
-    }
-  }
-
-  async function runInjusticeLink() {
-    if (linkingInjustice) return;
-    setConfirmInjusticeLink(false);
-    setLinkingInjustice(true);
-    setInjusticeLinkError("");
-    setInjusticeLinkResult(null);
-    try {
-      const data = await linkInjusticeAreas();
-      if (!data || typeof data.linked !== "number") {
-        throw new Error("لم يرجع الخادم نتيجة الربط");
-      }
-      setInjusticeLinkResult(data);
-    } catch (e) {
-      setInjusticeLinkError((e && e.message) || "تعذر ربط مناطق الظلم بالمواقع");
-    } finally {
-      setLinkingInjustice(false);
-    }
-  }
-
-  async function runLowestLevelBan() {
-    if (applyingLowest) return;
-    setConfirmLowest(false);
-    setApplyingLowest(true);
-    setLowestError("");
-    setLowestResult(null);
-    try {
-      const data = await applyLowestLevelBan();
-      if (!data || !data.after) throw new Error("لم يرجع الخادم نتيجة التطبيق");
-      setLowestResult(data);
-    } catch (e) {
-      setLowestError((e && e.message) || "تعذر تطبيق الحظر على أدنى مستوى");
-    } finally {
-      setApplyingLowest(false);
-    }
   }
 
   async function saveQuery() {
@@ -483,280 +404,11 @@ export default function AdminSQLPage({
       </div>
 
       <div style={sx.s7}>
-        {user?.role === "admin" && (
-          <div
-            style={{
-              background: DC.white,
-              border: `1.5px solid ${DC.border}`,
-              borderRadius: 12,
-              padding: 14,
-              marginBottom: 12
-            }}
-          >
-            <div style={{ fontSize: 14, fontWeight: 900, color: DC.text, marginBottom: 4 }}>
-              🗺️ جدول مناطق الظلم الموحد
-            </div>
-            <div style={{ fontSize: 12, color: DC.text3, lineHeight: 1.7, marginBottom: 10 }}>
-              تعبئة 210 مناطق (66 محظورة و144 مشبوهة) ونشرها بعد التحقق من
-              العدد. إن لم يكن الجدول موجوداً بعد، الصق injustice-1.sql وحده
-              في Supabase أولاً ثم اضغط الزر.
-            </div>
-            <button
-              onClick={() => {
-                setInjusticeInstallError("");
-                setInjusticeInstallResult(null);
-                setConfirmInjusticeInstall(true);
-              }}
-              disabled={installingInjustice || confirmInjusticeInstall}
-              style={{
-                width: "100%",
-                padding: "11px",
-                borderRadius: 10,
-                border: "none",
-                background: installingInjustice ? "#9CA3AF" : "#15803D",
-                color: "white",
-                fontSize: 13,
-                fontWeight: 900,
-                cursor: installingInjustice ? "default" : "pointer",
-                fontFamily: "inherit"
-              }}
-            >
-              {installingInjustice
-                ? "⏳ جارٍ التنفيذ والتحقق..."
-                : "▶ تنفيذ جدول مناطق الظلم الآن"}
-            </button>
-            {confirmInjusticeInstall && !installingInjustice && (
-              <div
-                style={{
-                  marginTop: 10,
-                  background: "#FFFBEB",
-                  border: "1px solid #FDE68A",
-                  borderRadius: 10,
-                  padding: "10px 12px"
-                }}
-              >
-                <div
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 800,
-                    color: "#92400E",
-                    lineHeight: 1.7,
-                    marginBottom: 10
-                  }}
-                >
-                  تنفيذ جدول مناطق الظلم الآن؟ ستُعبَّأ المناطق الـ210 وتُنشر بعد
-                  التحقق من العدد.
-                </div>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <button
-                    onClick={runInjusticeInstall}
-                    disabled={installingInjustice}
-                    style={{
-                      flex: 1,
-                      padding: "10px",
-                      borderRadius: 10,
-                      border: "none",
-                      background: "#15803D",
-                      color: "white",
-                      fontSize: 13,
-                      fontWeight: 900,
-                      cursor: "pointer",
-                      fontFamily: "inherit"
-                    }}
-                  >
-                    نعم، نفّذ الآن
-                  </button>
-                  <button
-                    onClick={() => setConfirmInjusticeInstall(false)}
-                    disabled={installingInjustice}
-                    style={{
-                      flex: 1,
-                      padding: "10px",
-                      borderRadius: 10,
-                      border: `1.5px solid ${DC.border}`,
-                      background: DC.white,
-                      color: DC.text,
-                      fontSize: 13,
-                      fontWeight: 900,
-                      cursor: "pointer",
-                      fontFamily: "inherit"
-                    }}
-                  >
-                    إلغاء
-                  </button>
-                </div>
-              </div>
-            )}
-            {installingInjustice && (
-              <div
-                style={{
-                  marginTop: 10,
-                  fontSize: 12,
-                  fontWeight: 800,
-                  color: DC.text3,
-                  lineHeight: 1.7
-                }}
-              >
-                ⏳ جارٍ تعبئة المناطق والتحقق من العدد...
-              </div>
-            )}
-            {injusticeInstallResult && (
-              <div
-                style={{
-                  marginTop: 10,
-                  background: "#F0FDF4",
-                  border: "1px solid #BBF7D0",
-                  borderRadius: 10,
-                  padding: "10px 12px",
-                  fontSize: 12,
-                  fontWeight: 800,
-                  color: "#166534",
-                  lineHeight: 1.7
-                }}
-              >
-                ✅ تم: المجموع {injusticeInstallResult.total}، محظورة{" "}
-                {injusticeInstallResult.banned}، مشبوهة{" "}
-                {injusticeInstallResult.review}، منشورة{" "}
-                {injusticeInstallResult.published}.
-              </div>
-            )}
-            {injusticeInstallError && (
-              <div style={{ ...sx.s21, marginTop: 10, marginBottom: 0 }}>
-                ❌ {injusticeInstallError}
-              </div>
-            )}
-            <div style={{ fontSize: 12, color: DC.text3, lineHeight: 1.7, margin: "12px 0 10px" }}>
-              ربط صريح بمعرّف: كل منطقة ظلم تُربط بسجل منطقتها/حيها أو قريتها
-              المطابق بالاسم داخل المحافظة، والعناقيد الواسعة تبقى بلا رابط مع
-              سببها. إن لم توجد أعمدة الربط بعد، الصق
-              tabu-akhdar-injustice-location-links.sql وحده في Supabase أولاً ثم
-              اضغط زر الربط.
-            </div>
-            <button
-              onClick={() => {
-                setInjusticeLinkError("");
-                setInjusticeLinkResult(null);
-                setConfirmInjusticeLink(true);
-              }}
-              disabled={linkingInjustice || confirmInjusticeLink}
-              style={{
-                width: "100%",
-                padding: "11px",
-                borderRadius: 10,
-                border: "none",
-                background: linkingInjustice ? "#9CA3AF" : "#1D4ED8",
-                color: "white",
-                fontSize: 13,
-                fontWeight: 900,
-                cursor: linkingInjustice ? "default" : "pointer",
-                fontFamily: "inherit"
-              }}
-            >
-              {linkingInjustice
-                ? "⏳ جارٍ الربط والتحقق..."
-                : "🔗 ربط مناطق الظلم بالمواقع الآن"}
-            </button>
-            {confirmInjusticeLink && !linkingInjustice && (
-              <div
-                style={{
-                  marginTop: 10,
-                  background: "#FFFBEB",
-                  border: "1px solid #FDE68A",
-                  borderRadius: 10,
-                  padding: "10px 12px"
-                }}
-              >
-                <div style={{ fontSize: 12, fontWeight: 800, color: "#92400E", lineHeight: 1.7, marginBottom: 10 }}>
-                  ربط مناطق الظلم بسجلات المواقع بمعرّف صريح الآن؟
-                </div>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <button
-                    onClick={runInjusticeLink}
-                    disabled={linkingInjustice}
-                    style={{ flex: 1, padding: "10px", borderRadius: 10, border: "none", background: "#1D4ED8", color: "white", fontSize: 13, fontWeight: 900, cursor: "pointer", fontFamily: "inherit" }}
-                  >
-                    نعم، اربط الآن
-                  </button>
-                  <button
-                    onClick={() => setConfirmInjusticeLink(false)}
-                    disabled={linkingInjustice}
-                    style={{ flex: 1, padding: "10px", borderRadius: 10, border: `1.5px solid ${DC.border}`, background: DC.white, color: DC.text, fontSize: 13, fontWeight: 900, cursor: "pointer", fontFamily: "inherit" }}
-                  >
-                    إلغاء
-                  </button>
-                </div>
-              </div>
-            )}
-            {injusticeLinkResult && (
-              <div
-                style={{
-                  marginTop: 10,
-                  background: "#F0FDF4",
-                  border: "1px solid #BBF7D0",
-                  borderRadius: 10,
-                  padding: "10px 12px",
-                  fontSize: 12,
-                  fontWeight: 800,
-                  color: "#166534",
-                  lineHeight: 1.7
-                }}
-              >
-                ✅ تم الربط: مرتبطة {injusticeLinkResult.linked} من{" "}
-                {injusticeLinkResult.total} (مناطق/أحياء{" "}
-                {injusticeLinkResult.districtLinks}، قرى{" "}
-                {injusticeLinkResult.villageLinks})، وبلا رابط{" "}
-                {injusticeLinkResult.unlinked} عنقوداً واسعاً أو بلا سجل مطابق.
-              </div>
-            )}
-            {injusticeLinkError && (
-              <div style={{ ...sx.s21, marginTop: 10, marginBottom: 0 }}>
-                ❌ {injusticeLinkError}
-              </div>
-            )}
-            <div style={{ fontSize: 12, color: DC.text3, lineHeight: 1.7, margin: "12px 0 10px" }}>
-              الحظر على أدنى مستوى فقط: لا منطقة ولا حي محظور كاملاً، بل
-              مشبوه، والحظر في القرى / الأحياء وحدها. العناقيد تُفكك إلى
-              قراها/أحيائها المفردة، وما لا يتفكك يبقى سجل عنقود موسوماً
-              للإدارة ولا يُحظر بسببه ما حوله.
-            </div>
-            <button
-              onClick={() => { setLowestError(""); setLowestResult(null); setConfirmLowest(true); }}
-              disabled={applyingLowest || confirmLowest}
-              style={{ width: "100%", padding: "11px", borderRadius: 10, border: "none", background: applyingLowest ? "#9CA3AF" : "#B45309", color: "white", fontSize: 13, fontWeight: 900, cursor: applyingLowest ? "default" : "pointer", fontFamily: "inherit" }}
-            >
-              {applyingLowest ? "⏳ جارٍ التطبيق والتحقق..." : "⬇️ تطبيق الحظر على أدنى مستوى الآن"}
-            </button>
-            {confirmLowest && !applyingLowest && (
-              <div style={{ marginTop: 10, background: "#FFFBEB", border: "1px solid #FDE68A", borderRadius: 10, padding: "10px 12px" }}>
-                <div style={{ fontSize: 12, fontWeight: 800, color: "#92400E", lineHeight: 1.7, marginBottom: 10 }}>
-                  تطبيق الحظر على أدنى مستوى الآن؟ المناطق/الأحياء المحظورة تصير مشبوهة، والعناقيد تُفكك إلى مفرداتها المحظورة.
-                </div>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <button onClick={runLowestLevelBan} disabled={applyingLowest} style={{ flex: 1, padding: "10px", borderRadius: 10, border: "none", background: "#B45309", color: "white", fontSize: 13, fontWeight: 900, cursor: "pointer", fontFamily: "inherit" }}>
-                    نعم، طبّق الآن
-                  </button>
-                  <button onClick={() => setConfirmLowest(false)} disabled={applyingLowest} style={{ flex: 1, padding: "10px", borderRadius: 10, border: `1.5px solid ${DC.border}`, background: DC.white, color: DC.text, fontSize: 13, fontWeight: 900, cursor: "pointer", fontFamily: "inherit" }}>
-                    إلغاء
-                  </button>
-                </div>
-              </div>
-            )}
-            {lowestResult && (
-              <div style={{ marginTop: 10, background: "#F0FDF4", border: "1px solid #BBF7D0", borderRadius: 10, padding: "10px 12px", fontSize: 12, fontWeight: 800, color: "#166534", lineHeight: 1.7 }}>
-                ✅ تم: مناطق/أحياء محظورة {lowestResult.before.districtsRestricted} ← {lowestResult.after.districtsRestricted}،
-                مشبوهة {lowestResult.before.districtsSuspicious} ← {lowestResult.after.districtsSuspicious}،
-                قرى/أحياء {lowestResult.before.villages} ← {lowestResult.after.villages}،
-                محظورة فيها {lowestResult.before.villagesRestricted} ← {lowestResult.after.villagesRestricted}،
-                أُدخل {lowestResult.inserted} مفرداً وفُكك {lowestResult.clustersDecomposed} عنقوداً.
-              </div>
-            )}
-            {lowestError && (
-              <div style={{ ...sx.s21, marginTop: 10, marginBottom: 0 }}>
-                ❌ {lowestError}
-              </div>
-            )}
-          </div>
-        )}
+        <div style={{ background: "#FFFBEB", border: "1px solid #FDE68A", borderRadius: 12, padding: 12, marginBottom: 12, fontSize: 12, lineHeight: 1.8, color: "#92400E" }}>
+          اكتب استعلامك واضغط «تنفيذ» فيُنفَّذ كما هو. أول مرة فقط: الصق ملف
+          tabu-akhdar-sql-executor.sql مرة واحدة في Supabase SQL Editor لتفعيل التنفيذ،
+          وبعدها كل شيء من هنا.
+        </div>
 
         {tab === "editor" && (
           <>
@@ -784,7 +436,7 @@ export default function AdminSQLPage({
             </div>
 
             <div style={sx.s11}>
-              <button onClick={runViaRpc} disabled={loading || !sql.trim()} style={sx.s12(loading)}>
+              <button onClick={runSQL} disabled={loading || !sql.trim()} style={sx.s12(loading)}>
                 {loading ? (
                   <>
                     <span style={sx.s13} /> جارٍ التنفيذ...
@@ -798,6 +450,16 @@ export default function AdminSQLPage({
                 💾 حفظ
               </button>
             </div>
+
+            {confirmDestructive && (
+              <div style={{ background: "#FEF2F2", border: "1px solid #FECACA", borderRadius: 10, padding: "10px 12px", marginBottom: 12, fontSize: 12, lineHeight: 1.8, color: "#991B1B" }}>
+                ⚠️ هذا الاستعلام حذف/إسقاط أو تعديل بلا شرط WHERE. متأكد؟
+                <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                  <button onClick={runSQL} style={{ flex: 1, padding: 9, borderRadius: 8, border: "none", background: "#DC2626", color: "white", fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>نعم، نفّذ</button>
+                  <button onClick={() => setConfirmDestructive(false)} style={{ flex: 1, padding: 9, borderRadius: 8, border: "1px solid #FECACA", background: "white", fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>إلغاء</button>
+                </div>
+              </div>
+            )}
 
             {showSaveForm && (
               <div style={sx.s15(DC)}>
