@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import { isClusterInjusticeArea } from "../../shared/utils/restrictedAreas.js";
-import { loadInjusticeAreas } from "../../shared/services/injusticeAreasService.js";
+import { loadInjusticeAreas, clearInjusticeAreasCache } from "../../shared/services/injusticeAreasService.js";
+import { installInjusticeAreas, linkInjusticeAreas, applyLowestLevelBan } from "../services/adminService.js";
+import { adminGet } from "../services/adminApi.js";
 import { ensureLeafletLoaded } from "../../shared/utils/leafletLoader.js";
 
 // خريطة مستقلة في الإدارة لمناطق الظلم العقاري من قائمتنا بمصادرها.
@@ -14,6 +16,7 @@ const LEVELS = {
   review: { label: "🟡 مشبوه / مراجعة", color: "#D97706" },
 };
 
+const CONFIDENCE = { high: "ثقة عالية", medium: "ثقة متوسطة", low: "ثقة منخفضة" };
 const CATEGORIES = {
   regulation: "تنظيم مرسوم 66 / قانون 10",
   expropriation: "استملاك",
@@ -36,6 +39,9 @@ export default function AdminInjusticeMapPage({ DC }) {
   const circlesRef = useRef(new Map());
   const [show, setShow] = useState({ banned: true, review: true });
   const [cat, setCat] = useState("all");
+  const [conf, setConf] = useState("all");
+  const [maint, setMaint] = useState("");
+  const [reports, setReports] = useState([]);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(null);
   const [areas, setAreas] = useState([]);
@@ -57,10 +63,15 @@ export default function AdminInjusticeMapPage({ DC }) {
     return () => { cancelled = true; };
   }, []);
 
+  useEffect(() => {
+    adminGet("/rest/v1/ownership_reports?select=id,status,injustice_area_slug,injustice_area_name&status=in.(new,reviewing)&limit=10000", [])
+      .then(rows => setReports(Array.isArray(rows) ? rows : [])).catch(() => setReports([]));
+  }, []);
   const counts = useMemo(() => ({
     banned: areas.filter(a => a.level === "banned").length,
     review: areas.filter(a => a.level === "review").length,
     linked: areas.filter(a => a.district_id != null || a.village_id != null).length,
+    polygons: areas.filter(a => a.polygon_geojson).length,
   }), [areas]);
 
   const catCounts = useMemo(() => {
@@ -71,6 +82,7 @@ export default function AdminInjusticeMapPage({ DC }) {
 
   const visible = useMemo(() => areas.filter(a =>
     show[a.level] && (cat === "all" || a.category === cat) &&
+    (conf === "all" || a.confidence === conf) &&
     (!query.trim() || a.name.includes(query.trim()) || a.governorate.includes(query.trim()))
   ), [areas, show, cat, query]);
 
@@ -96,13 +108,16 @@ export default function AdminInjusticeMapPage({ DC }) {
     circlesRef.current.clear();
     for (const a of visible) {
       const color = LEVELS[a.level].color;
-      const circle = L.circle([a.lat, a.lng], {
-        radius: a.radius, color, weight: 2, fillColor: color, fillOpacity: 0.25,
-      }).addTo(layerRef.current);
+      const circle = a.polygon_geojson
+        ? L.geoJSON(a.polygon_geojson, { style: { color, weight: 2, fillColor: color, fillOpacity: 0.25 } }).addTo(layerRef.current)
+        : L.circle([a.lat, a.lng], {
+            radius: a.radius, color, weight: 2, dashArray: "6 6", fillColor: color, fillOpacity: 0.18,
+          }).addTo(layerRef.current);
       circle.bindPopup(
         `<div dir="rtl" style="font-family:inherit;min-width:200px">` +
         `<b>${esc(a.name)}</b>${isClusterInjusticeArea(a) ? " — عنقود" : ""}<br/>${esc(a.governorate)} — ${esc(LEVELS[a.level].label)} — ${esc(CATEGORIES[a.category] || a.category)}<br/>` +
         `<span>${esc(a.reason)}</span><br/>` +
+        `<span>درجة الثقة: ${esc(CONFIDENCE[a.confidence] || a.confidence || "—")} — ${a.polygon_geojson ? "حدود مضلع من OpenStreetMap (حدود المكان، ليست حداً قانونياً للظلم)" : "دائرة تقريبية"}</span><br/>` +
         ((a.district_id != null || a.village_id != null)
           ? `<span>🔗 مرتبطة بمعرّف بسجل موقع: ${esc(a.linkedName || "")} (${a.district_id != null ? "منطقة/حي" : "قرية"} #${esc(a.district_id ?? a.village_id)})</span><br/>`
           : `<span>بلا رابط موقع: ${esc(a.location_link_note || "عنقود واسع أو لا سجل مطابق مؤكد")}</span><br/>`) +
@@ -185,12 +200,39 @@ export default function AdminInjusticeMapPage({ DC }) {
         ))}
       </div>
 
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
+        <button onClick={() => setConf("all")} style={{ border: "1px solid #6B7280", borderRadius: 999, padding: "4px 12px", fontSize: 12, background: conf === "all" ? "#374151" : "transparent", color: conf === "all" ? "#fff" : "#374151", fontWeight: 700, cursor: "pointer" }}>كل درجات الثقة</button>
+        {Object.entries(CONFIDENCE).map(([k, label]) => (
+          <button key={k} onClick={() => setConf(conf === k ? "all" : k)} style={{ border: "1px solid #6B7280", borderRadius: 999, padding: "4px 12px", fontSize: 12, background: conf === k ? "#374151" : "transparent", color: conf === k ? "#fff" : "#374151", fontWeight: 700, cursor: "pointer" }}>
+            {label}: {areas.filter(a => a.confidence === k).length}
+          </button>
+        ))}
+      </div>
+      <div style={card}>
+        <b>صيانة الخريطة والربط والحظر الأدنى</b>
+        <div style={{ fontSize: 12, opacity: 0.85, margin: "6px 0" }}>
+          مضلعات OSM: {counts.polygons} من {areas.length}، والباقي دوائر تقريبية متقطعة. مرتبطة بمعرّف: {counts.linked}.
+          بلاغات ملكية مفتوحة: {reports.length}
+          {reports.length ? ` (مرتبطة بمنطقة ظلم: ${reports.filter(r => r.injustice_area_slug).length})` : ""} — <a href="/admin/ownership-reports">قائمة مراجعة البلاغات</a>
+        </div>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {[["تعبئة/نشر جدول المناطق", installInjusticeAreas], ["🔗 ربط بالمواقع بمعرّف صريح", linkInjusticeAreas], ["⬇️ تطبيق الحظر على أدنى مستوى", applyLowestLevelBan]].map(([label, fn]) => (
+            <button key={label} disabled={Boolean(maint)} onClick={async () => {
+              setMaint(`جارٍ: ${label}…`);
+              try { const r = await fn(); clearInjusticeAreasCache(); setMaint(`✅ ${label}: ${JSON.stringify(r)} — حدّث الصفحة`); }
+              catch (e) { setMaint(`❌ ${label}: ${e?.message || e}`); }
+            }} style={{ borderRadius: 999, padding: "6px 12px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>{label}</button>
+          ))}
+        </div>
+        {maint && <div style={{ fontSize: 12, marginTop: 8, wordBreak: "break-word" }}>{maint}</div>}
+      </div>
       <div ref={mapRef} style={{ height: "55vh", minHeight: 340, borderRadius: 14, overflow: "hidden", marginBottom: 12, zIndex: 0 }} />
 
       {selected && (
         <div style={card}>
           <b>{selected.name}</b>{isClusterInjusticeArea(selected) ? " — عنقود" : ""} — {selected.governorate} — {LEVELS[selected.level].label} — {CATEGORIES[selected.category] || selected.category}
           <div style={{ fontSize: 13, marginTop: 6 }}>{selected.reason}</div>
+          <div style={{ fontSize: 13, marginTop: 6 }}>درجة الثقة: {CONFIDENCE[selected.confidence] || selected.confidence || "—"} — {selected.polygon_geojson ? `حدود مضلع (${selected.boundary_source || "OpenStreetMap"})، حدود مكان لا حد قانوني للظلم` : "دائرة تقريبية"}</div>
           <div style={{ fontSize: 13, marginTop: 6 }}>
             {selected.district_id != null || selected.village_id != null
               ? <>🔗 مرتبطة بمعرّف بسجل موقع: {selected.linkedName || "—"} ({selected.district_id != null ? "منطقة/حي" : "قرية"} #{selected.district_id ?? selected.village_id})</>
