@@ -679,11 +679,27 @@ function DetailPage({
       return;
     }
 
+    let ownItems = [];
     poiInFlightRef.current[type.key] = true;
     setLoadingPoi((p) => ({ ...p, [type.key]: true }));
     setPoiStatus("");
 
     try {
+      // جدولنا أولاً (poi_places، مصادر مفتوحة مجمعة شهرياً بدقة)،
+      // وOverpass الحي احتياط/تكملة فقط عند الفراغ أو قلة النتائج.
+      try {
+        const ownRes = await fetch(
+          `/api/area-page?poi=${type.key}&lat=${lat}&lng=${lng}&radius=1500&limit=10`
+        );
+        const ownJson = ownRes.ok ? await ownRes.json() : null;
+        ownItems = Array.isArray(ownJson?.items) ? ownJson.items : [];
+      } catch {}
+      if (ownItems.length >= 3) {
+        poiCacheRef.current[cacheKey] = ownItems;
+        showPoiMarkers(type, lat, lng, ownItems);
+        return;
+      }
+
       const query = `[out:json][timeout:15];(${type.query}(around:1500,${lat},${lng}););out center 80;`;
       const mirrors = [
         "https://overpass.openstreetmap.fr/api/interpreter",
@@ -737,9 +753,26 @@ function DetailPage({
         })
         .slice(0, 10);
 
-      poiCacheRef.current[cacheKey] = items;
-      showPoiMarkers(type, lat, lng, items);
+      // دمج جدولنا مع الحي بلا تكرار (نفس المكان من مصدرين)
+      const mergedSeen = new Set();
+      const mergedItems = [...ownItems, ...items]
+        .sort((a, b) => a.dist - b.dist)
+        .filter((it) => {
+          const k = `${it.name}|${it.lat.toFixed(3)},${it.lng.toFixed(3)}`;
+          if (mergedSeen.has(k)) return false;
+          mergedSeen.add(k);
+          return true;
+        })
+        .slice(0, 10);
+
+      poiCacheRef.current[cacheKey] = mergedItems;
+      showPoiMarkers(type, lat, lng, mergedItems);
     } catch (e) {
+      if (ownItems.length) {
+        poiCacheRef.current[cacheKey] = ownItems;
+        showPoiMarkers(type, lat, lng, ownItems);
+        return;
+      }
       setActivePoi((p) => ({ ...p, [type.key]: false }));
       setPoiStatus(`تعذر تحميل ${type.label} الآن، حاول مجدداً`);
     } finally {
