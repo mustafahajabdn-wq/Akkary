@@ -25,6 +25,7 @@ export const adminPageRoutes = [
   { path: "push", pageName: "adminPush", component: "AdminPushPage" },
   { path: "roles", pageName: "adminRoles", component: "AdminRolesPage" },
   { path: "property-fields", pageName: "adminPropertyFields", component: "AdminPropertyFields" },
+  { path: "neighborhoods", pageName: "adminNeighborhoods", component: "AdminNeighborhoodsPage" },
   { path: "sql", pageName: "adminSQL", component: "AdminSQLPage" },
   { path: "importer", pageName: "importer", component: "ImporterPage" },
   { path: "pending", pageName: "pending", component: "PendingPage" },
