@@ -8,10 +8,10 @@ import {
 } from "../api/_lib/injusticeAreasInstall.js";
 
 const rows = buildInjusticeAreaRows("2026-12-29T00:00:00.000Z");
-assert.equal(rows.length, 210);
+assert.equal(rows.length, 225);
 assert.equal(rows.filter((row) => row.level === "banned").length, 66);
-assert.equal(rows.filter((row) => row.level === "review").length, 144);
-assert.equal(new Set(rows.map((row) => row.slug)).size, 210);
+assert.equal(rows.filter((row) => row.level === "review").length, 159);
+assert.equal(new Set(rows.map((row) => row.slug)).size, 225);
 assert.ok(rows.every((row) => Array.isArray(row.aliases) && row.aliases.length));
 assert.ok(!("is_published" in rows[0]), "upsert must not unpublish existing rows");
 assert.equal(INJUSTICE_AREAS_DDL.length, 8);
@@ -78,11 +78,11 @@ async function runScenario({ tableMissing = false, extraRow = false } = {}) {
 }
 
 const ok = await runScenario();
-assert.deepEqual(ok.result, { total: 210, banned: 66, review: 144, published: 210 });
+assert.deepEqual(ok.result, { total: 225, banned: 66, review: 159, published: 225 });
 assert.ok(!ok.calls.some((call) => call.path.includes("/rpc/")), "no DDL RPC attempts");
 assert.equal(
   ok.calls.filter((call) => call.path.startsWith("/rest/v1/injustice_areas?on_conflict=")).length,
-  6
+  7
 );
 assert.equal(ok.published, true);
 
