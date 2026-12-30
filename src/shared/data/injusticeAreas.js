@@ -2255,10 +2255,10 @@ export const INJUSTICE_AREAS = [
     "source": "المرصد السوري لحقوق الإنسان",
     "sourceUrl": "https://www.syriahr.com/%D8%A8%D8%B9%D8%AF-%D8%B9%D9%82%D9%88%D8%AF-%D9%85%D9%86-%D8%A7%D9%84%D8%A7%D8%B3%D8%AA%D9%8A%D9%84%D8%A7%D8%A1-%D8%B9%D9%84%D9%8A%D9%87%D8%A7-%D9%85%D8%A7%D9%84%D9%83%D9%88-%D8%A3%D8%B1%D8%A7%D8%B6/",
     "restitution_status": "blocked",
-    "status_after_fall": "بعد السقوط: ملف الإصلاح الزراعي/الحزام العربي بلا تسوية وطنية ولا إعادة موثقة لأصحاب الأرض الأصليين.",
-    "status_source": "PAX — استرداد ما سُلب في سوريا ما بعد الأسد",
-    "status_source_url": "https://paxvoorvrede.nl/wp-content/uploads/2025/09/PAX_Syria-Report_Reclaiming-What-Was-Taken_v1.4.pdf",
-    "status_date": "2025-09"
+    "status_after_fall": "بعد السقوط: الحزام العربي بلا آلية استرداد منفذة؛ لجان اندماج 2026 ناقشت إزالة آثاره وبيوع أراضٍ مستولى عليها موثقة — يبقى بلا تسوية.",
+    "status_source": "المرصد السوري — لجان الاندماج والحزام العربي",
+    "status_source_url": "https://www.syriahr.com/en/382228/",
+    "status_date": "2026"
   },
   {
     "id": "ghamr-malikiya",
@@ -2273,10 +2273,10 @@ export const INJUSTICE_AREAS = [
     "source": "مرصد نقلاً عن تلفزيون سوريا",
     "sourceUrl": "https://marsad.app/news/6ad588e373c30a5b30073e24/",
     "restitution_status": "blocked",
-    "status_after_fall": "بعد السقوط: ملف الإصلاح الزراعي/الحزام العربي بلا تسوية وطنية ولا إعادة موثقة لأصحاب الأرض الأصليين.",
-    "status_source": "PAX — استرداد ما سُلب في سوريا ما بعد الأسد",
-    "status_source_url": "https://paxvoorvrede.nl/wp-content/uploads/2025/09/PAX_Syria-Report_Reclaiming-What-Was-Taken_v1.4.pdf",
-    "status_date": "2025-09"
+    "status_after_fall": "بعد السقوط: الحزام العربي بلا آلية استرداد منفذة؛ لجان اندماج 2026 ناقشت إزالة آثاره وبيوع أراضٍ مستولى عليها موثقة — يبقى بلا تسوية.",
+    "status_source": "المرصد السوري — لجان الاندماج والحزام العربي",
+    "status_source_url": "https://www.syriahr.com/en/382228/",
+    "status_date": "2026"
   },
   {
     "id": "ghamr-ras-ain",
@@ -2291,10 +2291,10 @@ export const INJUSTICE_AREAS = [
     "source": "مرصد نقلاً عن تلفزيون سوريا",
     "sourceUrl": "https://marsad.app/news/6ad588e373c30a5b30073e24/",
     "restitution_status": "blocked",
-    "status_after_fall": "بعد السقوط: ملف الإصلاح الزراعي/الحزام العربي بلا تسوية وطنية ولا إعادة موثقة لأصحاب الأرض الأصليين.",
-    "status_source": "PAX — استرداد ما سُلب في سوريا ما بعد الأسد",
-    "status_source_url": "https://paxvoorvrede.nl/wp-content/uploads/2025/09/PAX_Syria-Report_Reclaiming-What-Was-Taken_v1.4.pdf",
-    "status_date": "2025-09"
+    "status_after_fall": "بعد السقوط: الحزام العربي بلا آلية استرداد منفذة؛ لجان اندماج 2026 ناقشت إزالة آثاره وبيوع أراضٍ مستولى عليها موثقة — يبقى بلا تسوية.",
+    "status_source": "المرصد السوري — لجان الاندماج والحزام العربي",
+    "status_source_url": "https://www.syriahr.com/en/382228/",
+    "status_date": "2026"
   },
   {
     "id": "ali-farro",
@@ -3393,10 +3393,10 @@ export const INJUSTICE_AREAS = [
     "source": "PÊL / هيومن رايتس ووتش 2024",
     "sourceUrl": "https://pel-cw.org/16616/",
     "restitution_status": "partially_restored",
-    "status_after_fall": "بعد السقوط: عودة منظمة بدأت 2026 (نحو ألفين) وبيوت محتلة لم تُخلَ كلها — استرداد جزئي، يبقى محظوراً.",
-    "status_source": "وكالة اللجوء الأوروبية — الأكراد وعفرين",
-    "status_source_url": "https://www.euaa.europa.eu/syria-country-focus/271-kurds",
-    "status_date": "2026"
+    "status_after_fall": "بعد السقوط: عودة منظمة بدأت آب 2026 للريف غالباً (4776 أسرة حتى كانون الأول 2026) وعودة المدينة متعثرة وبيوت محتلة ومطالب مال — استرداد جزئي، يبقى محظوراً.",
+    "status_source": "Syria Now/SANA — القافلة التاسعة",
+    "status_source_url": "https://www.syrianow.net/en/posts/2026/12/09/ras-al-ain-ninth-return-convoy/",
+    "status_date": "2026-12-09"
   },
   {
     "id": "tal-abyad",
@@ -5001,10 +5001,10 @@ export const INJUSTICE_AREAS = [
     "source": "سوريا الطازجة",
     "sourceUrl": "https://freshsyria.net/archives/143736",
     "restitution_status": "blocked",
-    "status_after_fall": "بعد السقوط: ملف الإصلاح الزراعي/الحزام العربي بلا تسوية وطنية ولا إعادة موثقة لأصحاب الأرض الأصليين.",
-    "status_source": "PAX — استرداد ما سُلب في سوريا ما بعد الأسد",
-    "status_source_url": "https://paxvoorvrede.nl/wp-content/uploads/2025/09/PAX_Syria-Report_Reclaiming-What-Was-Taken_v1.4.pdf",
-    "status_date": "2025-09"
+    "status_after_fall": "بعد السقوط: الحزام العربي بلا آلية استرداد منفذة؛ لجان اندماج 2026 ناقشت إزالة آثاره وبيوع أراضٍ مستولى عليها موثقة — يبقى بلا تسوية.",
+    "status_source": "المرصد السوري — لجان الاندماج والحزام العربي",
+    "status_source_url": "https://www.syriahr.com/en/382228/",
+    "status_date": "2026"
   },
   {
     "id": "basil-khabur-lake",
@@ -5198,11 +5198,11 @@ export const INJUSTICE_AREAS = [
     "reason": "استولى الحرس الثوري على عقارات خاصة للمدنيين قرب المشفى الوطني ومشفى الساعي",
     "source": "نون بوست/الشرق العربي",
     "sourceUrl": "http://www.asharqalarabi.org.uk/جهاد-البناء-ي-دير-الزور--كي-تستولي-إيران-على-ممتلكات-السوريين_ad-id!513645.ks",
-    "restitution_status": "unknown",
-    "status_after_fall": "بعد السقوط: لجان غصب بيّن/محاكم في بعض المحافظات أعادت حالات فردية، بلا دليل باسترداد شامل لهذه المنطقة.",
-    "status_source": "ComeSyria — استرداد منزل محتل",
-    "status_source_url": "https://comesyria.com/en/guides/reclaiming-an-occupied-home-in-syria",
-    "status_date": "2026-12"
+    "restitution_status": "partially_restored",
+    "status_after_fall": "بعد السقوط: عودة واسعة لدير الزور والميادين والبوكمال 2025 لبيوت متضررة/ملغومة ونقص وثائق؛ العودة لا تسوّي البيوع القسرية/الاستيلاء هنا — يبقى محظوراً.",
+    "status_source": "Levant24 — عودة دير الزور",
+    "status_source_url": "https://levant24.com/news/2025/04/challenges-remain-in-rebuilding-war-torn-province-as-thousands-return-to-deir-ezzor/",
+    "status_date": "2025-04"
   },
   {
     "id": "villas-deir",
@@ -5252,11 +5252,11 @@ export const INJUSTICE_AREAS = [
     "reason": "استولى الحرس الثوري والميليشيات على كامل منازل حي التمو منذ 2017 ومنعوا الأهالي من العودة وأحرقوا المنازل عند الانسحاب، وصودرت أراض زراعية في حاوي والمجري",
     "source": "المرصد السوري؛ 963 ميديا",
     "sourceUrl": "https://www.syriahr.com/en/214502/",
-    "restitution_status": "unknown",
-    "status_after_fall": "بعد السقوط: لجان غصب بيّن/محاكم في بعض المحافظات أعادت حالات فردية، بلا دليل باسترداد شامل لهذه المنطقة.",
-    "status_source": "ComeSyria — استرداد منزل محتل",
-    "status_source_url": "https://comesyria.com/en/guides/reclaiming-an-occupied-home-in-syria",
-    "status_date": "2026-12"
+    "restitution_status": "partially_restored",
+    "status_after_fall": "بعد السقوط: عودة واسعة لدير الزور والميادين والبوكمال 2025 لبيوت متضررة/ملغومة ونقص وثائق؛ العودة لا تسوّي البيوع القسرية/الاستيلاء هنا — يبقى محظوراً.",
+    "status_source": "Levant24 — عودة دير الزور",
+    "status_source_url": "https://levant24.com/news/2025/04/challenges-remain-in-rebuilding-war-torn-province-as-thousands-return-to-deir-ezzor/",
+    "status_date": "2025-04"
   },
   {
     "id": "bukamal-jamiyat",
@@ -5270,11 +5270,11 @@ export const INJUSTICE_AREAS = [
     "reason": "ضغطت جهاد البناء بالتهديد لبيع الفيلات ومن رفض أُدرج عقاره في مخططات الهدم، وإنذار نحو 50 منزلاً بالإخلاء بطلب مكتب الأصدقاء وبيوع قسرية بربع القيمة",
     "source": "نون بوست/الشرق العربي؛ المرصد",
     "sourceUrl": "http://www.asharqalarabi.org.uk/جهاد-البناء-ي-دير-الزور--كي-تستولي-إيران-على-ممتلكات-السوريين_ad-id!513645.ks",
-    "restitution_status": "unknown",
-    "status_after_fall": "بعد السقوط: لجان غصب بيّن/محاكم في بعض المحافظات أعادت حالات فردية، بلا دليل باسترداد شامل لهذه المنطقة.",
-    "status_source": "ComeSyria — استرداد منزل محتل",
-    "status_source_url": "https://comesyria.com/en/guides/reclaiming-an-occupied-home-in-syria",
-    "status_date": "2026-12"
+    "restitution_status": "partially_restored",
+    "status_after_fall": "بعد السقوط: عودة واسعة لدير الزور والميادين والبوكمال 2025 لبيوت متضررة/ملغومة ونقص وثائق؛ العودة لا تسوّي البيوع القسرية/الاستيلاء هنا — يبقى محظوراً.",
+    "status_source": "Levant24 — عودة دير الزور",
+    "status_source_url": "https://levant24.com/news/2025/04/challenges-remain-in-rebuilding-war-torn-province-as-thousands-return-to-deir-ezzor/",
+    "status_date": "2025-04"
   },
   {
     "id": "hari-bukamal",
@@ -5707,5 +5707,41 @@ export const INJUSTICE_AREAS = [
     "status_source": "The Truce Record — عودة السويداء 2026",
     "status_source_url": "https://www.thetrucerecord.org/returning-to-sweida-syria-who-has-gone-home-2026",
     "status_date": "2026-12"
+  },
+  {
+    "id": "dimas-harasta-evictions-2024",
+    "name": "مساكن الديماس وضاحية حرستا/مساكن الشرطة — إخلاءات بعد السقوط",
+    "governorate": "ريف دمشق",
+    "category": "seizure",
+    "level": "review",
+    "lat": 33.58,
+    "lng": 36.08,
+    "radius": 6000,
+    "reason": "مداهمات وإخلاء واستيلاء على بيوت منذ 10 كانون الأول 2024 بلا أوامر قضائية موثقة من سوريون من أجل الحقيقة والعدالة",
+    "source": "سوريون من أجل الحقيقة والعدالة — الديماس وحرستا",
+    "sourceUrl": "https://stj-sy.org/wp-content/uploads/2025/02/STJ_Submits-Report-to-Damascus-Governorate-on-Cases-of-Home-Seizures-and-Arbitrary-Evictions-of-Homeowners-in-Harasta.pdf",
+    "restitution_status": "new_displacement",
+    "status_after_fall": "استيلاء جديد بعد السقوط موثق 2024-25 ولجان شكاوى بلا إنفاذ متسق — مراجعة حالة بحالة.",
+    "status_source": "سوريون من أجل الحقيقة والعدالة",
+    "status_source_url": "https://stj-sy.org/wp-content/uploads/2025/02/STJ_Submits-Report-to-Damascus-Governorate-on-Cases-of-Home-Seizures-and-Arbitrary-Evictions-of-Homeowners-in-Harasta.pdf",
+    "status_date": "2025-02-26"
+  },
+  {
+    "id": "rural-hama-alawi-villages-2025",
+    "name": "قرى ريف حماة العلوية المصادرة أراضيها 2025 (منها أرزة ومعان)",
+    "governorate": "حماة",
+    "category": "seizure",
+    "level": "review",
+    "lat": 35.05,
+    "lng": 36.75,
+    "radius": 20000,
+    "reason": "مصادرة أراضٍ وبيوت في 12 قرية بريف حماة وتهجير نحو ألفي أسرة 2025 رغم الملكية",
+    "source": "وكالة اللجوء الأوروبية نقلاً عن المفوضية",
+    "sourceUrl": "https://www.euaa.europa.eu/print/pdf/node/27131",
+    "restitution_status": "new_displacement",
+    "status_after_fall": "استيلاء/تهجير جديد بعد السقوط 2025 بلا استرداد شامل موثق — مراجعة كعنقود والتحقق بالقرية.",
+    "status_source": "وكالة اللجوء الأوروبية",
+    "status_source_url": "https://www.euaa.europa.eu/print/pdf/node/27131",
+    "status_date": "2025-07"
   }
 ];
