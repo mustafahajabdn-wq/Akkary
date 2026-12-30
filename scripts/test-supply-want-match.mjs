@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { matchScore, matchCounterpartTypes, isWantListingType, isShowWantMatchesEnabled } from "../src/shared/utils/wantMatching.js";
+import { matchScore, matchCounterpartTypes, isWantListingType, isShowWantMatchesEnabled, isGlobalMatchEnabled } from "../src/shared/utils/wantMatching.js";
 // عرض شقة للبيع يطابق طلب شراء شقة بنفس المدينة والحي والسعر والمساحة
 const supply = { id: 1, type: "sell", category: "شقة", title: "شقة سكنية للبيع في الفرقان", city: "حلب", district: "الفرقان", price: 30000, currency: "USD", total_area: 120 };
 const demand = { id: 2, type: "want_buy", category: "شقة", title: "مطلوب شقة سكنية في الفرقان", city: "حلب", district: "الفرقان", price: 30000, currency: "USD", total_area: 120 };
@@ -28,4 +28,11 @@ assert.equal(isShowWantMatchesEnabled(undefined, true), false);
 // قبل لصق SQL الجديد: الحقل القديم وحده يبقى مرجعاً مؤقتاً
 assert.equal(isShowWantMatchesEnabled({ show_want_matches: true }, false), true);
 assert.equal(isShowWantMatchesEnabled({ show_want_matches: true }, true), true);
+// المفتاحان العامان للموقع كله: الافتراضي مفعّل، وإطفاء أحدهما لا يطفئ الآخر
+assert.equal(isGlobalMatchEnabled({}, false), true);
+assert.equal(isGlobalMatchEnabled({}, true), true);
+assert.equal(isGlobalMatchEnabled({ supply_match_section_enabled: "false" }, false), false);
+assert.equal(isGlobalMatchEnabled({ supply_match_section_enabled: "false" }, true), true);
+assert.equal(isGlobalMatchEnabled([{ key: "want_match_section_enabled", value: "false" }], true), false);
+assert.equal(isGlobalMatchEnabled([{ key: "want_match_section_enabled", value: "false" }], false), true);
 console.log("supply-want-match tests passed");
