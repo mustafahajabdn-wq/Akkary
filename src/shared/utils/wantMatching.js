@@ -163,9 +163,13 @@ function matchCounterpartTypes(type) {
 function isWantListingType(type) {
   return type === "want_buy" || type === "want_rent";
 }
-// خيار الإدارة لكل حساب show_want_matches: الافتراضي غير مفعّل،
-// ولا يُعد مفعّلاً إلا بقيمة true صريحة (قبل لصق SQL يعود معطّلاً).
-function isShowWantMatchesEnabled(profile) {
+// خيارا الإدارة لكل حساب، منفصلان وكل واحد ميزة: الافتراضي غير مفعّل.
+// expectedWant=false: إعلان عرض يعرض الطلبات (show_supply_want_matches).
+// expectedWant=true: إعلان طلب يعرض العروض (show_want_supply_matches).
+// قبل لصق SQL الجديد يعود للحقل القديم show_want_matches إن وُجد.
+function isShowWantMatchesEnabled(profile, expectedWant = false) {
+  const field = expectedWant ? "show_want_supply_matches" : "show_supply_want_matches";
+  if (profile && field in profile) return profile[field] === true;
   return profile?.show_want_matches === true;
 }
 
