@@ -85,13 +85,20 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
         <Wave />
       </div>
 
-      <div style={{ padding: "12px 14px 0", maxWidth: 900, margin: "0 auto", boxSizing: "border-box" }}>
+      {/* بلا حاوية قصيرة حول التبويبات: اللاصق يحتاج أباً بطول الصفحة كله */}
+      <>
         {isFullAdmin && (
-          <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
-            {statChip(mapStats ? mapStats.banned + mapStats.review : null, "منطقة ظلم", C.primary)}
+          <div style={{ display: "flex", gap: 6, margin: "12px 14px 10px" }}>
+            {statChip(mapStats ? mapStats.banned + mapStats.review : null, "إجمالي مناطق الظلم", C.primary)}
             {statChip(mapStats?.banned, "🔴 محظورة", "#B91C1C")}
             {statChip(mapStats?.review, "🟡 مشبوهة", "#B45309")}
-            {statChip(mapStats?.linked, "🔗 مرتبطة بموقع", "#1D4ED8")}
+            {statChip(mapStats?.linked, "🔗 مرتبطة بسجل موقع", "#1D4ED8")}
+          </div>
+        )}
+
+        {isFullAdmin && mapStats && (
+          <div style={{ margin: "-4px 2px 10px", fontSize: 11, fontWeight: 800, color: DC?.text3 || "#64748B", textAlign: "center" }}>
+            {mapStats.banned + mapStats.review} منطقة ظلم: {mapStats.banned} محظورة، {mapStats.review} مشبوهة، {mapStats.linked} مرتبطة بسجل موقع
           </div>
         )}
 
@@ -100,7 +107,7 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
             role="tablist"
             aria-label="أقسام الصفحة"
             style={{
-              position: "sticky", top: 8, zIndex: 20, display: "flex", gap: 4,
+              position: "sticky", top: 8, zIndex: 50, display: "flex", gap: 4, margin: "0 14px",
               background: DC?.white || "#fff", border: `1px solid ${DC?.border || "#DDE8E1"}`,
               borderRadius: 14, padding: 4, boxShadow: "0 6px 20px rgba(15,23,42,.10)",
             }}
@@ -112,7 +119,7 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
 
         {tab === "map" && selectedArea && (
           <div style={{
-            marginTop: 10, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap",
+            margin: "10px 14px 0", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap",
             border: `1px solid ${selectedArea.level === "banned" ? "#FECACA" : "#FDE68A"}`,
             background: selectedArea.level === "banned" ? "#FEF2F2" : "#FFFBEB",
             borderRadius: 12, padding: "9px 11px", fontSize: 12, fontWeight: 800,
@@ -134,7 +141,7 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
 
         {tab === "hierarchy" && openedLocation && locationMappable && isFullAdmin && (
           <div style={{
-            marginTop: 10, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap",
+            margin: "10px 14px 0", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap",
             border: `1px solid ${DC?.border || "#DDE8E1"}`, background: DC?.white || "#fff",
             borderRadius: 12, padding: "9px 11px", fontSize: 12, fontWeight: 800,
             color: DC?.text || "#17251D",
@@ -153,7 +160,7 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
             </button>
           </div>
         )}
-      </div>
+      </>
 
       <div style={{ display: tab === "hierarchy" ? "block" : "none" }}>
         <LocationsHierarchyDisplayPage
