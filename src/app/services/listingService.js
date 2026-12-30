@@ -9,6 +9,7 @@ import { expandCategoryFilterValues } from "../../shared/utils/categoryGroups.js
 import { resolveSellerDisplay } from "../../shared/utils/sellerDisplay.js";
 import { assertListingAreaAllowedAsync } from "../../shared/services/restrictedAreaRulesService.js";
 import { withAreaReview } from "../../shared/utils/restrictedAreas.js";
+import { applyAdvertiserTypeQuery } from "../../shared/utils/listingFilters.js";
 
 function handleError(error, context) {
   if (error) {
@@ -908,6 +909,7 @@ function buildAreaRangeOrFilter(minArea, maxArea) {
 
 function applyApprovedListingsQueryFilters(query, filterInput = {}) {
   const advanced = filterInput?.filters || {};
+  query = applyAdvertiserTypeQuery(query, filterInput?.advertiserType || advanced.advertiserType);
 
   const activeType = filterInput?.activeType ?? advanced.activeType ?? "الكل";
   const activeCity = filterInput?.activeCity ?? advanced.activeCity ?? "الكل";
@@ -1003,7 +1005,7 @@ export async function fetchApprovedListingsPage({
 
   let query = sb
     .from("listings")
-    .select(`${PUBLIC_LISTING_COLUMNS}, profiles(id,name,avatar_url,verified,account_type,phone), listing_images(url,is_main)`)
+    .select(`${PUBLIC_LISTING_COLUMNS}, advertiser_type:extra_fields->>advertiser_type, owner_direct:extra_fields->>owner_direct, profiles(id,name,avatar_url,verified,account_type,phone), listing_images(url,is_main)`)
     .eq("status", "active")
     .eq("admin_status", "approved")
     .lte("created_at", new Date().toISOString())
