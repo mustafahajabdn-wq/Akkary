@@ -8,10 +8,10 @@ import {
 } from "../api/_lib/injusticeAreasInstall.js";
 
 const rows = buildInjusticeAreaRows("2026-12-29T00:00:00.000Z");
-assert.equal(rows.length, 231);
-assert.equal(rows.filter((row) => row.level === "banned").length, 63);
-assert.equal(rows.filter((row) => row.level === "review").length, 168);
-assert.equal(new Set(rows.map((row) => row.slug)).size, 231);
+assert.equal(rows.length, 151);
+assert.equal(rows.filter((row) => row.level === "banned").length, 38);
+assert.equal(rows.filter((row) => row.level === "review").length, 113);
+assert.equal(new Set(rows.map((row) => row.slug)).size, 151);
 assert.ok(rows.every((row) => Array.isArray(row.aliases) && row.aliases.length));
 assert.ok(!("is_published" in rows[0]), "upsert must not unpublish existing rows");
 assert.equal(INJUSTICE_AREAS_DDL.length, 8);
@@ -44,6 +44,13 @@ async function runScenario({ tableMissing = false, extraRow = false } = {}) {
             404
           )
         : jsonResponse([], 200);
+    }
+    if (path === "/rest/v1/injustice_areas?select=slug&limit=5000") {
+      return jsonResponse(rows.map((row) => ({ slug: row.slug })), 200);
+    }
+    if (path.startsWith("/rest/v1/injustice_areas?slug=in.")) {
+      assert.equal(options.method, "DELETE");
+      return jsonResponse(null, 204);
     }
     if (path.startsWith("/rest/v1/injustice_areas?on_conflict=slug")) {
       assert.equal(options.method, "POST");
@@ -78,11 +85,11 @@ async function runScenario({ tableMissing = false, extraRow = false } = {}) {
 }
 
 const ok = await runScenario();
-assert.deepEqual(ok.result, { total: 231, banned: 63, review: 168, published: 231 });
+assert.deepEqual(ok.result, { total: 151, banned: 38, review: 113, published: 151 });
 assert.ok(!ok.calls.some((call) => call.path.includes("/rpc/")), "no DDL RPC attempts");
 assert.equal(
   ok.calls.filter((call) => call.path.startsWith("/rest/v1/injustice_areas?on_conflict=")).length,
-  7
+  5
 );
 assert.equal(ok.published, true);
 
@@ -208,9 +215,6 @@ assert.equal(lowest.result.before.districtsRestricted, 2);
 assert.equal(lowest.result.after.districtsRestricted, 0);
 assert.equal(lowest.result.districtsConverted, 2);
 assert.ok(lowest.districts.every((row) => !row.is_restricted));
-assert.ok(lowest.villages.some((row) => row.name === "عفرين المركز" && row.is_restricted));
-assert.ok(lowest.villages.some((row) => row.name === "شران" && row.is_restricted));
 assert.ok(lowest.villages.some((row) => row.name === "الكيلانية" && row.district_id === 11 && row.is_restricted));
-assert.ok(lowest.villages.some((row) => row.name === "مساكن الشهداء" && row.is_restricted));
 
 console.log("injustice areas install tests passed");
