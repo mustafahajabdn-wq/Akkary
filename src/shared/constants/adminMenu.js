@@ -26,12 +26,6 @@ export function buildAdminProfileMenu(user, counts = {}) {
       show: isFullAdmin
     },
     {
-      icon: "🗺️",
-      label: "خريطة مناطق الظلم",
-      action: "adminInjusticeMap",
-      show: isFullAdmin
-    },
-    {
       icon: "⏳",
       label: "قيد المراجعة",
       action: "pending",
@@ -124,9 +118,9 @@ export function buildAdminProfileMenu(user, counts = {}) {
     },
     {
       icon: "🗺️",
-      label: "المدن والمناطق",
+      label: "المدن والمناطق وخريطة الظلم",
       action: "adminRestrictedAreas",
-      show: canAccess("adminListings")
+      show: isFullAdmin || canAccess("adminListings")
     },
     {
       icon: "🚩",
