@@ -226,7 +226,7 @@ function LocationCard({
   const cluster = kind === "village" && isClusterAreaName(item?.name);
   const canOpen = kind !== "village" || openable;
   const canRestrict = kind === "village";
-  const label = kind === "city" ? "المدينة" : kind === "region" ? "المنطقة" : kind === "neighborhood" ? "الحي" : "قرى / أحياء";
+  const label = kind === "city" ? "المدينة" : kind === "region" ? "المنطقة" : kind === "neighborhood" ? "الحي الرئيسي" : "قرية / حي فرعي";
   const reason = restricted
     ? item.restriction_reason || DEFAULT_REASON
     : suspicious
@@ -379,7 +379,7 @@ function LocationCard({
           {kind === "village" && openable
             ? "اضغط للانتقال إليها في التسلسل"
             : canOpen
-              ? `${childCount} ${kind === "city" ? "منطقة وحي" : kind === "region" ? "حي وقرى / أحياء" : "قرى / أحياء"} · اضغط للفتح`
+              ? `${childCount} ${kind === "city" ? "منطقة وحي رئيسي" : kind === "region" ? "حي رئيسي وقرية / حي فرعي" : "قرية / حي فرعي"} · اضغط للفتح`
               : "لا مستوى تحتها في التسلسل"}
         </div>
 
@@ -871,12 +871,12 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     setForm(emptyForm());
   }
 
-  // مسار التنقل تحت البحث: المدينة > المنطقة > الحي > قرى / أحياء، وكل جزء يرجع لمستواه.
+  // مسار التنقل تحت البحث: المدينة > المنطقة > الحي > قرية / حي فرعي، وكل جزء يرجع لمستواه.
   const statViewLabels = {
     city: `كل المدن (${stats.cities})`,
     region: `كل المناطق (${stats.regions})`,
-    neighborhood: `كل الأحياء (${stats.neighborhoods})`,
-    village: `كل القرى / الأحياء (${stats.villages})`,
+    neighborhood: `كل الأحياء الرئيسية (${stats.neighborhoods})`,
+    village: `كل القرى والأحياء الفرعية (${stats.villages})`,
     restricted: `كل المحظورة (${stats.restricted})`,
   };
   const breadcrumb = [{ key: "root", label: "كل المدن", current: level === "city" && !statView, onClick: () => { if (level !== "city" || statView) goToCities(); } }];
@@ -965,7 +965,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
       origRestricted: item.is_restricted === true,
       reason: item.restriction_reason || DEFAULT_REASON,
     });
-    setError(invalidParent ? "المنطقة المرتبط بها هذا الحي حالياً ليست منطقة في مدينته، فُرّغ الربط: اختر منطقته الصحيحة من القائمة ثم احفظ." : "");
+    setError(invalidParent ? "المنطقة المرتبط بها هذا الحي الرئيسي حالياً ليست منطقة في مدينته، فُرّغ الربط: اختر منطقته الصحيحة من القائمة ثم احفظ." : "");
     setNotice("");
   }
 
@@ -1016,14 +1016,14 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
         return;
       }
       if (!data.schemaReady) {
-        setError("عمودا المنطقة/الحي غير موجودين في الجدول بعد، الربط لن يُحفظ حتى يُلصق SQL المستويات");
+        setError("عمودا المنطقة/الحي الرئيسي غير موجودين في الجدول بعد، الربط لن يُحفظ حتى يُلصق SQL المستويات");
         return;
       }
     }
     if (form.kind === "village") {
       const parent = districtById.get(String(form.districtId));
       if (!parent || String(parent.city_id) !== String(form.cityId)) {
-        setError("المنطقة أو الحي المختار لا يتبع هذه المدينة، اختره من جديد");
+        setError("المنطقة أو الحي الرئيسي المختار لا يتبع هذه المدينة، اختره من جديد");
         return;
       }
     }
@@ -1084,7 +1084,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
       setForm(emptyForm());
       setFormRestrictConfirm(false);
       setNotice(form.kind === "neighborhood" && form.parentId
-        ? "تم الحفظ وربط الحي بمنطقته وتحديث بيانات الموقع والحظر."
+        ? "تم الحفظ وربط الحي الرئيسي بمنطقته وتحديث بيانات الموقع والحظر."
         : "تم الحفظ وتحديث بيانات الموقع والحظر.");
     } catch (saveError) {
       setError(saveError?.message || "تعذر حفظ التعديل");
@@ -1177,22 +1177,22 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     : level === "region"
       ? cityRegions.length
         ? `المناطق في ${selectedCity?.name || ""}`
-        : `الأحياء في ${selectedCity?.name || ""}`
+        : `الأحياء الرئيسية في ${selectedCity?.name || ""}`
       : level === "neighborhood"
         ? selectedRegion
-          ? `الأحياء في منطقة ${selectedRegion.name}`
-          : `الأحياء في ${selectedCity?.name || ""}`
-        : `قرى / أحياء في ${selectedDistrict?.name || ""}`;
+          ? `الأحياء الرئيسية في منطقة ${selectedRegion.name}`
+          : `الأحياء الرئيسية في ${selectedCity?.name || ""}`
+        : `قرية / حي فرعي في ${selectedDistrict?.name || ""}`;
 
   const addLabel = statView
-    ? statView === "city" ? "+ إضافة مدينة" : statView === "region" ? "+ إضافة منطقة" : statView === "neighborhood" ? "+ إضافة حي" : "+ إضافة قرية / حي"
+    ? statView === "city" ? "+ إضافة مدينة" : statView === "region" ? "+ إضافة منطقة" : statView === "neighborhood" ? "+ إضافة حي رئيسي" : "+ إضافة قرية / حي فرعي"
     : level === "city"
     ? "+ إضافة مدينة"
     : level === "region"
-      ? cityRegions.length ? "+ إضافة منطقة" : "+ إضافة حي"
+      ? cityRegions.length ? "+ إضافة منطقة" : "+ إضافة حي رئيسي"
       : level === "neighborhood"
-        ? "+ إضافة حي"
-        : "+ إضافة قرية / حي";
+        ? "+ إضافة حي رئيسي"
+        : "+ إضافة قرية / حي فرعي";
 
   return (
     <div style={S.pageShell(DC)} dir="rtl">
@@ -1203,7 +1203,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
         </div>
         <div style={S.relZ1}>
           <div style={S.title20White}>🗺️ إدارة المواقع</div>
-          <div style={S.whiteMeta12}>المدينة ← المنطقة ← الحي ← قرى / أحياء</div>
+          <div style={S.whiteMeta12}>المدينة ← المنطقة ← الحي الرئيسي ← قرية / حي فرعي</div>
         </div>
         <Wave />
       </div>)}
@@ -1214,8 +1214,8 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
           {[
             ["city", "مدينة", stats.cities],
             ["region", "منطقة", stats.regions],
-            ["neighborhood", "حي", stats.neighborhoods],
-            ["village", "قرى / أحياء", stats.villages],
+            ["neighborhood", "حي رئيسي", stats.neighborhoods],
+            ["village", "قرية / حي فرعي", stats.villages],
             ["restricted", "محظورة", stats.restricted],
           ].map(([view, label, value]) => {
             const danger = view === "restricted";
@@ -1240,10 +1240,10 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
         <details style={{ marginTop: 6, fontSize: 10, color: DC?.text3 || "#64748B" }}>
           <summary style={{ cursor: "pointer", fontWeight: 900, fontSize: 11 }}>ℹ️ المصدر وقواعد الحظر والدوائر</summary>
           <div style={{ marginTop: 5, lineHeight: 1.7 }}>
-            المصدر: جداول cities وdistricts وvillages، ومناطق الظلم من جدول injustice_areas الموحد، وهي نفسها التي يقرأها الموقع والبحث. المنطقة أكبر من الحي، والحي يتبع منطقة أو المدينة مباشرة. الحظر على أدنى مستوى فقط (قرى / أحياء)، وما فوقه مشبوه، وسجل العنقود موسوم «عنقود» ولا يُحظر بسببه ما حوله. بجانب كل سجل: خضراء بعدد النظيف، برتقالية بعدد المشبوه، حمراء بعدد المحظور، للسجل وما تحته.
+            المصدر: جداول cities وdistricts وvillages، ومناطق الظلم من جدول injustice_areas الموحد، وهي نفسها التي يقرأها الموقع والبحث. «الحي الرئيسي» (78) حي مدينة كبير يتبع منطقة أو المدينة مباشرة ولا يُحظر، و«القرية / الحي الفرعي» (475) سجل أدنى تحتهما وهو وحده القابل للحظر؛ ليسا مكررين، والتشابه كان بالتسمية فقط، وما فوقه مشبوه، وسجل العنقود موسوم «عنقود» ولا يُحظر بسببه ما حوله. بجانب كل سجل: خضراء بعدد النظيف، برتقالية بعدد المشبوه، حمراء بعدد المحظور، للسجل وما تحته.
             {!data.schemaReady && !loading ? (
               <div style={{ marginTop: 5, color: "#B45309", fontWeight: 800 }}>
-                ⚠️ عمودا المنطقة/الحي لم يُضافا للجدول بعد، التصنيف الحالي من الواجهة حتى يُلصق SQL المستويات.
+                ⚠️ عمودا المنطقة/الحي الرئيسي لم يُضافا للجدول بعد، التصنيف الحالي من الواجهة حتى يُلصق SQL المستويات.
               </div>
             ) : null}
           </div>
@@ -1263,7 +1263,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
               <option value="">اختر المدينة من الجدول</option>
               {data.cities.map(city => (
                 <option key={city.id} value={city.id}>
-                  {city.name} ({data.districts.filter(r => String(r.city_id) === String(city.id) && r.level_type === "region").length} منطقة، {data.districts.filter(r => String(r.city_id) === String(city.id) && r.level_type !== "region").length} حي)
+                  {city.name} ({data.districts.filter(r => String(r.city_id) === String(city.id) && r.level_type === "region").length} منطقة، {data.districts.filter(r => String(r.city_id) === String(city.id) && r.level_type !== "region").length} حي رئيسي)
                 </option>
               ))}
             </select>
@@ -1282,13 +1282,13 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
               <option value="">كل المناطق / اختر منطقة من الجدول</option>
               {regionOptions.map(region => (
                 <option key={region.id} value={region.id}>
-                  {selectedCity ? "" : `${cityById.get(String(region.city_id))?.name || ""} ← `}{region.name}{region.is_restricted || region.is_suspicious ? " ★" : ""} ({data.districts.filter(r => String(r.parent_id || "") === String(region.id)).length} حي، {data.villages.filter(r => String(r.district_id) === String(region.id)).length} قرى / أحياء)
+                  {selectedCity ? "" : `${cityById.get(String(region.city_id))?.name || ""} ← `}{region.name}{region.is_restricted || region.is_suspicious ? " ★" : ""} ({data.districts.filter(r => String(r.parent_id || "") === String(region.id)).length} حي رئيسي، {data.villages.filter(r => String(r.district_id) === String(region.id)).length} قرية / حي فرعي)
                 </option>
               ))}
             </select>
           </label>
           <label style={{ fontSize: 11, fontWeight: 900, color: DC?.text || "#17251D" }}>
-            الحي {selectedRegion ? `في منطقة ${selectedRegion.name} (${regionNeighborhoods.length})` : selectedCity ? `في ${selectedCity.name} (${cityNeighborhoods.length})` : `(${neighborhoodOptions.length})`}
+            الحي الرئيسي {selectedRegion ? `في منطقة ${selectedRegion.name} (${regionNeighborhoods.length})` : selectedCity ? `في ${selectedCity.name} (${cityNeighborhoods.length})` : `(${neighborhoodOptions.length})`}
             <select
               value={selectedDistrict && selectedDistrict.level_type !== "region" ? selectedDistrictId : ""}
               onChange={event => {
@@ -1299,16 +1299,16 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
               }}
               style={{ ...inputStyle(DC), marginTop: 3, padding: "7px 8px", fontSize: 12 }}
             >
-              <option value="">كل الأحياء / اختر حياً من الجدول</option>
+              <option value="">كل الأحياء الرئيسية</option>
               {neighborhoodOptions.map(neighborhood => (
                 <option key={neighborhood.id} value={neighborhood.id}>
-                  {selectedCity ? "" : `${cityById.get(String(neighborhood.city_id))?.name || ""} ← `}{neighborhood.name}{neighborhood.is_restricted || neighborhood.is_suspicious ? " ★" : ""} ({data.villages.filter(r => String(r.district_id) === String(neighborhood.id)).length} قرى / أحياء)
+                  {selectedCity ? "" : `${cityById.get(String(neighborhood.city_id))?.name || ""} ← `}{neighborhood.name}{neighborhood.is_restricted || neighborhood.is_suspicious ? " ★" : ""} ({data.villages.filter(r => String(r.district_id) === String(neighborhood.id)).length} قرية / حي فرعي)
                 </option>
               ))}
             </select>
           </label>
           <label style={{ fontSize: 11, fontWeight: 900, color: DC?.text || "#17251D" }}>
-            قرى / أحياء {selectedDistrict ? `في ${selectedDistrict.name} (${districtVillages.length})` : `(${villageOptions.length})`}
+            قرية / حي فرعي (أدنى مستوى) {selectedDistrict ? `في ${selectedDistrict.name} (${districtVillages.length})` : `(${villageOptions.length})`}
             <select
               value={selectedVillageId}
               onChange={event => {
@@ -1322,7 +1322,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
               }}
               style={{ ...inputStyle(DC), marginTop: 3, padding: "7px 8px", fontSize: 12 }}
             >
-              <option value="">كل القرى والأحياء / اختر من الجدول</option>
+              <option value="">كل القرى والأحياء الفرعية</option>
               {villageOptions.map(village => (
                 <option key={village.id} value={village.id}>
                   {selectedDistrict ? "" : `${districtById.get(String(village.district_id))?.name || ""} ← `}{village.name}{village.is_restricted ? " ×" : village.is_suspicious ? " ★" : ""}{village.lat == null ? " ⚠️" : ""}
@@ -1331,6 +1331,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
             </select>
           </label>
         </div>
+        <div style={{ marginTop: 5, fontSize: 10, fontWeight: 800, color: DC?.text3 || "#64748B", lineHeight: 1.6 }}>الحي الرئيسي داخل المدينة أو المنطقة ولا يُحظر؛ القرية / الحي الفرعي تحته وهو أدنى مستوى ويُحظر وحده.</div>
 
         <div style={{ marginTop: 10, border: `1px solid ${missingCoordsOnly ? "#F59E0B" : DC?.border || "#CBD5E1"}`, borderRadius: 12, background: missingCoordsOnly ? "#FFFBEB" : DC?.white || "#fff", padding: 10 }}>
           <button
@@ -1518,7 +1519,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
             }}
           >
             <div style={{ fontSize: 14, fontWeight: 900, color: C.primary }}>
-              {form.id ? "تعديل" : "إضافة"} {form.kind === "city" ? "المدينة" : form.kind === "region" ? "المنطقة" : form.kind === "neighborhood" ? "الحي" : "قرى / أحياء"}
+              {form.id ? "تعديل" : "إضافة"} {form.kind === "city" ? "المدينة" : form.kind === "region" ? "المنطقة" : form.kind === "neighborhood" ? "الحي الرئيسي" : "قرية / حي فرعي"}
             </div>
 
             {form.kind === "region" || form.kind === "neighborhood" ? (
@@ -1575,7 +1576,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
                   onChange={event => setForm(current => ({ ...current, districtId: event.target.value }))}
                   style={inputStyle(DC)}
                 >
-                  <option value="">اختر المنطقة أو الحي التابعة له القرية / الحي</option>
+                  <option value="">اختر المنطقة أو الحي الرئيسي التابعة له القرية / الحي الفرعي</option>
                   {data.districts
                     .filter(item => String(item.city_id) === String(form.cityId))
                     .map(item => <option key={item.id} value={item.id}>{item.level_type === "region" ? "منطقة" : "حي"}: {item.name}</option>)}
@@ -1684,7 +1685,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
             onClick={() => { pushSnapshot(); clearFilters(); setSelectedDistrictId(String(selectedRegion.id)); setSelectedVillageId(""); setLevel("village"); setSearch(""); }}
             style={{ marginTop: 12, width: "100%", border: `1px solid ${DC?.border || "#CBD5E1"}`, borderRadius: 11, padding: 10, background: DC?.white || "#fff", color: DC?.text || "#17251D", fontFamily: "inherit", fontSize: 12, fontWeight: 900, cursor: "pointer" }}
           >
-            🏡 قرى / أحياء منطقة {selectedRegion.name} مباشرة ({data.villages.filter(r => String(r.district_id) === String(selectedRegion.id)).length})
+            🏡 قرية / حي فرعي منطقة {selectedRegion.name} مباشرة ({data.villages.filter(r => String(r.district_id) === String(selectedRegion.id)).length})
           </button>
         ) : null}
 
