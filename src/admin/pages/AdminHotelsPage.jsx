@@ -168,7 +168,9 @@ export default function AdminHotelsPage({ user, DC }) {
             </div>
 
             <div style={{ fontSize: 13, lineHeight: 1.9, marginTop: 4 }}>
-              <div>📍 {i.address || "العنوان غير مذكور"}</div>
+              <div>📍 {i.address || i.addressApprox || "العنوان غير مذكور"}</div>
+              <div>🧭 الإحداثيات: <span dir="ltr">{Number(i.lat).toFixed(6)}, {Number(i.lng).toFixed(6)}</span> · <a href={`https://www.openstreetmap.org/?mlat=${i.lat}&mlon=${i.lng}#map=16/${i.lat}/${i.lng}`} target="_blank" rel="noreferrer" style={{ color: "#2563eb" }}>افتح على الخريطة</a></div>
+              {i.summary && <div style={{ background: "#fffbeb", color: "#92400e", borderRadius: 10, padding: "7px 10px", marginTop: 6 }}>💬 {i.summary}</div>}
               <div>{i.phone
                 ? <>📞 <a href={`tel:${String(i.phone).split("/")[0].trim()}`} dir="ltr" style={{ color: "#2563eb" }}>{i.phone}</a></>
                 : <span style={{ color: muted }}>📞 الهاتف غير مذكور</span>}</div>
