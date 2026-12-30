@@ -323,7 +323,29 @@ export function matchInjusticeAreaLocation(area = {}, { cities = [], districts =
   if (!eligible.length) {
     return unlinked("بلا رابط: لا سجل قرية/حي في أدنى مستوى مطابق مؤكد، والحظر لا يوضع على منطقة/حي فوقه (عنقود أو موقع بلا سجل مفرد)");
   }
-  let chosen = eligible.length === 1 ? eligible[0] : null;
+  // سجل العنقود نفسه باسمه الكامل يفوز على مفرداته بعد التفكيك،
+  // وإلا صارت المطابقة غامضة وسقط رابط صريح كان قائماً.
+  const aliasLengths = new Map(
+    injusticeAreaAliases(area).map((alias) => [
+      normalizeArabicText(alias),
+      normalizeArabicText(alias).length,
+    ])
+  );
+  const longest = Math.max(
+    ...eligible.map((c) => aliasLengths.get(normalizeArabicText(c.location_name)) || 0)
+  );
+  const clusterRecords = eligible.filter(
+    (c) =>
+      (aliasLengths.get(normalizeArabicText(c.location_name)) || 0) === longest &&
+      longest > 0 &&
+      /\sو|،|\//.test(c.location_name)
+  );
+  let chosen =
+    eligible.length === 1
+      ? eligible[0]
+      : clusterRecords.length === 1
+        ? clusterRecords[0]
+        : null;
   if (!chosen) {
     const distinctNames = new Set(eligible.map((c) => normalizeArabicText(c.location_name)));
     if (distinctNames.size === 1) {
