@@ -1204,8 +1204,9 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
         <Wave />
       </div>)}
 
-      <div style={{ padding: "12px 14px 90px" }}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, textAlign: "center" }}>
+      <div style={{ padding: "10px 14px 90px" }}>
+        <div style={{ fontSize: 11, fontWeight: 900, color: DC?.text3 || "#64748B", marginBottom: 5 }}>سجلات المواقع في الجداول</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 5, textAlign: "center" }}>
           {[
             ["city", "مدينة", stats.cities],
             ["region", "منطقة", stats.regions],
@@ -1224,29 +1225,27 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
               aria-pressed={active}
               aria-label={`فتح بطاقات ${label}`}
               title={`اضغط لفتح بطاقات ${label}`}
-              style={{ background: danger ? "#FEE2E2" : DC?.white || "#fff", border: danger || active ? `2px solid ${danger ? "#DC2626" : C.primary}` : `1px solid ${DC?.border || "#DDE8E1"}`, borderRadius: 12, padding: "8px 2px", gridColumn: danger ? "span 2" : undefined, fontFamily: "inherit", cursor: loading ? "wait" : "pointer", boxShadow: active ? `0 0 0 2px ${danger ? "#FECACA" : "#BBF7D0"}` : "none" }}
+              style={{ background: danger ? "#FEE2E2" : DC?.white || "#fff", border: danger || active ? `2px solid ${danger ? "#DC2626" : C.primary}` : `1px solid ${DC?.border || "#DDE8E1"}`, borderRadius: 12, padding: "6px 2px", fontFamily: "inherit", cursor: loading ? "wait" : "pointer", boxShadow: active ? `0 0 0 2px ${danger ? "#FECACA" : "#BBF7D0"}` : "none" }}
             >
               <div style={{ fontSize: 16, fontWeight: 900, color: danger ? "#B91C1C" : C.primary }}>{loading ? "…" : value}</div>
               <div style={{ fontSize: 9, fontWeight: 800, color: danger ? "#991B1B" : DC?.text3 || "#64748B" }}>{label}</div>
-              <div style={{ marginTop: 2, fontSize: 8, fontWeight: 800, color: danger ? "#B91C1C" : C.primary }}>اضغط للفتح</div>
             </button>
             );
           })}
         </div>
-        <div style={{ marginTop: 6, fontSize: 10, color: DC?.text3 || "#64748B" }}>
-          المصدر: جداول cities وdistricts وvillages في قاعدة البيانات، وهي نفسها التي يقرأها الموقع والبحث والسايت ماب. المنطقة أكبر من الحي، والحي يتبع منطقة أو المدينة مباشرة. الحظر على أدنى مستوى فقط (قرى / أحياء)، وما فوقه مشبوه، وسجل العنقود موسوم «عنقود» ولا يُحظر بسببه ما حوله.
-          <div style={{ marginTop: 5, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-            <StatusCircles counts={{ clean: "ن", suspicious: "م", banned: "ح" }} />
-            <span>بجانب كل سجل: خضراء بعدد النظيف، برتقالية بعدد المشبوه، حمراء بعدد المحظور، للسجل وما تحته.</span>
+        <details style={{ marginTop: 6, fontSize: 10, color: DC?.text3 || "#64748B" }}>
+          <summary style={{ cursor: "pointer", fontWeight: 900, fontSize: 11 }}>ℹ️ المصدر وقواعد الحظر والدوائر</summary>
+          <div style={{ marginTop: 5, lineHeight: 1.7 }}>
+            المصدر: جداول cities وdistricts وvillages، ومناطق الظلم من جدول injustice_areas الموحد، وهي نفسها التي يقرأها الموقع والبحث. المنطقة أكبر من الحي، والحي يتبع منطقة أو المدينة مباشرة. الحظر على أدنى مستوى فقط (قرى / أحياء)، وما فوقه مشبوه، وسجل العنقود موسوم «عنقود» ولا يُحظر بسببه ما حوله. بجانب كل سجل: خضراء بعدد النظيف، برتقالية بعدد المشبوه، حمراء بعدد المحظور، للسجل وما تحته.
+            {!data.schemaReady && !loading ? (
+              <div style={{ marginTop: 5, color: "#B45309", fontWeight: 800 }}>
+                ⚠️ عمودا المنطقة/الحي لم يُضافا للجدول بعد، التصنيف الحالي من الواجهة حتى يُلصق SQL المستويات.
+              </div>
+            ) : null}
           </div>
-          {!data.schemaReady && !loading ? (
-            <div style={{ marginTop: 5, color: "#B45309", fontWeight: 800 }}>
-              ⚠️ عمودا المنطقة/الحي لم يُضافا للجدول بعد، التصنيف الحالي من الواجهة حتى يُلصق SQL المستويات.
-            </div>
-          ) : null}
-        </div>
+        </details>
 
-        <div style={{ display: "grid", gap: 8, marginTop: 12 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 9 }}>
           <label style={{ fontSize: 11, fontWeight: 900, color: DC?.text || "#17251D" }}>
             المدينة ({stats.cities})
             <select
@@ -1255,7 +1254,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
                 const city = cityById.get(String(event.target.value));
                 if (city) openCity(city); else goToCities();
               }}
-              style={{ ...inputStyle(DC), marginTop: 4 }}
+              style={{ ...inputStyle(DC), marginTop: 3, padding: "7px 8px", fontSize: 12 }}
             >
               <option value="">اختر المدينة من الجدول</option>
               {data.cities.map(city => (
@@ -1274,7 +1273,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
                 if (region) openRegion(region);
                 else if (selectedCity) openCity(selectedCity);
               }}
-              style={{ ...inputStyle(DC), marginTop: 4 }}
+              style={{ ...inputStyle(DC), marginTop: 3, padding: "7px 8px", fontSize: 12 }}
             >
               <option value="">كل المناطق / اختر منطقة من الجدول</option>
               {regionOptions.map(region => (
@@ -1294,7 +1293,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
                 else if (selectedRegion) openRegion(selectedRegion);
                 else if (selectedCity) openCity(selectedCity);
               }}
-              style={{ ...inputStyle(DC), marginTop: 4 }}
+              style={{ ...inputStyle(DC), marginTop: 3, padding: "7px 8px", fontSize: 12 }}
             >
               <option value="">كل الأحياء / اختر حياً من الجدول</option>
               {neighborhoodOptions.map(neighborhood => (
@@ -1317,7 +1316,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
                   if (selectedDistrict) setLevel("village");
                 }
               }}
-              style={{ ...inputStyle(DC), marginTop: 4 }}
+              style={{ ...inputStyle(DC), marginTop: 3, padding: "7px 8px", fontSize: 12 }}
             >
               <option value="">كل القرى والأحياء / اختر من الجدول</option>
               {villageOptions.map(village => (
