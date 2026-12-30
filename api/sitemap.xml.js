@@ -224,6 +224,7 @@ function buildAreaUrls(listings, geoIndexes = null) {
   const cities = new Map();
   const areas = new Map();
   const categoryAreas = new Map();
+  const cityCategoryAreas = new Map();
 
   for (const item of listings) {
     const city = canonicalGeoName(item?.city, geoIndexes?.city);
@@ -242,6 +243,11 @@ function buildAreaUrls(listings, geoIndexes = null) {
     applyLastmod(cityEntry, itemLastmod);
     cities.set(city, cityEntry);
 
+    if (categoryTypeSlug) {
+      const k = `${city}||${categoryTypeSlug}`;
+      const e = cityCategoryAreas.get(k) || { city, categoryTypeSlug, count: 0, lastmod: itemLastmod };
+      e.count += 1; applyLastmod(e, itemLastmod); cityCategoryAreas.set(k, e);
+    }
     if (!district) continue;
 
     const areaKey = `${city}||${district}`;
@@ -308,7 +314,10 @@ function buildAreaUrls(listings, geoIndexes = null) {
       );
     });
 
-  return [...cityUrls, ...generalAreaUrls, ...categoryAreaUrls];
+  const cityCategoryUrls = [...cityCategoryAreas.values()]
+    .filter((a) => a.count >= MIN_CATEGORY_AREA_COUNT)
+    .map((a) => sitemapUrl(`${SITE_URL}/real-estate/${slugifyArabic(a.city)}/${a.categoryTypeSlug}`, a.lastmod, "0.95"));
+  return [...cityUrls, ...cityCategoryUrls, ...generalAreaUrls, ...categoryAreaUrls];
 }
 
 function staticSitemapUrls() {
