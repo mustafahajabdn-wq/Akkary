@@ -108,7 +108,7 @@ export const PUBLIC_SETTING_KEYS = [
   "auth_methods","card_show_seller_name","card_show_price_on_contact","card_show_time_ago",
   "contact_numbers_login_required","featured_count","force_cache_version",
   "listing_duration_sell","listing_duration_rent","listing_duration_want_buy","listing_duration_want_rent",
-  "maintenance","max_images","neighborhood_map_enabled","max_listings_individual","max_listings_office","max_video_size_mb",
+  "maintenance","max_images","neighborhood_map_enabled","hotel_map_enabled","max_listings_individual","max_listings_office","max_video_size_mb",
   "meta_pixel_enabled","meta_pixel_id","role_permissions","support_email","support_whatsapp",
   "supply_match_section_enabled","tagline_ar","tagline_en",
   "track_contact_click","track_page_view","track_property_view","track_search",
