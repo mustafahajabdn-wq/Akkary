@@ -33,7 +33,7 @@ function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-export default function AdminInjusticeMapPage({ DC, embedded = false, active = true, onSelectArea, focusRequest, onStats }) {
+export default function AdminInjusticeMapPage({ DC, embedded = false, active = true, onSelectArea, focusRequest, onStats, externalQuery }) {
   const mapRef = useRef(null);
   const mapInst = useRef(null);
   const layerRef = useRef(null);
@@ -44,7 +44,8 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
   const [rest, setRest] = useState("all");
   const [maint, setMaint] = useState("");
   const [reports, setReports] = useState([]);
-  const [query, setQuery] = useState("");
+  const [ownQuery, setOwnQuery] = useState("");
+  const query = externalQuery != null ? externalQuery : ownQuery;
   const [selected, setSelected] = useState(null);
   const [areas, setAreas] = useState([]);
   const [areasSource, setAreasSource] = useState("");
@@ -113,10 +114,11 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
     circlesRef.current.clear();
     for (const a of visible) {
       const color = LEVELS[a.level].color;
+      const isSel = selected && String(selected.id) === String(a.id);
       const circle = a.polygon_geojson
-        ? L.geoJSON(a.polygon_geojson, { style: { color, weight: 2, fillColor: color, fillOpacity: 0.25 } }).addTo(layerRef.current)
+        ? L.geoJSON(a.polygon_geojson, { style: { color, weight: isSel ? 5 : 2, fillColor: color, fillOpacity: isSel ? 0.45 : 0.25 } }).addTo(layerRef.current)
         : L.circle([a.lat, a.lng], {
-            radius: a.radius, color, weight: 2, dashArray: "6 6", fillColor: color, fillOpacity: 0.18,
+            radius: a.radius, color, weight: isSel ? 5 : 2, dashArray: isSel ? null : "6 6", fillColor: color, fillOpacity: isSel ? 0.4 : 0.18,
           }).addTo(layerRef.current);
       circle.bindPopup(
         `<div dir="rtl" style="font-family:inherit;min-width:200px">` +
@@ -139,7 +141,7 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
   useEffect(() => {
     if (mapInst.current && window.L) draw(window.L);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible]);
+  }, [visible, selected]);
 
   // عند إظهار تبويب الخريطة بعد إخفائه يعيد Leaflet حساب الحجم.
   useEffect(() => {
@@ -178,10 +180,15 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
   };
 
   return (
-    <div dir="rtl" style={{ padding: embedded ? "12px 14px 90px" : 14, maxWidth: 900, margin: "0 auto", color: DC?.text || "#111" }}>
+    <div dir="rtl" style={{ padding: embedded ? "10px 14px 4px" : 14, maxWidth: 900, margin: "0 auto", color: DC?.text || "#111" }}>
       {!embedded && <><BackButton />
       <h2 style={{ margin: "8px 0 4px" }}>🗺️ خريطة مناطق الظلم العقاري</h2></>}
-      <p style={{ margin: "0 0 12px", fontSize: 13, opacity: 0.8 }}>
+      {(
+        <details style={{ margin: "0 0 10px", fontSize: 12, opacity: 0.85 }}>
+          <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 12 }}>
+            ℹ️ {areasLoading ? "جارٍ تحميل المناطق…" : `${areas.length} منطقة ظلم: ${counts.banned} محظورة، ${counts.review} مشبوهة، ${counts.linked} مرتبطة بسجل موقع`} — قواعد الخريطة ومصدرها
+          </summary>
+          <p style={{ margin: "6px 0 0", lineHeight: 1.7 }}>
         {areasLoading ? "" : `${areas.length} منطقة ظلم: ${counts.banned} محظورة، ${counts.review} مشبوهة، ${counts.linked} مرتبطة بسجل موقع. `}
         المواقع دوائر تقريبية على مستوى الحي/البلدة، ليست حدوداً قانونية دقيقة ولا حكماً قانونياً نهائياً؛
         الحسم لكل عقار بسجله وأصل أرضه، والظلم المقصود ظلم أصل الملكية (استملاك/مصادرة/تنظيم ناقل/وقف/غمر/إصلاح زراعي)، لا مجرد حرق أو تهجير أو حيازة بلا نقل ملكية.
@@ -192,7 +199,9 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
           : areasSource === "database"
             ? " المصدر: جدول injustice_areas الموحد."
             : " المصدر احتياطياً: ملف الخريطة، حتى يُلصق SQL الجدول الموحد ويُنشر."}
-      </p>
+          </p>
+        </details>
+      )}
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
         {Object.entries(LEVELS).map(([key, v]) => (
@@ -211,12 +220,12 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
         <span style={{ border: "1px solid #1D4ED8", color: "#1D4ED8", borderRadius: 999, padding: "6px 12px", fontWeight: 700, fontSize: 13 }}>
           🔗 مرتبطة بسجل موقع: {counts.linked}
         </span>
-        <input value={query} onChange={e => setQuery(e.target.value)} placeholder="بحث بالاسم…"
+        {externalQuery == null && <input value={ownQuery} onChange={e => setOwnQuery(e.target.value)} placeholder="بحث بالاسم…"
           style={{
             flex: 1, minWidth: 140, borderRadius: 999, padding: "6px 14px",
             border: `1px solid ${DC?.border || "#d1d5db"}`, background: DC?.card || "#fff",
             color: DC?.text || "#111",
-          }} />
+          }} />}
       </div>
 
       <details style={{...card, padding: "10px 12px"}}>
@@ -301,9 +310,11 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
         </div>
       )}
 
-      <div style={card}>
-        <b>المناطق المعروضة: {visible.length}</b>
-        <span style={{ fontSize: 12, opacity: 0.8 }}> — مرتبطة بمعرّف بسجل موقع: {counts.linked} من {areas.length}، والباقي عناقيد واسعة أو بلا سجل مطابق</span>
+      <details style={card}>
+        <summary style={{ cursor: "pointer" }}>
+          <b>المناطق المعروضة: {visible.length}</b>
+          <span style={{ fontSize: 12, opacity: 0.8 }}> — مرتبطة بمعرّف بسجل موقع: {counts.linked} من {areas.length}، والباقي عناقيد واسعة أو بلا سجل مطابق</span>
+        </summary>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
           {visible.map(a => (
             <button key={a.id} onClick={() => focusArea(a)}
@@ -316,7 +327,7 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
             </button>
           ))}
         </div>
-      </div>
+      </details>
     </div>
   );
 }
