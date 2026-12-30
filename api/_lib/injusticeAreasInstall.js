@@ -1,17 +1,18 @@
 // تنفيذ معدّ مسبقاً لجدول مناطق الظلم الموحد من صفحة محرر SQL.
 // المتصفح لا يرسل أي SQL: يرسل اسم الإجراء فقط، والخادم وحده يبني
 // العبارات الثابتة أدناه ويعبّئ المناطق من ملف البيانات نفسه، ثم لا
-// ينشر شيئاً إلا بعد تحقق العدد والمجموعة كاملة (210 = 66 + 144).
+// ينشر شيئاً إلا بعد تحقق العدد والمجموعة كاملة (225 = 66 + 159).
 import { INJUSTICE_AREAS } from "../../src/shared/data/injusticeAreas.js";
 import {
   injusticeAreaAliases,
   matchInjusticeAreaLocation,
+  injusticeConfidence,
 } from "../../src/shared/utils/restrictedAreas.js";
 
 export const INJUSTICE_AREAS_EXPECTED = Object.freeze({
-  total: 210,
+  total: 225,
   banned: 66,
-  review: 144,
+  review: 159,
 });
 
 // عبارات الإنشاء نفسها في supabase/injustice_areas.sql (الجزء الأول).
@@ -81,6 +82,9 @@ export function buildInjusticeAreaRows(now = new Date().toISOString()) {
     source: String(area.source || "").trim() || null,
     source_url: String(area.source_url || area.sourceUrl || "").trim() || null,
     aliases: injusticeAreaAliases(area),
+    confidence: injusticeConfidence(area),
+    polygon_geojson: area.polygon_geojson || area.polygon || null,
+    boundary_source: area.boundary_source || null,
     updated_at: now,
   }));
 
@@ -177,7 +181,7 @@ export async function installInjusticeAreas({
       );
     if (missing) {
       throw new Error(
-        "جدول مناطق الظلم غير موجود بعد، وإنشاؤه من التطبيق مستحيل: الصق ملف injustice-1.sql وحده في Supabase SQL Editor ثم اضغط هذا الزر مجدداً ليعبّئ الـ210 وينشرها"
+        "جدول مناطق الظلم غير موجود بعد، وإنشاؤه من التطبيق مستحيل: الصق ملف injustice-1.sql وحده في Supabase SQL Editor ثم اضغط هذا الزر مجدداً ليعبّئ الـ225 وينشرها"
       );
     }
     throw probeError;
@@ -221,7 +225,7 @@ export async function installInjusticeAreas({
     !sameSet
   ) {
     throw new Error(
-      `لم يُنشر شيء: العدد الحالي total=${beforePublish.total} banned=${beforePublish.banned} review=${beforePublish.review} والمتوقع 210/66/144 بالمجموعة نفسها`
+      `لم يُنشر شيء: العدد الحالي total=${beforePublish.total} banned=${beforePublish.banned} review=${beforePublish.review} والمتوقع 225/66/159 بالمجموعة نفسها`
     );
   }
 
