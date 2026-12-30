@@ -145,8 +145,9 @@ function buildAreaQueryFromPath(pathname = "") {
   if (parts[0] !== "real-estate") return "";
 
   const city = decodeAreaSlug(parts[1]);
-  const district = decodeAreaSlug(parts[2]);
-  const categoryQuery = getCategoryTypeQueryText(parts[3]);
+  const cityCategoryQuery = getCategoryTypeQueryText(parts[2]);
+  const district = cityCategoryQuery ? "" : decodeAreaSlug(parts[2]);
+  const categoryQuery = cityCategoryQuery || getCategoryTypeQueryText(parts[3]);
 
   if (!city) return "";
   const locationText = district ? `${district} ${city}` : city;
