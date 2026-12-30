@@ -8,7 +8,7 @@ assert.ok(matchScore(demand, supply), "supply should match want");
 assert.equal(matchScore({ ...demand, city: "حمص" }, supply), null);
 // نوع العملية يُفلتر في الاستعلام (want_buy للبيع وwant_rent للإيجار)
 // كما في قسم مطابقة المطلوب الحالي، لا في درجة التوافق.
-// الاتجاهان: عرض←طلب وطلب←عرض، والخيار نفسه للاثنين
+// الاتجاهان: عرض←طلب وطلب←عرض، ولكل اتجاه خيار منفصل
 assert.deepEqual(matchCounterpartTypes("sell"), ["want_buy"]);
 assert.deepEqual(matchCounterpartTypes("rent"), ["want_rent"]);
 assert.deepEqual(matchCounterpartTypes("want_buy"), ["sell", "للبيع"]);
@@ -16,10 +16,16 @@ assert.deepEqual(matchCounterpartTypes("want_rent"), ["rent", "للإيجار", 
 assert.equal(matchCounterpartTypes("unknown"), null);
 assert.equal(isWantListingType("want_buy"), true);
 assert.equal(isWantListingType("sell"), false);
-// الافتراضي غير مفعّل: لا يفتح إلا true صريحة (قبل SQL/غياب الحقل = معطّل)
-assert.equal(isShowWantMatchesEnabled({ show_want_matches: true }), true);
-assert.equal(isShowWantMatchesEnabled({ show_want_matches: false }), false);
-assert.equal(isShowWantMatchesEnabled({}), false);
-assert.equal(isShowWantMatchesEnabled(null), false);
-assert.equal(isShowWantMatchesEnabled(undefined), false);
+// الافتراضي غير مفعّل، والخياران منفصلان: تفعيل أحدهما لا يفعّل الآخر
+assert.equal(isShowWantMatchesEnabled({ show_supply_want_matches: true, show_want_supply_matches: false }, false), true);
+assert.equal(isShowWantMatchesEnabled({ show_supply_want_matches: true, show_want_supply_matches: false }, true), false);
+assert.equal(isShowWantMatchesEnabled({ show_supply_want_matches: false, show_want_supply_matches: true }, false), false);
+assert.equal(isShowWantMatchesEnabled({ show_supply_want_matches: false, show_want_supply_matches: true }, true), true);
+assert.equal(isShowWantMatchesEnabled({}, false), false);
+assert.equal(isShowWantMatchesEnabled({}, true), false);
+assert.equal(isShowWantMatchesEnabled(null, false), false);
+assert.equal(isShowWantMatchesEnabled(undefined, true), false);
+// قبل لصق SQL الجديد: الحقل القديم وحده يبقى مرجعاً مؤقتاً
+assert.equal(isShowWantMatchesEnabled({ show_want_matches: true }, false), true);
+assert.equal(isShowWantMatchesEnabled({ show_want_matches: true }, true), true);
 console.log("supply-want-match tests passed");
