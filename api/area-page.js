@@ -564,7 +564,77 @@ async function canonicalizeAreaNames(city, district) {
   }
 }
 
+// خدمات الخريطة من جدول poi_places (مصادر مفتوحة: OSM + HOTOSM/HDX،
+// جمع شهري بسكربت scripts/collect-poi-syria.mjs). مدمجة هنا حتى لا
+// نضيف دالة Vercel جديدة عند حد 12. الواجهة ترجع لـOverpass عند الفراغ.
+const POI_CATEGORIES = new Set([
+  "school", "kindergarten", "hospital", "pharmacy",
+  "market", "mosque", "restaurant", "park",
+]);
+
+function poiDistanceMeters(lat1, lng1, lat2, lng2) {
+  const toRad = (v) => (v * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return Math.round(2 * 6371000 * Math.asin(Math.sqrt(a)));
+}
+
+async function handlePoiRequest(req, res) {
+  const category = String(req.query?.poi || "");
+  const lat = Number(req.query?.lat);
+  const lng = Number(req.query?.lng);
+  const radius = Math.min(5000, Math.max(300, Number(req.query?.radius) || 1500));
+  const limit = Math.min(30, Math.max(1, Number(req.query?.limit) || 10));
+  const send = (status, payload, cache = "no-store") => {
+    res.statusCode = status;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", cache);
+    res.end(JSON.stringify(payload));
+  };
+  if (!POI_CATEGORIES.has(category) || !Number.isFinite(lat) || !Number.isFinite(lng) ||
+      lat < 32 || lat > 37.4 || lng < 35.5 || lng > 42.5) {
+    return send(400, { ok: false, error: "Invalid poi request", items: [] });
+  }
+  try {
+    const dLat = radius / 110540;
+    const dLng = radius / (111320 * Math.cos((lat * Math.PI) / 180));
+    const params = new URLSearchParams({
+      select: "name,subtype,lat,lng,source,source_dataset_date",
+      category: `eq.${category}`,
+      lat: `gte.${(lat - dLat).toFixed(6)}`,
+      lng: `gte.${(lng - dLng).toFixed(6)}`,
+      limit: "500",
+    });
+    params.append("lat", `lte.${(lat + dLat).toFixed(6)}`);
+    params.append("lng", `lte.${(lng + dLng).toFixed(6)}`);
+    const rows = await fetchJson(`${SUPABASE_URL}/rest/v1/poi_places?${params.toString()}`);
+    const items = (Array.isArray(rows) ? rows : [])
+      .map((row) => ({
+        name: row.name || "",
+        subtype: row.subtype || "",
+        lat: Number(row.lat),
+        lng: Number(row.lng),
+        source: row.source || "",
+        source_dataset_date: row.source_dataset_date || "",
+        dist: poiDistanceMeters(lat, lng, Number(row.lat), Number(row.lng)),
+      }))
+      .filter((it) => it.dist <= radius)
+      .sort((a, b) => a.dist - b.dist)
+      .slice(0, limit);
+    return send(200, { ok: true, source: "poi_places", category, radius, items },
+      "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800");
+  } catch (error) {
+    // الجدول غير منشأ/فارغ بعد: الواجهة تستعمل Overpass احتياطاً
+    console.error("poi_places read error:", error?.message || error);
+    return send(200, { ok: true, source: "unavailable", category, radius, items: [] });
+  }
+}
+
 export default async function handler(req, res) {
+  if (req.query?.poi) return handlePoiRequest(req, res);
   const area = getAreaFromRequest(req);
   const { categoryType, categoryDefinition } = area;
   const { city, district } = await canonicalizeAreaNames(area.city, area.district);
