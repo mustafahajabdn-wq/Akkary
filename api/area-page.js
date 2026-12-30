@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { getAllCategoryTypeDefinitions, getCategoryTypeDefinition, getCategoryTypeSlug } from "../shared/categoryTypeSlugs.js";
 import { buildNameIndex, canonicalGeoName } from "../shared/geoNames.js";
+import { HOTELS_SEED } from "./_lib/hotelsSeed.js";
 
 const SITE_URL = "https://www.blabladar.com";
 const MIN_AREA_LISTINGS = 1;
@@ -810,9 +811,44 @@ async function handleNeighborhoodsRequest(req, res) {
   }
 }
 
+// ── خريطة الفنادق ────────────────────────────────────────────────────
+// بذرة OpenStreetMap + روابط (api/_lib/hotelsSeed.js)، السعر التقريبي
+// والهاتف فقط إن وُجد مصدر وموسوم بتاريخه. تعديلات الإدارة في
+// app_settings بمفتاح hotel_overrides، والإظهار hotel_map_enabled
+// (افتراضياً مفعّل). مدمجة هنا بلا دالة Vercel جديدة.
+async function handleHotelsRequest(req, res) {
+  const send = (status, payload, cache = "no-store") => {
+    res.statusCode = status;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", cache);
+    res.end(JSON.stringify(payload));
+  };
+  let settings = [];
+  try {
+    settings = await fetchJson(`${SUPABASE_URL}/rest/v1/app_settings?select=key,value&key=in.(hotel_map_enabled,hotel_overrides)`);
+  } catch { settings = []; }
+  const settingMap = {};
+  (Array.isArray(settings) ? settings : []).forEach((r) => { settingMap[r.key] = r.value; });
+  const enabled = String(settingMap.hotel_map_enabled ?? "true") !== "false";
+  let overrides = {};
+  try { overrides = JSON.parse(settingMap.hotel_overrides || "{}") || {}; } catch { overrides = {}; }
+  const items = HOTELS_SEED.map((h) => {
+    const ov = overrides[h.key] || {};
+    if (ov.visible === false) return null;
+    return { ...h,
+      address: ov.address ?? h.address, priceApprox: ov.priceApprox ?? h.priceApprox,
+      phone: ov.phone ?? h.phone,
+      priceDate: ov.priceDate ?? h.priceDate, priceSource: ov.priceSource ?? h.priceSource,
+      edited: Boolean(overrides[h.key]) };
+  }).filter(Boolean);
+  return send(200, { ok: true, enabled, items, generatedAt: new Date().toISOString() },
+    "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800");
+}
+
 export default async function handler(req, res) {
   if (req.query?.poi) return handlePoiRequest(req, res);
   if (req.query?.neighborhoods) return handleNeighborhoodsRequest(req, res);
+  if (req.query?.hotels) return handleHotelsRequest(req, res);
   const area = getAreaFromRequest(req);
   const { categoryType, categoryDefinition } = area;
   const { city, district } = await canonicalizeAreaNames(area.city, area.district);
