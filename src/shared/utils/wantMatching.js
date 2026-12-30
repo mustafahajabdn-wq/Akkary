@@ -150,4 +150,23 @@ function matchScore(demand, supply) {
   return { score: Math.min(99, score), reasons, warnings };
 }
 
-export { norm, words, textOf, includesAny, safeObject, areaOf, transactionOf, assetTypeOf, matchScore };
+// أنواع الطرف المقابل في المطابقة، باتجاهيها: عرض←طلب وطلب←عرض.
+const MATCH_COUNTERPART_TYPES = {
+  sell: ["want_buy"], "للبيع": ["want_buy"],
+  rent: ["want_rent"], "للإيجار": ["want_rent"], "للايجار": ["want_rent"],
+  want_buy: ["sell", "للبيع"],
+  want_rent: ["rent", "للإيجار", "للايجار"]
+};
+function matchCounterpartTypes(type) {
+  return MATCH_COUNTERPART_TYPES[type] || null;
+}
+function isWantListingType(type) {
+  return type === "want_buy" || type === "want_rent";
+}
+// خيار الإدارة لكل حساب show_want_matches: الافتراضي غير مفعّل،
+// ولا يُعد مفعّلاً إلا بقيمة true صريحة (قبل لصق SQL يعود معطّلاً).
+function isShowWantMatchesEnabled(profile) {
+  return profile?.show_want_matches === true;
+}
+
+export { norm, words, textOf, includesAny, safeObject, areaOf, transactionOf, assetTypeOf, matchScore, matchCounterpartTypes, isWantListingType, isShowWantMatchesEnabled };
