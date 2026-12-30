@@ -132,6 +132,35 @@ function getListingFloor(listing) {
  *   - filters:        كائن فلاتر متقدمة
  * @returns {Array} قائمة مُفلترة ومُرتّبة
  */
+
+// نوع المعلن: من extra_fields.advertiser_type / owner_direct فقط،
+// ولا يُخمَّن من الحساب أو الصياغة. القيم: owner | broker | unknown.
+export function normalizeAdvertiserType(listing) {
+  const raw = String(
+    listing?.advertiser_type ?? listing?.extra_fields?.advertiser_type ?? ""
+  ).trim();
+  const ownerDirect = listing?.owner_direct ?? listing?.extra_fields?.owner_direct;
+  if (raw.includes("مكتب") || raw.includes("وسيط")) return "broker";
+  if (raw === "مالك" || raw.includes("من المالك") || ownerDirect === true || ownerDirect === "true") return "owner";
+  return "unknown";
+}
+
+// فلتر خادمي على نفس الحقلين دون جلب extra_fields كاملة.
+export function applyAdvertiserTypeQuery(query, value) {
+  if (value === "owner") {
+    return query.or("extra_fields->>advertiser_type.eq.مالك,extra_fields->>owner_direct.eq.true");
+  }
+  if (value === "broker") {
+    return query.or("extra_fields->>advertiser_type.ilike.%مكتب%,extra_fields->>advertiser_type.ilike.%وسيط%");
+  }
+  if (value === "unknown") {
+    return query
+      .or("extra_fields->>advertiser_type.is.null,and(extra_fields->>advertiser_type.neq.مالك,extra_fields->>advertiser_type.not.ilike.%مكتب%,extra_fields->>advertiser_type.not.ilike.%وسيط%)")
+      .or("extra_fields->>owner_direct.is.null,extra_fields->>owner_direct.neq.true");
+  }
+  return query;
+}
+
 export function applyListingFilters(listings, {
   activeType     = "الكل",
   activeCity     = "الكل",
@@ -146,6 +175,8 @@ export function applyListingFilters(listings, {
 
   let list = listings.filter(l => {
     if (isExpiredListing(l)) return false;
+    if (filters.advertiserType && filters.advertiserType !== "all"
+        && normalizeAdvertiserType(l) !== filters.advertiserType) return false;
     // ── نوع الإعلان ──
     const wantedType = normalizeTypeForFilter(activeType);
     if (wantedType !== "all" && normalizeTypeForFilter(l.type) !== wantedType) return false;
