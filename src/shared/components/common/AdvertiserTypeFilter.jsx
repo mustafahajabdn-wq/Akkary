@@ -7,35 +7,46 @@ const OPTIONS = [
   ["unknown", "غير مذكور"]
 ];
 
-// فلتر نوع المعلن بدل عدّاد «عرض N من النتائج».
+// فلتر نوع المعلن: كلمة واحدة وسهم صغير، مثل فلتر العرض «الأحدث» تماماً.
 export function AdvertiserTypeFilter({ value = "all", onChange, DC }) {
   return (
-    <div role="group" aria-label="فلتر نوع المعلن" style={{ display: "flex", gap: 6, overflowX: "auto", maxWidth: "100%", paddingBottom: 2 }}>
-      {OPTIONS.map(([key, label]) => {
-        const active = value === key;
-        return (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={active}
-            onClick={() => onChange?.(key)}
-            style={{
-              flexShrink: 0,
-              border: "1px solid " + (active ? DC.primary : DC.border),
-              background: active ? DC.primary : DC.white,
-              color: active ? "#fff" : DC.text2,
-              borderRadius: 999,
-              padding: "5px 11px",
-              fontSize: 12,
-              fontWeight: 700,
-              fontFamily: "inherit",
-              cursor: "pointer"
-            }}
-          >
-            {label}
-          </button>
-        );
-      })}
-    </div>
+    <span style={{ position: "relative", display: "inline-flex", alignItems: "center", flexShrink: 0 }}>
+      <select
+        aria-label="فلتر نوع المعلن"
+        value={value}
+        onChange={event => onChange?.(event.target.value)}
+        style={{
+          appearance: "none",
+          WebkitAppearance: "none",
+          border: "none",
+          borderRadius: 0,
+          background: "transparent",
+          color: DC.text,
+          fontFamily: "inherit",
+          fontSize: 12,
+          fontWeight: 700,
+          padding: "2px 13px 2px 0",
+          outline: "none",
+          maxWidth: 94,
+          cursor: "pointer"
+        }}
+      >
+        {OPTIONS.map(([key, label]) => (
+          <option key={key} style={{ fontFamily: "inherit" }} value={key}>{label}</option>
+        ))}
+      </select>
+      <span aria-hidden="true" style={{
+        position: "absolute",
+        right: 0,
+        top: "50%",
+        transform: "translateY(-35%)",
+        width: 0,
+        height: 0,
+        borderLeft: "4px solid transparent",
+        borderRight: "4px solid transparent",
+        borderTop: "5px solid " + DC.text3,
+        pointerEvents: "none"
+      }} />
+    </span>
   );
 }
