@@ -101,8 +101,9 @@ async function readParams(req) {
 }
 
 // مطابقة الإعلان مع الطرف المقابل باتجاهيها: عرض←طلبات وطلب←عروض.
-// لا تُعرض إلا إن فعّلت الإدارة show_want_matches لحساب صاحب الإعلان
-// (الافتراضي غير مفعّل، وقبل لصق SQL العمود يعود معطّلاً).
+// لا تُعرض إلا إن فعّلت الإدارة خيار اتجاهها لحساب صاحب الإعلان:
+// العرض show_supply_want_matches والطلب show_want_supply_matches،
+// منفصلين والافتراضي غير مفعّل (قبل لصق SQL يعود للقديم إن وُجد).
 // التحقق هنا خادمياً، ولا تُرجع أي مطابقة لحساب غير مفعّل.
 async function listingMatches(res, listingId, expectedWant) {
   const send = payload => {
@@ -122,12 +123,18 @@ async function listingMatches(res, listingId, expectedWant) {
   if (!listing || !counterpartTypes || isWantListingType(listing.type) !== expectedWant || !listing.user_id || !listing.city) {
     return send({ enabled: false, matches: [] });
   }
-  const profileRes = await fetch(
-    buildSupabaseUrl(`/rest/v1/profiles?select=show_want_matches&id=eq.${encodeURIComponent(listing.user_id)}&limit=1`),
+  let profileRes = await fetch(
+    buildSupabaseUrl(`/rest/v1/profiles?select=show_supply_want_matches,show_want_supply_matches&id=eq.${encodeURIComponent(listing.user_id)}&limit=1`),
     { headers: buildAdminHeaders() }
   );
+  if (!profileRes.ok) {
+    profileRes = await fetch(
+      buildSupabaseUrl(`/rest/v1/profiles?select=show_want_matches&id=eq.${encodeURIComponent(listing.user_id)}&limit=1`),
+      { headers: buildAdminHeaders() }
+    );
+  }
   const profiles = profileRes.ok ? await profileRes.json().catch(() => []) : [];
-  if (!Array.isArray(profiles) || !isShowWantMatchesEnabled(profiles[0])) {
+  if (!Array.isArray(profiles) || !isShowWantMatchesEnabled(profiles[0], expectedWant)) {
     return send({ enabled: false, matches: [] });
   }
   const typeFilter = `in.(${counterpartTypes.map(t => `"${t}"`).join(",")})`;
