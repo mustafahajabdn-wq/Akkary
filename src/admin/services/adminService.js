@@ -11,7 +11,8 @@ import {
   roleProxyPatch,
   roleProxyPost,
   uploadAdminImage,
-  deleteStoragePathsAdmin
+  deleteStoragePathsAdmin,
+  deleteProfileImageAdmin
 } from "./adminApi.js";
 import { invalidateAppSettingsCache } from "../../shared/services/appConfigService.js";
 import { isMissingNotificationDataColumnError, safeInternalPath } from "../../shared/utils/notificationUtils.js";
@@ -1321,7 +1322,7 @@ function isMissingBanColumnError(error) {
 export async function fetchProfileImageBan(userId) {
   try {
     const rows = await adminGet(
-      `/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=image_banned,image_ban_reason,image_banned_at,image_banned_by`,
+      `/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=image_banned,image_ban_reason,image_banned_at,image_banned_by,avatar_url,cover_url`,
       []
     );
     const row = Array.isArray(rows) ? rows[0] || null : null;
@@ -1330,6 +1331,10 @@ export async function fetchProfileImageBan(userId) {
     if (isMissingBanColumnError(error)) return { ready: false, banned: false, row: null };
     throw error;
   }
+}
+
+export async function deleteAdminProfileImage(userId, kind) {
+  return deleteProfileImageAdmin(userId, kind);
 }
 
 export async function fetchProfileImageBannedIds() {
