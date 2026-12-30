@@ -2,88 +2,44 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { C, getListingTypeStyle } from "../../shared/constants/colors.js";
 import { S } from "../../shared/styles/primitives.js";
-import { getSupabase } from "../../shared/services/supabaseClient.js";
-import { areaOf, matchScore } from "../../shared/utils/wantMatching.js";
+import { areaOf, isWantListingType, matchCounterpartTypes } from "../../shared/utils/wantMatching.js";
 import { formatListingPrice } from "../../shared/utils/listingFormatters.js";
 
-// قسم مطابقة تحت الأسئلة: إعلان المطلوب يعرض العروض المطابقة كما كان
-// (want_match_section_enabled يخفيه، وافتراضياً مفعّل). إعلان العرض
-// (بيع/إيجار) يعرض الطلبات المطابقة فقط إن فعّلت الإدارة خيار
-// show_want_matches لحساب صاحب الإعلان (الافتراضي غير مفعّل)،
-// والتحقق والجلب خادمياً عبر /api/match-action حتى لا تظهر
-// المطابقات لحساب غير مفعّل.
+// قسم مطابقة تحت الأسئلة باتجاهيه: إعلان الطلب يعرض العروض المطابقة،
+// وإعلان العرض (بيع/إيجار) يعرض الطلبات المطابقة. لا يظهر أيٌّ منهما
+// إلا إن فعّلت الإدارة خيار show_want_matches لحساب صاحب الإعلان
+// (الافتراضي غير مفعّل)، والتحقق والجلب خادمياً عبر /api/match-action
+// حتى لا تظهر المطابقات لحساب غير مفعّل أو قبل لصق SQL.
+// إعداد want_match_section_enabled العام يبقى بوابة إضافية لقسم الطلب.
 // لا تُجلب ولا تُعرض أي بيانات إدارية: لا هواتف ولا روابط مجموعات
 // ولا extra_fields؛ الجلب مقيد بالحقول العامة للإعلان فقط.
-const SUPPLY_TYPES = {
-  want_buy: ["sell", "للبيع"],
-  want_rent: ["rent", "للإيجار", "للايجار"]
-};
-const WANT_TYPES = {
-  sell: "want_buy", "للبيع": "want_buy",
-  rent: "want_rent", "للإيجار": "want_rent", "للايجار": "want_rent"
-};
-
 export default function WantMatchSection({ item, DC, enabled = true }) {
   if (!DC) DC = C;
   const [matches, setMatches] = useState(null); // null = جارٍ التحميل
-  const supplyTypes = SUPPLY_TYPES[item?.type];
-  const isSupply = Boolean(WANT_TYPES[item?.type]);
-  const [supplyEnabled, setSupplyEnabled] = useState(false);
+  const isWant = isWantListingType(item?.type);
+  const isSupply = Boolean(matchCounterpartTypes(item?.type)) && !isWant;
+  const [matchEnabled, setMatchEnabled] = useState(false);
 
   useEffect(() => {
-    if (isSupply) {
-      if (!item?.id) { setMatches([]); return; }
-      let cancelled = false;
-      setMatches(null);
-      fetch(`/api/match-action?a=supply_matches&d=${encodeURIComponent(item.id)}`)
-        .then(r => r.json())
-        .then(data => {
-          if (cancelled) return;
-          setSupplyEnabled(Boolean(data?.enabled));
-          setMatches(Array.isArray(data?.matches) ? data.matches : []);
-        })
-        .catch(() => { if (!cancelled) { setSupplyEnabled(false); setMatches([]); } });
-      return () => { cancelled = true; };
-    }
-    if (!enabled || !supplyTypes || !item?.city) {
+    if (!item?.id || (!isSupply && !isWant) || (isWant && !enabled)) {
+      setMatchEnabled(false);
       setMatches([]);
       return;
     }
     let cancelled = false;
     setMatches(null);
-    (async () => {
-      const sb = getSupabase();
-      if (!sb) { if (!cancelled) setMatches([]); return; }
-      const all = [];
-      for (let offset = 0; offset < 3000; offset += 1000) {
-        const { data, error } = await sb
-          .from("listings")
-          .select("id,title,city,district,type,category,price,currency,total_area,created_at")
-          .eq("status", "active")
-          .eq("admin_status", "approved")
-          .eq("city", item.city)
-          .in("type", supplyTypes)
-          .neq("id", item.id)
-          .order("created_at", { ascending: false })
-          .range(offset, offset + 999);
-        if (error || !Array.isArray(data) || data.length === 0) break;
-        all.push(...data);
-        if (data.length < 1000) break;
-      }
-      if (cancelled) return;
-      const scored = all
-        .map(supply => ({ supply, result: matchScore(item, supply) }))
-        .filter(row => row.result)
-        .sort((a, b) => b.result.score - a.result.score)
-        .slice(0, 6);
-      setMatches(scored);
-    })().catch(() => { if (!cancelled) setMatches([]); });
+    fetch(`/api/match-action?a=${isWant ? "want_matches" : "supply_matches"}&d=${encodeURIComponent(item.id)}`)
+      .then(r => r.json())
+      .then(data => {
+        if (cancelled) return;
+        setMatchEnabled(Boolean(data?.enabled));
+        setMatches(Array.isArray(data?.matches) ? data.matches : []);
+      })
+      .catch(() => { if (!cancelled) { setMatchEnabled(false); setMatches([]); } });
     return () => { cancelled = true; };
-  }, [enabled, item?.id, item?.type, item?.city]);
+  }, [enabled, isSupply, isWant, item?.id]);
 
-  if (isSupply) {
-    if (!supplyEnabled) return null;
-  } else if (!enabled || !supplyTypes) return null;
+  if (!matchEnabled) return null;
 
   // نفس نمط بطاقة الأسئلة والأجوبة في صفحة التفاصيل:
   // بطاقة بيضاء بحدود DC.border، وعنوان 15/800، وبطاقات داخلية بخلفية DC.bg.
