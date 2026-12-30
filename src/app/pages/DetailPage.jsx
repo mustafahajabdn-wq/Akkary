@@ -1287,10 +1287,14 @@ function DetailPage({
               DC={DC}
               user={user}
             />
-            <PriceAnalysisSection item={item} DC={DC} />
-            <WantMatchSection item={item} DC={DC} enabled={wantMatchEnabled} supplyEnabled={supplyMatchEnabled} />
           </div>
         )}
+
+        {/* تحليل السعر والمطابقات ظاهران دائماً تحت التبويبات، لا داخل تبويب الأسئلة فقط */}
+        <div style={DS.descWrap}>
+          <PriceAnalysisSection item={item} DC={DC} />
+          <WantMatchSection item={item} DC={DC} enabled={wantMatchEnabled} supplyEnabled={supplyMatchEnabled} />
+        </div>
 
         <div style={DS.mapShell(tab)}>
           <div style={DS.poiBarWrap}>
