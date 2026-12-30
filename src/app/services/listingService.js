@@ -18,12 +18,28 @@ function handleError(error, context) {
 }
 
 
+
+// مفاتيح مصدر/تدقيق إدارية لا تخرج للزائر أبداً من extra_fields.
+const ADMIN_EXTRA_KEYS = new Set(["post_url","comment_id","comment_url","profile_url","lead_code","source_group","source_group_id","source_kind","also_seen_in","inherited_from_post","area_review","_publish_key","visibility"]);
+export function sanitizePublicExtraFields(extra) {
+  if (!extra || typeof extra !== "object" || Array.isArray(extra)) return {};
+  const vis = extra.visibility && typeof extra.visibility === "object" ? extra.visibility : {};
+  const out = {};
+  for (const [k,v] of Object.entries(extra)) {
+    if (ADMIN_EXTRA_KEYS.has(k) || vis[k] === "admin") continue;
+    out[k] = v;
+  }
+  return out;
+}
+const PUBLIC_LISTING_COLUMNS = "id,user_id,title,description,price,currency,type,category,city,district,village,phone,phone2,floor,rooms,salle,baths,total_floors,net_area,total_area,land_area,build_area,ownership,furnished,heating,condition,finishing,kitchen,facing_dir,zone_class,water_source,location_detail,warehouse_type,shop_location,elevator,parking,pool,solar,compound,lat,lng,map_lat,map_lng,location_accuracy,geo_source,status,admin_status,views,video_url,external_url,created_at,expires_at";
+
 function mapListingDetail(l) {
   if (!l) return null;
   const sellerDisplay = resolveSellerDisplay(l);
 
   return {
     ...l,
+    extra_fields: sanitizePublicExtraFields(l.extra_fields),
     seller: sellerDisplay.name,
     verified: l.profiles?.verified || l.verified || false,
     daysOld: l.created_at ? Math.floor((Date.now() - new Date(l.created_at)) / 86400000) : l.daysOld,
@@ -292,7 +308,7 @@ export async function fetchListingDetail(listingId, options = {}) {
 
   let query = sb
     .from("listings")
-    .select("*, profiles(id,name,avatar_url,verified,account_type,phone), listing_images(url,is_main)")
+    .select(`${PUBLIC_LISTING_COLUMNS},messenger_id,extra_fields, profiles(id,name,avatar_url,verified,account_type,phone), listing_images(url,is_main)`)
     .eq("id", listingId);
 
   if (publicOnly) {
@@ -750,6 +766,7 @@ export function mapListingSummary(l) {
 
   return {
     ...l,
+    extra_fields: sanitizePublicExtraFields(l.extra_fields),
     seller: sellerDisplay.name,
     verified: l.profiles?.verified || false,
     daysOld: l.created_at ? Math.floor((Date.now() - new Date(l.created_at)) / 86400000) : 0,
@@ -986,7 +1003,7 @@ export async function fetchApprovedListingsPage({
 
   let query = sb
     .from("listings")
-    .select("*, profiles(id,name,avatar_url,verified,account_type,phone), listing_images(url,is_main)")
+    .select(`${PUBLIC_LISTING_COLUMNS}, profiles(id,name,avatar_url,verified,account_type,phone), listing_images(url,is_main)`)
     .eq("status", "active")
     .eq("admin_status", "approved")
     .lte("created_at", new Date().toISOString())
