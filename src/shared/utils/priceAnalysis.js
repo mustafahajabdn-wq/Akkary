@@ -8,7 +8,8 @@
 // - الموقع يقسّم العيّنات: شارع رئيسي / شارع فرعي / خلفي، لأن بيتاً على
 //   الشارع لا يقارن ببيت خلفي. إن قلّت عيّنات فئة الموقع عن 3 نرجع
 //   لمتوسط الحي العام مع تنبيه «عيّنات قليلة»، وإن قلّ العام عن 3
-//   لا تحليل أصلاً (يُخفى القسم).
+//   لا حساب أصلاً، لكن القسم يبقى ظاهراً غير فعّال مع ذكر ذلك وعدد
+//   العيّنات المتوفرة (insufficient) بدل إخفائه.
 // - إعلانات الطلب (want_buy/want_rent) خارج التحليل: سعرها ميزانية لا عرض.
 
 export const MIN_PRICE_SAMPLES = 3;
@@ -223,7 +224,17 @@ export function analyzePrice(item, samples) {
   }
 
   const general = summarize(rows.map(row => row.perMeter));
-  if (!general) return null;
+  if (!general) {
+    // عيّنات الحي الصالحة أقل من الحد الأدنى: لا وسيط موثوق، لكن
+    // النتيجة تُعاد موسومة ليظهر القسم غير فعّال مع ذكر السبب والعدد.
+    return {
+      ...eligibility,
+      insufficient: true,
+      count: trimPriceOutliers(rows.map(row => row.perMeter)).length,
+      district: String(item.district).trim(),
+      category: String(item.category).trim(),
+    };
+  }
 
   let summary = general;
   let scope = "district";
