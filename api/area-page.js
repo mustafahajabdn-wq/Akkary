@@ -633,8 +633,186 @@ async function handlePoiRequest(req, res) {
   }
 }
 
+
+// ── خريطة أفضلية الأحياء ──────────────────────────────────────────────
+// مؤشر موضوعي محسوب من بيانات موجودة فقط: عدّ الخدمات (poi_places،
+// مصادر مفتوحة) ضمن 1.5 كم، وسيط سعر المتر من إعلانات البيع المعتمدة،
+// وحالة أصل الملكية من injustice_areas. لا ادعاءات ذاتية. تعديلات
+// الإدارة (محاسن/مساوئ/درجة/إخفاء) في app_settings بمفتاح
+// neighborhood_overrides، ومفتاح الإظهار neighborhood_map_enabled
+// (افتراضياً مفعّل عند غياب الصف). مدمجة هنا بلا دالة Vercel جديدة.
+async function fetchAllRows(table, select, extra = "") {
+  const rows = [];
+  for (let offset = 0; offset < 40000; offset += 1000) {
+    const page = await fetchJson(
+      `${SUPABASE_URL}/rest/v1/${table}?select=${select}${extra}&limit=1000&offset=${offset}`
+    );
+    if (!Array.isArray(page) || !page.length) break;
+    rows.push(...page);
+    if (page.length < 1000) break;
+  }
+  return rows;
+}
+
+function medianOf(values) {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+async function handleNeighborhoodsRequest(req, res) {
+  const send = (status, payload, cache = "no-store") => {
+    res.statusCode = status;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", cache);
+    res.end(JSON.stringify(payload));
+  };
+  try {
+    const [settings, cities, districts, villages, pois, listings, injustice] =
+      await Promise.all([
+        fetchJson(`${SUPABASE_URL}/rest/v1/app_settings?select=key,value&key=in.(neighborhood_map_enabled,neighborhood_overrides)`).catch(() => []),
+        fetchAllRows("cities", "id,name"),
+        fetchAllRows("districts", "id,name,city_id,lat,lng,is_suspicious"),
+        fetchAllRows("villages", "id,name,district_id,lat,lng,is_restricted,is_suspicious"),
+        fetchAllRows("poi_places", "category,lat,lng").catch(() => []),
+        fetchAllRows("listings", "city,district,price,currency,total_area,net_area",
+          "&type=eq.sell&status=eq.active&admin_status=eq.approved&currency=eq.USD&price=gt.0").catch(() => []),
+        fetchAllRows("injustice_areas", "name,level,lat,lng,radius_m,district_id,village_id",
+          "&is_published=eq.true").catch(() => []),
+      ]);
+    const settingMap = {};
+    (Array.isArray(settings) ? settings : []).forEach((r) => { settingMap[r.key] = r.value; });
+    const enabled = String(settingMap.neighborhood_map_enabled ?? "true") !== "false";
+    let overrides = {};
+    try { overrides = JSON.parse(settingMap.neighborhood_overrides || "{}") || {}; } catch { overrides = {}; }
+    if (!enabled) return send(200, { ok: true, enabled: false, items: [] });
+
+    const cityName = new Map(cities.map((c) => [c.id, c.name]));
+    const districtById = new Map(districts.map((d) => [d.id, d]));
+
+    // شبكة مكانية للخدمات: خلية ~1.5 كم
+    const cell = 0.014;
+    const grid = new Map();
+    for (const p of pois) {
+      const lat = Number(p.lat), lng = Number(p.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+      const key = `${Math.floor(lat / cell)}:${Math.floor(lng / cell)}`;
+      if (!grid.has(key)) grid.set(key, []);
+      grid.get(key).push({ category: p.category, lat, lng });
+    }
+    const poiCounts = (lat, lng) => {
+      const counts = {};
+      const ci = Math.floor(lat / cell), cj = Math.floor(lng / cell);
+      for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
+        for (const p of grid.get(`${i}:${j}`) || []) {
+          if (poiDistanceMeters(lat, lng, p.lat, p.lng) <= 1500) {
+            counts[p.category] = (counts[p.category] || 0) + 1;
+          }
+        }
+      }
+      return counts;
+    };
+
+    // وسيط سعر المتر لكل مدينة+حي من إعلاناتنا
+    const priceGroups = new Map();
+    for (const l of listings) {
+      const area = Number(l.total_area) || Number(l.net_area) || 0;
+      const price = Number(l.price) || 0;
+      if (!area || area < 15 || area > 5000 || price < 1000) continue;
+      const perM2 = price / area;
+      if (perM2 < 20 || perM2 > 10000) continue;
+      const key = `${normalizeArabic(l.city)}|${normalizeArabic(l.district)}`;
+      if (!priceGroups.has(key)) priceGroups.set(key, []);
+      priceGroups.get(key).push(perM2);
+    }
+
+    const injusticeFor = (kind, id, lat, lng) => {
+      let worst = "";
+      for (const a of injustice) {
+        const linked = kind === "district" ? a.district_id === id : a.village_id === id;
+        const near = Number.isFinite(Number(a.lat)) && Number(a.radius_m) > 0 &&
+          Number(a.radius_m) <= 3000 &&
+          poiDistanceMeters(lat, lng, Number(a.lat), Number(a.lng)) <= Number(a.radius_m);
+        if (linked || near) {
+          if (a.level === "banned") return "banned";
+          worst = "review";
+        }
+      }
+      return worst;
+    };
+
+    const build = (kind, row, city) => {
+      const lat = Number(row.lat), lng = Number(row.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || !lat || !lng) return null;
+      const key = `${kind}:${row.id}`;
+      const ov = overrides[key] || {};
+      if (ov.visible === false) return null;
+      const counts = poiCounts(lat, lng);
+      const prices = priceGroups.get(`${normalizeArabic(city)}|${normalizeArabic(row.name)}`) || [];
+      const priceMedian = prices.length >= 3 ? Math.round(medianOf(prices)) : 0;
+      const ownership = row.is_restricted ? "banned"
+        : injusticeFor(kind, row.id, lat, lng) || (row.is_suspicious ? "review" : "");
+
+      // الدرجة: خدمات 6 + ملكية 4 (بلا مؤشر=4، ★=2، ×=0)
+      const cap = (n, max) => Math.min(n || 0, max) / max;
+      const services = 6 * (
+        0.30 * cap(counts.school, 6) + 0.10 * cap(counts.kindergarten, 2) +
+        0.20 * cap(counts.hospital, 2) + 0.15 * cap(counts.pharmacy, 4) +
+        0.15 * cap(counts.market, 6) + 0.10 * cap(counts.park, 3));
+      const ownershipScore = ownership === "banned" ? 0 : ownership === "review" ? 2 : 4;
+      const autoScore = Math.round((services + ownershipScore) * 10) / 10;
+      const score = Number.isFinite(Number(ov.score)) && ov.score !== "" && ov.score != null
+        ? Math.max(0, Math.min(10, Number(ov.score))) : autoScore;
+
+      const pros = [], cons = [];
+      if (counts.school >= 3) pros.push(`${counts.school} مدارس مسجلة ضمن 1.5 كم`);
+      if (counts.hospital >= 1) pros.push(`${counts.hospital} مشفى/عيادة مسجلة ضمن 1.5 كم`);
+      if (counts.pharmacy >= 3) pros.push(`${counts.pharmacy} صيدليات مسجلة ضمن 1.5 كم`);
+      if (counts.market >= 4) pros.push(`${counts.market} متاجر مسجلة ضمن 1.5 كم`);
+      if (counts.park >= 2) pros.push(`${counts.park} حدائق مسجلة ضمن 1.5 كم`);
+      if (counts.mosque >= 2) pros.push(`${counts.mosque} مساجد مسجلة ضمن 1.5 كم`);
+      if (!ownership) pros.push("لا مؤشر على إشكال بأصل الملكية في بياناتنا");
+      if (!counts.school) cons.push("لا مدارس مسجلة على الخريطة ضمن 1.5 كم");
+      if (!counts.hospital) cons.push("لا مشفى/عيادة مسجلة على الخريطة ضمن 1.5 كم");
+      if (!counts.pharmacy) cons.push("لا صيدليات مسجلة على الخريطة ضمن 1.5 كم");
+      if (!counts.market) cons.push("لا متاجر مسجلة على الخريطة ضمن 1.5 كم");
+      if (ownership === "review") cons.push("★ يلزم التحقق من أصل ملكية العقار قبل الشراء");
+      if (ownership === "banned") cons.push("× إشكال موثق بأصل الملكية عندنا — تحقق قبل أي شراء");
+      if (priceMedian) pros.push(`وسيط سعر المتر بإعلاناتنا نحو ${priceMedian}$ (${prices.length} إعلاناً)`);
+
+      return {
+        key, kind, id: row.id, name: row.name, city, lat, lng,
+        score, autoScore, counts, priceMedian, priceCount: prices.length,
+        ownership,
+        pros: Array.isArray(ov.pros) && ov.pros.length ? ov.pros : pros,
+        cons: Array.isArray(ov.cons) && ov.cons.length ? ov.cons : cons,
+        edited: Boolean(ov.pros || ov.cons || ov.score != null),
+      };
+    };
+
+    const items = [
+      ...districts.map((d) => build("district", d, cityName.get(d.city_id) || "")),
+      ...villages.map((v) => {
+        const d = districtById.get(v.district_id);
+        return build("village", v, d ? cityName.get(d.city_id) || "" : "");
+      }),
+    ].filter(Boolean).sort((a, b) => b.score - a.score);
+
+    return send(200, {
+      ok: true, enabled: true, items,
+      note: "مؤشر من بيانات مفتوحة وإعلانات الموقع، لا حكم نهائي على الحي",
+      generatedAt: new Date().toISOString(),
+    }, "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800");
+  } catch (error) {
+    console.error("neighborhoods error:", error?.message || error);
+    return send(200, { ok: false, enabled: true, items: [], error: "unavailable" });
+  }
+}
+
 export default async function handler(req, res) {
   if (req.query?.poi) return handlePoiRequest(req, res);
+  if (req.query?.neighborhoods) return handleNeighborhoodsRequest(req, res);
   const area = getAreaFromRequest(req);
   const { categoryType, categoryDefinition } = area;
   const { city, district } = await canonicalizeAreaNames(area.city, area.district);
