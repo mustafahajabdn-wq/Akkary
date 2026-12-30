@@ -226,6 +226,28 @@ function listingCoords(listing = {}) {
   return { lat, lng };
 }
 
+export function injusticeConfidence(area = {}) {
+  if (["high","medium","low"].includes(area.confidence)) return area.confidence;
+  const text = `${area.reason || ""} ${area.source || ""}`;
+  if (!area.sourceUrl && !area.source_url) return "low";
+  if (/غير مؤكد|ضعيف|احتياط|يحتاج تحقق|مختلط/.test(text)) return area.level === "banned" ? "medium" : "low";
+  return area.level === "banned" ? "high" : "medium";
+}
+export function pointInGeoJson(coords, geojson) {
+  if (!coords || !geojson) return false;
+  const rings = geojson.type === "Polygon" ? [geojson.coordinates]
+    : geojson.type === "MultiPolygon" ? geojson.coordinates : [];
+  const inRing = (ring) => {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i]; const [xj, yj] = ring[j];
+      if (((yi > coords.lat) !== (yj > coords.lat)) &&
+          coords.lng < ((xj - xi) * (coords.lat - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  };
+  return rings.some((poly) => poly?.[0] && inRing(poly[0]) && !poly.slice(1).some(inRing));
+}
 export function distanceMeters(a, b) {
   const toRad = (value) => (value * Math.PI) / 180;
   const dLat = toRad(b.lat - a.lat);
@@ -336,6 +358,7 @@ function injusticeAreaMatchState(listing, area, allAreas) {
     : null;
   // الإحداثيات وحدها تحسم في الدوائر الصغيرة فقط (قاعدة السحب نفسها):
   // الدوائر الواسعة عناقيد يلزمها تطابق اسمي.
+  if (coords && pointInGeoJson(coords, area.polygon_geojson || area.polygon)) return "match";
   if (distance !== null && radius > 0 && radius <= 3000 && distance <= radius) {
     return "match";
   }
