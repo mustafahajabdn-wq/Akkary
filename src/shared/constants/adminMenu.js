@@ -135,6 +135,12 @@ export function buildAdminProfileMenu(user, counts = {}) {
       show: isFullAdmin
     },
     {
+      icon: "🔧",
+      label: "المهنيون",
+      action: "adminProfessionals",
+      show: isFullAdmin
+    },
+    {
       icon: "🚩",
       label: "البلاغات",
       action: "adminReports",
