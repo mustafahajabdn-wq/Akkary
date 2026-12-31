@@ -53,7 +53,6 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
   }, [externalLevel]);
   const [cat, setCat] = useState("all");
   const [conf, setConf] = useState("all");
-  const [rest, setRest] = useState("all");
   const [maint, setMaint] = useState("");
   const [reports, setReports] = useState([]);
   const [ownQuery, setOwnQuery] = useState("");
@@ -99,9 +98,9 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
 
   const visible = useMemo(() => areas.filter(a =>
     show[a.level] && (cat === "all" || a.category === cat) &&
-    (conf === "all" || a.confidence === conf) && (rest === "all" || a.restitution_status === rest) &&
+    (conf === "all" || a.confidence === conf) &&
     (!query.trim() || normSearch(a.name).includes(normSearch(query)) || normSearch(a.governorate).includes(normSearch(query)))
-  ), [areas, show, cat, conf, rest, query]);
+  ), [areas, show, cat, conf, query]);
 
   useEffect(() => {
     let cancelled = false;
@@ -259,12 +258,11 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
       <div ref={mapRef} style={{ height: embedded ? "38vh" : "55vh", minHeight: embedded ? 260 : 340, borderRadius: 14, overflow: "hidden", marginBottom: 12, zIndex: 0 }} />
 
       <details style={{...card, padding: "10px 12px"}}>
-        <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 13 }}>⚙️ أدوات الخريطة{cat !== "all" || conf !== "all" || rest !== "all" ? " • فلتر مفعّل" : ""}</summary>
+        <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 13 }}>⚙️ أدوات الخريطة{cat !== "all" || conf !== "all" ? " • فلتر مفعّل" : ""}</summary>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 8, marginTop: 10 }}>
           {[
             ["نوع الظلم", cat, setCat, Object.entries(CATEGORIES).filter(([k]) => catCounts[k]).map(([k, label]) => [k, `${label} (${catCounts[k]})`])],
             ["الثقة", conf, setConf, Object.entries(CONFIDENCE).map(([k, label]) => [k, `${label} (${areas.filter(a => a.confidence === k).length})`])],
-            ["بعد السقوط", rest, setRest, Object.entries(RESTITUTION).map(([k, label]) => [k, `${label} (${areas.filter(a => a.restitution_status === k).length})`])],
           ].map(([label, value, set, options]) => (
             <label key={label} style={{ fontSize: 12, fontWeight: 700 }}>{label}
               <select value={value} onChange={e => set(e.target.value)}
@@ -275,10 +273,10 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
             </label>
           ))}
         </div>
-        {(cat !== "all" || conf !== "all" || rest !== "all") && (
+        {(cat !== "all" || conf !== "all") && (
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, fontSize: 12 }}>
             <span>يعرض {visible.length} من {areas.length}</span>
-            <button onClick={() => { setCat("all"); setConf("all"); setRest("all"); }}
+            <button onClick={() => { setCat("all"); setConf("all"); }}
               style={{ borderRadius: 999, padding: "4px 12px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>إلغاء الفلاتر</button>
           </div>
         )}
