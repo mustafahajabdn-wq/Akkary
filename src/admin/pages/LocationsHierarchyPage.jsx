@@ -734,6 +734,14 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     } else if (focusRequest.type === "district") {
       const d = districtById.get(String(focusRequest.id));
       if (d) { if (d.level_type === "region") openRegion(d, true); else openNeighborhood(d, true); }
+    } else if (focusRequest.type === "area") {
+      // منطقة ظلم بلا رابط معرّف: مطابقة اسم دقيقة فقط (قرية ثم
+      // منطقة/حي)، فتظهر بطاقتها وحدها تحت؛ بلا مطابقة لا شيء.
+      const wanted = normalizeArabicText(focusRequest.name || "");
+      const v = data.villages.find(r => normalizeArabicText(r.name) === wanted);
+      if (v) { openVillage(v, true); return; }
+      const d = data.districts.find(r => normalizeArabicText(r.name) === wanted);
+      if (d) { if (d.level_type === "region") openRegion(d, true); else openNeighborhood(d, true); }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusNonce, loading]);
