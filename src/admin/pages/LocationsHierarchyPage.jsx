@@ -1204,26 +1204,6 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
             </button>
           ) : null}
           </>) : null}
-          {!statView && level !== "city" ? (
-            <button
-              type="button"
-              onClick={() => setRestrictedOnly(value => !value)}
-              style={{
-                border: "2px solid #DC2626",
-                borderRadius: 11,
-                padding: "0 10px",
-                background: restrictedOnly ? "#DC2626" : "#FEE2E2",
-                color: restrictedOnly ? "#fff" : "#B91C1C",
-                fontFamily: "inherit",
-                fontSize: 11,
-                fontWeight: 900,
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-              }}
-            >
-              🛡️ المحظورة
-            </button>
-          ) : null}
         </div>
 
         <nav aria-label="مسار التنقل" style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 6, flexWrap: "nowrap", overflowX: "auto", whiteSpace: "nowrap", fontSize: 13, fontWeight: 800, paddingBottom: 2 }}>
