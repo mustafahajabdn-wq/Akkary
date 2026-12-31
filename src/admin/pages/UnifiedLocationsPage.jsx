@@ -3,10 +3,9 @@ import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import { C } from "../../shared/constants/colors.js";
 import { S } from "../../shared/styles/primitives.js";
 import LocationsHierarchyPage from "./LocationsHierarchyPage.jsx";
-import { importPoiPlaces } from "../services/adminService.js";
 
 // إعادة بناء كاملة (مصطفى 2026-12-31، صلاحية كاملة): صفحة واحدة
-// متكاملة بلا تبويبات — بحث وفلتر مستوى موحدان لاصقان يفلتران
+// متكاملة بلا تبويبات — بحث موحد لاصق يفلتر
 // الخريطة والتسلسل معاً، إحصاءات قابلة للضغط، اختيار متزامن
 // بالاتجاهين، والخريطة تُحمّل كسولاً حتى لا تبطئ فتح التسلسل.
 // التسلسل: مدينة ← منطقة ← حي رئيسي ← قرية / حي فرعي، والحظر على
@@ -15,25 +14,15 @@ import { importPoiPlaces } from "../services/adminService.js";
 
 const AdminInjusticeMapPage = React.lazy(() => import("./AdminInjusticeMapPage.jsx"));
 
-const LEVELS = [
-  { key: "all", label: "الكل", color: C.primary },
-  { key: "banned", label: "🔴 محظورة", color: "#B91C1C" },
-  { key: "review", label: "🟡 مشبوهة", color: "#B45309" },
-];
-
 export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy" }) {
   const isFullAdmin = user?.role === "admin";
-  const [stats, setStats] = React.useState(null);
   const [query, setQuery] = React.useState("");
-  const [level, setLevel] = React.useState("all");
+  const level = "all";
   const [selectedArea, setSelectedArea] = React.useState(null);
   const [openedLocation, setOpenedLocation] = React.useState(null);
   const [hierarchyFocus, setHierarchyFocus] = React.useState(null);
   const [mapFocus, setMapFocus] = React.useState(null);
   const [wide, setWide] = React.useState(false);
-  const [toolsOpen, setToolsOpen] = React.useState(false);
-  const [poiBusy, setPoiBusy] = React.useState(false);
-  const [poiStatus, setPoiStatus] = React.useState("");
   const rootRef = React.useRef(null);
   const mapRef = React.useRef(null);
   const hierarchyRef = React.useRef(null);
@@ -86,17 +75,6 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
       setMapFocus({ lat: loc.item.lat, lng: loc.item.lng, label: loc.item.name, nonce: nonce.current });
   }, []);
 
-  const importPoi = async () => {
-    if (poiBusy) return;
-    setPoiBusy(true); setPoiStatus("جارٍ الاستيراد…");
-    try {
-      const { meta, total } = await importPoiPlaces((done, all) => setPoiStatus(`جارٍ الاستيراد… ${done}/${all}`));
-      setPoiStatus(`✅ خدمات الخريطة: ${total} مكاناً (جمع ${String(meta.collected_at).slice(0, 10)})`);
-    } catch (e) {
-      setPoiStatus(`تعذر الاستيراد: ${e?.message || e}`);
-    } finally { setPoiBusy(false); }
-  };
-
   const border = DC?.border || "#DDE8E1";
   const card = { background: DC?.white || "#fff", border: `1px solid ${border}` };
   const sectionHead = (title, ref, label) => (
@@ -117,7 +95,7 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
         <div style={{ fontSize: 16, fontWeight: 900, color: DC?.text || "#17251D" }}>المدن والمناطق وخريطة الظلم</div>
       </div>
 
-      {/* الإجراء الرئيسي الوحيد الظاهر: البحث. كل شيء آخر خلف ⚙️ */}
+      {/* البحث فقط بالأعلى */}
       <div style={{
         position: "sticky", top: 8, zIndex: 50, margin: "10px 14px 0", ...card,
         borderRadius: 14, padding: 8, boxShadow: "0 6px 20px rgba(15,23,42,.10)",
@@ -136,56 +114,8 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
               fontSize: 14, fontWeight: 900, cursor: "pointer", color: DC?.text2 || "#475569",
             }}>✕</button>
           )}
-          {isFullAdmin && (
-            <button type="button" onClick={() => setToolsOpen(v => !v)} aria-label="الفلاتر والأدوات"
-              aria-expanded={toolsOpen} style={{
-                ...card, borderRadius: 11, padding: "0 13px", fontFamily: "inherit",
-                fontSize: 15, cursor: "pointer", position: "relative",
-                outline: level !== "all" ? `2px solid ${C.primary}` : "none",
-              }}>⚙️{level !== "all" && <span style={{ position: "absolute", top: 4, insetInlineStart: 4, width: 7, height: 7, borderRadius: 99, background: "#DC2626" }} />}</button>
-          )}
         </div>
 
-        {toolsOpen && isFullAdmin && (
-          <div style={{ marginTop: 10, display: "grid", gap: 10 }}>
-            <div style={{ display: "flex", gap: 6 }}>
-              {LEVELS.map(l => (
-                <button key={l.key} type="button" onClick={() => setLevel(l.key)} style={{
-                  flex: 1, borderRadius: 999, padding: "7px 4px", fontFamily: "inherit",
-                  fontSize: 12, fontWeight: 900, cursor: "pointer",
-                  border: `2px solid ${l.color}`,
-                  background: level === l.key ? l.color : "transparent",
-                  color: level === l.key ? "#fff" : l.color,
-                }}>{l.label}</button>
-              ))}
-            </div>
-            <div style={{ fontSize: 11, fontWeight: 800, color: DC?.text3 || "#64748B" }}>
-              مناطق الظلم: {stats ? `${stats.banned + stats.review} · 🔴 ${stats.banned} محظورة · 🟡 ${stats.review} مشبوهة · 🔗 ${stats.linked} مرتبطة` : "…"}
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <button type="button" onClick={importPoi} disabled={poiBusy} style={{
-                border: `1px solid ${border}`, borderRadius: 999, padding: "7px 13px", background: "transparent",
-                color: C.primary, fontFamily: "inherit", fontSize: 12, fontWeight: 900,
-                cursor: poiBusy ? "wait" : "pointer", opacity: poiBusy ? 0.6 : 1,
-              }}>{poiBusy ? "جارٍ التحديث…" : "🏫 تحديث خدمات الخريطة"}</button>
-              {poiStatus && <span style={{ fontSize: 12, fontWeight: 800 }}>{poiStatus}</span>}
-            </div>
-          </div>
-        )}
-
-        {(selectedArea || openedLocation) && isFullAdmin && (
-          <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 900, color: DC?.text || "#17251D", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {selectedArea
-                ? `${selectedArea.level === "banned" ? "🔴" : "🟡"} ${selectedArea.name} — ${selectedArea.governorate}`
-                : `📍 ${openedLocation.item.name}`}
-            </span>
-            <button type="button" onClick={() => scrollTo(selectedArea ? hierarchyRef : mapRef)} style={{
-              border: "none", borderRadius: 999, padding: "6px 13px", background: C.primary,
-              color: "#fff", fontFamily: "inherit", fontSize: 11, fontWeight: 900, cursor: "pointer", whiteSpace: "nowrap",
-            }}>{selectedArea ? "🏙️ في التسلسل" : "🗺️ على الخريطة"}</button>
-          </div>
-        )}
       </div>
 
       <div style={wide && isFullAdmin
@@ -197,7 +127,7 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
             <React.Suspense fallback={<div style={{ padding: 20, textAlign: "center", fontWeight: 800 }}>جارٍ تحميل الخريطة…</div>}>
               <AdminInjusticeMapPage DC={DC} embedded active
                 onSelectArea={onSelectArea} focusRequest={mapFocus}
-                onStats={setStats} externalQuery={query} externalLevel={level} />
+                externalQuery={query} externalLevel={level} />
             </React.Suspense>
           </section>
         )}
