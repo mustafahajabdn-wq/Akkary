@@ -571,7 +571,9 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
           ? data.districts.filter(item => item.level_type !== "region").map(item => ({ item, kind: "neighborhood" }))
           : statView === "village"
             ? data.villages.map(item => ({ item, kind: "village" }))
-            : data.villages.filter(item => item.is_restricted).map(item => ({ item, kind: "village" }));
+            : statView === "suspicious"
+              ? data.villages.filter(item => item.is_suspicious && !item.is_restricted).map(item => ({ item, kind: "village" }))
+              : data.villages.filter(item => item.is_restricted).map(item => ({ item, kind: "village" }));
   const sourceEntries = statEntries || [
     ...sourceItems.map(item => ({ item, kind: hierarchyKind })),
     ...(level === "region" && cityRegions.length
@@ -661,6 +663,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
       regions: data.districts.filter(r => r.level_type === "region").length,
       neighborhoods: data.districts.filter(r => r.level_type !== "region").length,
       villages: data.villages.length,
+      suspicious: data.villages.filter(r => r.is_suspicious && !r.is_restricted).length,
       restricted: data.villages.filter(r => r.is_restricted).length,
       missingCoords: missing(data.cities) + missing(data.districts) + missing(data.villages),
     };
@@ -751,7 +754,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     pushSnapshot();
     clearFilters();
     setStatView(view);
-    setLevel(view === "restricted" ? "city" : view);
+    setLevel(view === "restricted" || view === "suspicious" ? "city" : view);
     setSelectedCityId("");
     setSelectedRegionId("");
     setSelectedDistrictId("");
@@ -840,6 +843,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     region: `كل المناطق (${stats.regions})`,
     neighborhood: `كل الأحياء الرئيسية (${stats.neighborhoods})`,
     village: `كل القرى والأحياء الفرعية (${stats.villages})`,
+    suspicious: `كل المشبوهة (${stats.suspicious})`,
     restricted: `كل المحظورة (${stats.restricted})`,
   };
   const breadcrumb = [{ key: "root", label: "المدن", current: level === "city" && !statView, onClick: () => { if (level !== "city" || statView) goToCities(); } }];
@@ -1150,15 +1154,17 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
 
       <div style={{ padding: "10px 14px 90px" }}>
         <div style={{ marginBottom: 4 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 5, textAlign: "center" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 5, textAlign: "center" }}>
           {[
             ["city", "مدينة", stats.cities],
             ["region", "منطقة", stats.regions],
             ["neighborhood", "حي رئيسي", stats.neighborhoods],
             ["village", "قرية / حي فرعي", stats.villages],
+            ["suspicious", "مشبوهة", stats.suspicious],
             ["restricted", "محظورة", stats.restricted],
           ].map(([view, label, value]) => {
             const danger = view === "restricted";
+            const warn = view === "suspicious";
             const active = statView === view;
             return (
             <button
@@ -1169,10 +1175,10 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
               aria-pressed={active}
               aria-label={`فتح بطاقات ${label}`}
               title={`اضغط لفتح بطاقات ${label}`}
-              style={{ background: danger ? "#FEE2E2" : DC?.white || "#fff", border: danger || active ? `2px solid ${danger ? "#DC2626" : C.primary}` : `1px solid ${DC?.border || "#DDE8E1"}`, borderRadius: 12, padding: "6px 2px", fontFamily: "inherit", cursor: loading ? "wait" : "pointer", boxShadow: active ? `0 0 0 2px ${danger ? "#FECACA" : "#BBF7D0"}` : "none" }}
+              style={{ background: danger ? "#FEE2E2" : warn ? "#FEF3C7" : DC?.white || "#fff", border: danger || warn || active ? `2px solid ${danger ? "#DC2626" : warn ? "#D97706" : C.primary}` : `1px solid ${DC?.border || "#DDE8E1"}`, borderRadius: 12, padding: "6px 2px", fontFamily: "inherit", cursor: loading ? "wait" : "pointer", boxShadow: active ? `0 0 0 2px ${danger ? "#FECACA" : warn ? "#FDE68A" : "#BBF7D0"}` : "none" }}
             >
-              <div style={{ fontSize: 16, fontWeight: 900, color: danger ? "#B91C1C" : C.primary }}>{loading ? "…" : value}</div>
-              <div style={{ fontSize: 9, fontWeight: 800, color: danger ? "#991B1B" : DC?.text3 || "#64748B" }}>{label}</div>
+              <div style={{ fontSize: 16, fontWeight: 900, color: danger ? "#B91C1C" : warn ? "#B45309" : C.primary }}>{loading ? "…" : value}</div>
+              <div style={{ fontSize: 9, fontWeight: 800, color: danger ? "#991B1B" : warn ? "#92400E" : DC?.text3 || "#64748B" }}>{label}</div>
             </button>
             );
           })}
