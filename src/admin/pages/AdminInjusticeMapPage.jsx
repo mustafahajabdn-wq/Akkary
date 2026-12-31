@@ -209,7 +209,7 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
     <div dir="rtl" style={{ padding: embedded ? "10px 14px 4px" : 14, maxWidth: 900, margin: "0 auto", color: DC?.text || "#111" }}>
       {!embedded && <><BackButton />
       <h2 style={{ margin: "8px 0 4px" }}>🗺️ خريطة مناطق الظلم العقاري</h2></>}
-      {(
+      {!embedded && (
         <details style={{ margin: "0 0 10px", fontSize: 12, opacity: 0.85 }}>
           <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 12 }}>
             ℹ️ {areasLoading ? "جارٍ تحميل المناطق…" : embedded ? "قواعد الخريطة ومصدرها" : `${areas.length} منطقة ظلم: ${counts.banned} محظورة، ${counts.review} مشبوهة، ${counts.linked} مرتبطة بسجل موقع — قواعد الخريطة ومصدرها`}
@@ -229,7 +229,7 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
         </details>
       )}
 
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+      <div style={{ display: embedded ? "none" : "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
         {Object.entries(LEVELS).map(([key, v]) => (
           <button key={key} onClick={() => setShow(s => ({ ...s, [key]: !s[key] }))}
             style={{
@@ -256,10 +256,10 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
           }} />}
       </div>
 
-      <div ref={mapRef} style={{ height: "55vh", minHeight: 340, borderRadius: 14, overflow: "hidden", marginBottom: 12, zIndex: 0 }} />
+      <div ref={mapRef} style={{ height: embedded ? "38vh" : "55vh", minHeight: embedded ? 260 : 340, borderRadius: 14, overflow: "hidden", marginBottom: 12, zIndex: 0 }} />
 
       <details style={{...card, padding: "10px 12px"}}>
-        <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 13 }}>🔎 فلاتر الخريطة{cat !== "all" || conf !== "all" || rest !== "all" ? " — مفعّلة" : ""}</summary>
+        <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 13 }}>⚙️ أدوات الخريطة: فلاتر وصيانة وقوائم{cat !== "all" || conf !== "all" || rest !== "all" ? " — مفعّلة" : ""}</summary>
         <div style={{ marginTop: 10 }}>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
         <button onClick={() => setCat("all")}
@@ -295,10 +295,7 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
         ))}
       </div>
         </div>
-      </details>
-      <details style={{...card, padding: "10px 12px"}}>
-        <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 13 }}>🛠️ صيانة الخريطة والربط والحظر الأدنى</summary>
-        <div style={{ marginTop: 10 }}>
+        <div style={{ marginTop: 12 }}>
       <div style={card}>
         <b>صيانة الخريطة والربط والحظر الأدنى</b>
         <div style={{ fontSize: 12, opacity: 0.85, margin: "6px 0" }}>
@@ -318,26 +315,6 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
         {maint && <div style={{ fontSize: 12, marginTop: 8, wordBreak: "break-word" }}>{maint}</div>}
       </div>
         </div>
-      </details>
-
-      {selected && (
-        <div style={card}>
-          <b>{selected.name}</b>{isClusterInjusticeArea(selected) ? " — عنقود" : ""} — {selected.governorate} — {LEVELS[selected.level].label} — {CATEGORIES[selected.category] || selected.category}
-          <div style={{ fontSize: 13, marginTop: 6 }}>{selected.reason}</div>
-          {selected.status_after_fall && <div style={{ fontSize: 13, marginTop: 6 }}><b>{RESTITUTION[selected.restitution_status] || selected.restitution_status}</b> — {selected.status_after_fall} {selected.status_source_url ? <a href={selected.status_source_url} target="_blank" rel="noreferrer">({selected.status_source}، {selected.status_date})</a> : null}</div>}
-          <div style={{ fontSize: 13, marginTop: 6 }}>درجة الثقة: {CONFIDENCE[selected.confidence] || selected.confidence || "—"} — {selected.polygon_geojson ? `حدود مضلع (${selected.boundary_source || "OpenStreetMap"})، حدود مكان لا حد قانوني للظلم` : "دائرة تقريبية"}</div>
-          <div style={{ fontSize: 13, marginTop: 6 }}>
-            {selected.district_id != null || selected.village_id != null
-              ? <>🔗 مرتبطة بمعرّف بسجل موقع: {selected.linkedName || "—"} ({selected.district_id != null ? "منطقة/حي" : "قرية"} #{selected.district_id ?? selected.village_id})</>
-              : <>بلا رابط موقع: {selected.location_link_note || "عنقود واسع أو لا سجل مطابق مؤكد"}</>}
-          </div>
-          <div style={{ fontSize: 13, marginTop: 6 }}>
-            {selected.sourceUrl
-              ? <a href={selected.sourceUrl} target="_blank" rel="noreferrer">المصدر: {selected.source}</a>
-              : <>المصدر: {selected.source}</>}
-          </div>
-        </div>
-      )}
 
       <details style={card}>
         <summary style={{ cursor: "pointer" }}>
@@ -357,6 +334,29 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
           ))}
         </div>
       </details>
+      </details>
+
+      {selected && (
+        <div style={card}>
+          <b>{selected.name}</b> — {selected.governorate} · {LEVELS[selected.level].label}
+          <div style={{ fontSize: 13, marginTop: 6, lineHeight: 1.7 }}>{selected.reason}</div>
+          <details style={{ marginTop: 8, fontSize: 13 }}>
+            <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 12 }}>التفاصيل والمصدر</summary>
+            <div style={{ marginTop: 6, lineHeight: 1.7 }}>
+              {CATEGORIES[selected.category] || selected.category}{isClusterInjusticeArea(selected) ? " — عنقود" : ""}
+              {selected.status_after_fall && <div><b>{RESTITUTION[selected.restitution_status] || selected.restitution_status}</b> — {selected.status_after_fall} {selected.status_source_url ? <a href={selected.status_source_url} target="_blank" rel="noreferrer">({selected.status_source}، {selected.status_date})</a> : null}</div>}
+              <div>درجة الثقة: {CONFIDENCE[selected.confidence] || selected.confidence || "—"} — {selected.polygon_geojson ? `حدود مضلع (${selected.boundary_source || "OpenStreetMap"})` : "دائرة تقريبية"}</div>
+              <div>{selected.district_id != null || selected.village_id != null
+                ? <>🔗 مرتبطة بسجل موقع: {selected.linkedName || "—"}</>
+                : <>بلا رابط موقع: {selected.location_link_note || "عنقود واسع أو لا سجل مطابق مؤكد"}</>}</div>
+              <div>{selected.sourceUrl
+                ? <a href={selected.sourceUrl} target="_blank" rel="noreferrer">المصدر: {selected.source}</a>
+                : <>المصدر: {selected.source}</>}</div>
+            </div>
+          </details>
+        </div>
+      )}
+
     </div>
   );
 }
