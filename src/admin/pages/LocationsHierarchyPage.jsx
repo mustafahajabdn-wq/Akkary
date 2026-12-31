@@ -1147,15 +1147,6 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
           : `الأحياء الرئيسية في ${selectedCity?.name || ""}`
         : `قرية / حي فرعي في ${selectedDistrict?.name || ""}`;
 
-  const addLabel = statView
-    ? statView === "city" ? "+ إضافة مدينة" : statView === "region" ? "+ إضافة منطقة" : statView === "neighborhood" ? "+ إضافة حي رئيسي" : "+ إضافة قرية / حي فرعي"
-    : level === "city"
-    ? "+ إضافة مدينة"
-    : level === "region"
-      ? cityRegions.length ? "+ إضافة منطقة" : "+ إضافة حي رئيسي"
-      : level === "neighborhood"
-        ? "+ إضافة حي رئيسي"
-        : "+ إضافة قرية / حي فرعي";
 
   return (
     <div style={S.pageShell(DC)} dir="rtl">
@@ -1245,26 +1236,6 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
         </details>}
         <div style={{ marginTop: 13, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           <div style={{ fontSize: 14, fontWeight: 900, color: DC?.text || "#17251D" }}>{title}</div>
-          {statView === "restricted" ? null : (
-          <button
-            type="button"
-            onClick={openCreate}
-            disabled={loading || saving || (!statView && ((level === "region" || level === "neighborhood") && !selectedCity) || (!statView && level === "village" && !selectedDistrict))}
-            style={{
-              border: "none",
-              borderRadius: 11,
-              padding: "9px 12px",
-              background: C.primary,
-              color: "#fff",
-              fontFamily: "inherit",
-              fontSize: 11,
-              fontWeight: 900,
-              cursor: "pointer",
-            }}
-          >
-            {addLabel}
-          </button>
-          )}
         </div>
 
         {/* البحث الداخلي مخفي عند وجود البحث الموحد في الصفحة المتكاملة */}
@@ -1616,7 +1587,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
               );
             })
           ) : normalizedSearch && globalResults.total ? null : (
-            <div style={S.emptyStateCentered}>{error ? "تعذر قراءة الجداول، أعد المحاولة من الزر أعلاه" : search || restrictedOnly ? "لا نتائج مطابقة" : "هذا المستوى فارغ في الجدول، أضف أول سجل من زر الإضافة"}</div>
+            <div style={S.emptyStateCentered}>{error ? "تعذر قراءة الجداول، أعد المحاولة من الزر أعلاه" : search || restrictedOnly ? "لا نتائج مطابقة" : "هذا المستوى فارغ في الجدول"}</div>
           )}
         </div>
       </div>
