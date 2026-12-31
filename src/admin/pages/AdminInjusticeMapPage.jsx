@@ -279,19 +279,25 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
           </div>
         )}
         <details style={{ marginTop: 12, fontSize: 13 }}>
-          <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 12 }}>المناطق المعروضة: {visible.length}</summary>
+          <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 12 }}>المناطق المعروضة: {visible.length}{conf !== "all" ? ` (${CONFIDENCE[conf]})` : ""}</summary>
           <select value="" onChange={e => {
               if (e.target.value === "all") {
-                setCat("all"); setConf("all"); setOwnQuery(""); setSelected(null);
-                if (mapInst.current) { mapInst.current.closePopup(); mapInst.current.flyTo([35.0, 38.3], 6); }
+                // «الكل» = كل المعروض حالياً بعد الفلاتر (ومنها الثقة)، لا إلغاؤها.
+                setSelected(null);
+                if (mapInst.current && window.L) {
+                  mapInst.current.closePopup();
+                  const pts = visible.filter(a => a.lat != null && a.lng != null).map(a => [a.lat, a.lng]);
+                  if (pts.length > 1) mapInst.current.flyToBounds(window.L.latLngBounds(pts).pad(0.15), { maxZoom: 10 });
+                  else mapInst.current.flyTo([35.0, 38.3], 6);
+                }
                 return;
               }
               const a = visible.find(x => String(x.id) === e.target.value); if (a) focusArea(a);
             }}
             style={{ display: "block", width: "100%", marginTop: 8, padding: "8px", borderRadius: 10, border: `1px solid ${DC?.border || "#d1d5db"}`, background: DC?.card || "#fff", color: DC?.text || "#111", fontSize: 13 }}>
             <option value="">اختر منطقة للذهاب إليها…</option>
-            <option value="all">الكل ({areas.length})</option>
-            {visible.map(a => <option key={a.id} value={a.id}>{a.name}{isClusterInjusticeArea(a) ? " · عنقود" : ""}</option>)}
+            <option value="all">الكل ({visible.length})</option>
+            {visible.map(a => <option key={a.id} value={a.id}>{a.name}{isClusterInjusticeArea(a) ? " · عنقود" : ""}{conf !== "all" ? ` · ${CONFIDENCE[a.confidence] || a.confidence}` : ""}</option>)}
           </select>
         </details>
       </details>
