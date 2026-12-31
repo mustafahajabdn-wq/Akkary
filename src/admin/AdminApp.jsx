@@ -24,7 +24,6 @@ const AdminEngagementOverview = lazy(() => import("./components/AdminEngagementO
 const AdminSQLPage = lazy(() => import("./pages/AdminSQLPage.jsx"));
 const ImporterPage = lazy(() => import("./pages/ImporterPage.jsx"));
 const PendingPage = lazy(() => import("./pages/PendingPage.jsx"));
-const RestrictedAreasPageRoute = lazy(() => import("./pages/RestrictedAreasPageRoute.jsx"));
 const DeleteTodayListingsPage = lazy(() => import("./pages/DeleteTodayListingsPage.jsx"));
 const InvestmentOpportunitiesPage = lazy(() => import("./pages/InvestmentOpportunitiesPage.jsx"));
 const AdminMatchOptoutsPage = lazy(() => import("./pages/AdminMatchOptoutsPage.jsx"));
@@ -55,7 +54,6 @@ const ADMIN_COMPONENTS = {
   AdminSQLPage,
   ImporterPage,
   PendingPage,
-  RestrictedAreasPage: RestrictedAreasPageRoute,
   DeleteTodayListingsPage,
   InvestmentOpportunitiesPage,
   AdminMatchOptoutsPage,

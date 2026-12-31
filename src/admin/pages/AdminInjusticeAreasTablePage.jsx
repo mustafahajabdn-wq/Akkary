@@ -1,6 +1,7 @@
 import React from "react";
 import { adminDelete, adminGet, adminPatch, adminPost } from "../services/adminApi.js";
 import { clearInjusticeAreasCache } from "../../shared/services/injusticeAreasService.js";
+import { CATEGORY_LABELS_SHORT as CATEGORIES, CONFIDENCE_LABELS as CONFIDENCE, RESTITUTION_LABELS_SHORT as RESTITUTION } from "./injusticeLabels.js";
 
 // تبويب جدول مناطق الظلم (مصطفى 2026-12-31): الجدول نفسه
 // injustice_areas قابلاً للتعديل من الصفحة، للمدير الكامل فقط.
@@ -9,17 +10,6 @@ import { clearInjusticeAreasCache } from "../../shared/services/injusticeAreasSe
 
 const COLUMNS = "id,slug,name,governorate,level,category,confidence,lat,lng,radius_m,reason,source,source_url,aliases,district_id,village_id,location_link_note,restitution_status,status_after_fall,status_source,status_source_url,status_date,boundary_source,is_published,updated_at";
 const LEVELS = { banned: "🔴 محظورة", review: "🟡 مشبوهة" };
-const CONFIDENCE = { high: "ثقة عالية", medium: "ثقة متوسطة", low: "ثقة منخفضة" };
-const CATEGORIES = {
-  regulation: "تنظيم ناقل للملكية", expropriation: "استملاك", seizure: "استيلاء / مصادرة",
-  flooding: "غمر سدود", awqaf: "أوقاف", displacement: "تهجير / منع عودة",
-  agrarian: "إصلاح زراعي / حزام", mixed: "مختلط / مراجعة",
-};
-const RESTITUTION = {
-  restored: "✅ رُدت كاملة", partially_restored: "🟢 رُدت جزئياً",
-  in_progress: "🔄 استرداد جارٍ/متنازع", blocked: "⛔ الاسترداد معطّل",
-  new_displacement: "🔴 تهجير جديد", unknown: "❔ لا دليل خاص",
-};
 const PAGE = 50;
 const blank = () => ({
   slug: "", name: "", governorate: "", level: "review", category: "mixed",

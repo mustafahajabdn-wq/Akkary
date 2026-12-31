@@ -21,9 +21,6 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
   // القابل للتعديل للمدير الكامل فقط.
   const [tab, setTab] = React.useState("main");
   const [query, setQuery] = React.useState("");
-  const level = "all";
-  const [selectedArea, setSelectedArea] = React.useState(null);
-  const [openedLocation, setOpenedLocation] = React.useState(null);
   const [hierarchyFocus, setHierarchyFocus] = React.useState(null);
   const [mapFocus, setMapFocus] = React.useState(null);
   const [wide, setWide] = React.useState(false);
@@ -57,7 +54,6 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
   queryRef.current = query;
 
   const onSelectArea = React.useCallback(area => {
-    setSelectedArea(area);
     if (!area) return;
     // اختيار منطقة (ولو نفسها ثانية) يمسح بحثاً مثل «عمريت» كان
     // يفلتر التسلسل فتظهر «لا نتائج مطابقة»، ويعيد إرسال التركيز.
@@ -79,14 +75,12 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
   }, []);
 
   const onOpenLocation = React.useCallback(loc => {
-    setOpenedLocation(loc);
     if (!loc?.item) return;
     const key = `${loc.kind}-${loc.item.id}`;
     if (syncedLoc.current === key) return;
     syncedLoc.current = key;
     const linked = loc.linkedAreas?.[0];
     if (linked) syncedArea.current = linked.id;
-    setSelectedArea(linked || null);
     nonce.current += 1;
     if (linked) setMapFocus({ areaId: linked.id, nonce: nonce.current });
     else if (loc.item.lat != null && loc.item.lng != null)
@@ -163,17 +157,16 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
           <section ref={mapRef} style={{ scrollMarginTop: 120, ...(wide ? { position: "sticky", top: 110 } : {}) }}>
             {sectionHead("🗺️ الخريطة ومناطق الظلم", hierarchyRef, "⬇️ التسلسل")}
             <React.Suspense fallback={<div style={{ padding: 20, textAlign: "center", fontWeight: 800 }}>جارٍ تحميل الخريطة…</div>}>
-              <AdminInjusticeMapPage DC={DC} embedded active
-                onSelectArea={onSelectArea} focusRequest={mapFocus}
-                externalQuery={query} externalLevel={level} />
+              <AdminInjusticeMapPage DC={DC}
+                onSelectArea={onSelectArea} focusRequest={mapFocus} query={query} />
             </React.Suspense>
           </section>
         )}
         <section ref={hierarchyRef} style={{ scrollMarginTop: 120 }}>
           {sectionHead("🏙️ المدن والمناطق", mapRef, "⬆️ الخريطة")}
-          <LocationsHierarchyPage DC={DC} user={user} embedded
+          <LocationsHierarchyPage DC={DC}
             onOpenLocation={onOpenLocation} focusRequest={hierarchyFocus}
-            externalSearch={query} onSearchChange={setQuery} externalStatus={level} />
+            externalSearch={query} onSearchChange={setQuery} />
         </section>
       </div>
       </>)}

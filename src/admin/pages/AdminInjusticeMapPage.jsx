@@ -1,9 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import { isClusterInjusticeArea } from "../../shared/utils/restrictedAreas.js";
 import { loadInjusticeAreas } from "../../shared/services/injusticeAreasService.js";
-import { adminGet } from "../services/adminApi.js";
 import { ensureLeafletLoaded } from "../../shared/utils/leafletLoader.js";
+import { CATEGORY_LABELS as CATEGORIES, CONFIDENCE_LABELS as CONFIDENCE, RESTITUTION_LABELS as RESTITUTION } from "./injusticeLabels.js";
 
 // خريطة مستقلة في الإدارة لمناطق الظلم العقاري من قائمتنا بمصادرها.
 // طبقتان: محظور موثق (أحمر) ومشبوه/مراجعة (أصفر). المواقع دوائر تقريبية
@@ -15,18 +14,6 @@ const LEVELS = {
   review: { label: "🟡 مشبوهة", color: "#D97706" },
 };
 
-const CONFIDENCE = { high: "ثقة عالية", medium: "ثقة متوسطة", low: "ثقة منخفضة" };
-const RESTITUTION = { restored: "✅ رُدت لأصحابها كاملة", partially_restored: "🟢 رُدت جزئياً", in_progress: "🔄 استرداد جارٍ/متنازع عليه", blocked: "⛔ الاسترداد معطّل", new_displacement: "🔴 تهجير جديد بعد السقوط", unknown: "❔ لا دليل خاص بعد السقوط" };
-const CATEGORIES = {
-  regulation: "تنظيم ناقل للملكية (مرسوم 66 / قانون 10)",
-  expropriation: "استملاك",
-  seizure: "استيلاء / مصادرة",
-  flooding: "غمر سدود",
-  awqaf: "أوقاف",
-  displacement: "تهجير / منع عودة",
-  agrarian: "إصلاح زراعي / حزام",
-  mixed: "مختلط / مراجعة",
-};
 
 // تطبيع بحث: المزة = مزة، ة=ه، ى=ي، بلا تشكيل — حتى يجد البحث المنطقة
 function normSearch(v) {
@@ -38,57 +25,28 @@ function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-export default function AdminInjusticeMapPage({ DC, embedded = false, active = true, onSelectArea, focusRequest, onStats, externalQuery, externalLevel }) {
+export default function AdminInjusticeMapPage({ DC, onSelectArea, focusRequest, query = "" }) {
   const mapRef = useRef(null);
   const mapInst = useRef(null);
   const layerRef = useRef(null);
   const circlesRef = useRef(new Map());
-  const [show, setShow] = useState({ banned: true, review: true });
-  // فلتر المستوى الموحد من الصفحة المتكاملة: الكل/محظورة/مشبوهة.
-  useEffect(() => {
-    if (externalLevel === "banned") setShow({ banned: true, review: false });
-    else if (externalLevel === "review") setShow({ banned: false, review: true });
-    else if (externalLevel === "all") setShow({ banned: true, review: true });
-  }, [externalLevel]);
   const [cat, setCat] = useState("all");
   const [conf, setConf] = useState("all");
-  const [reports, setReports] = useState([]);
-  const [ownQuery, setOwnQuery] = useState("");
-  const query = externalQuery != null ? externalQuery : ownQuery;
   const [selected, setSelected] = useState(null);
   const selectedCardRef = useRef(null);
   const scrollToCardRef = useRef(false);
   const [areas, setAreas] = useState([]);
-  const [areasSource, setAreasSource] = useState("");
-  const [areasLoading, setAreasLoading] = useState(true);
 
   // المصدر الموحد: جدول injustice_areas بعد لصق SQL ونشره، وقبل ذلك
   // ملف injusticeAreas.js احتياطاً، ويُذكر المصدر على الصفحة صراحة.
   useEffect(() => {
     let cancelled = false;
     loadInjusticeAreas()
-      .then(({ areas: rows, source }) => {
-        if (cancelled) return;
-        setAreas(rows);
-        setAreasSource(source);
-      })
-      .catch(() => {})
-      .finally(() => { if (!cancelled) setAreasLoading(false); });
+      .then(({ areas: rows }) => { if (!cancelled) setAreas(rows); })
+      .catch(() => {});
     return () => { cancelled = true; };
   }, []);
 
-  useEffect(() => {
-    adminGet("/rest/v1/ownership_reports?select=id,status,injustice_area_slug,injustice_area_name&status=in.(new,reviewing)&limit=10000", [])
-      .then(rows => setReports(Array.isArray(rows) ? rows : [])).catch(() => setReports([]));
-  }, []);
-  const counts = useMemo(() => ({
-    banned: areas.filter(a => a.level === "banned").length,
-    review: areas.filter(a => a.level === "review").length,
-    linked: areas.filter(a => a.district_id != null || a.village_id != null).length,
-    polygons: areas.filter(a => a.polygon_geojson).length,
-  }), [areas]);
-
-  useEffect(() => { onStats?.(counts); }, [counts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const catCounts = useMemo(() => {
     const m = {};
@@ -97,7 +55,7 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
   }, [areas]);
 
   const visible = useMemo(() => areas.filter(a =>
-    show[a.level] && (cat === "all" || a.category === cat) &&
+    (cat === "all" || a.category === cat) &&
     (conf === "all" || a.confidence === conf) &&
     (!query.trim() || normSearch(a.name).includes(normSearch(query)) || normSearch(a.governorate).includes(normSearch(query)))
   ), [areas, show, cat, conf, query]);
@@ -168,15 +126,10 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, visible.length]);
 
-  // عند إظهار تبويب الخريطة بعد إخفائه يعيد Leaflet حساب الحجم.
-  useEffect(() => {
-    if (active && mapInst.current) setTimeout(() => mapInst.current?.invalidateSize(), 60);
-  }, [active]);
-
   // طلب تركيز من التسلسل: منطقة ظلم بمعرّفها أو نقطة موقع بإحداثياته.
   const focusNonce = focusRequest?.nonce;
   useEffect(() => {
-    if (!focusRequest || !active) return;
+    if (!focusRequest) return;
     if (focusRequest.areaId != null) {
       const a = areas.find(x => String(x.id) === String(focusRequest.areaId));
       if (a) focusArea(a);
@@ -187,7 +140,7 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
         .openOn(mapInst.current);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusNonce, active, areas.length]);
+  }, [focusNonce, areas.length]);
 
   function focusArea(a, scrollToCard = false) {
     scrollToCardRef.current = scrollToCard;
@@ -215,57 +168,8 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
   };
 
   return (
-    <div dir="rtl" style={{ padding: embedded ? "10px 14px 4px" : 14, maxWidth: 900, margin: "0 auto", color: DC?.text || "#111" }}>
-      {!embedded && <><BackButton />
-      <h2 style={{ margin: "8px 0 4px" }}>🗺️ خريطة مناطق الظلم العقاري</h2></>}
-      {!embedded && (
-        <details style={{ margin: "0 0 10px", fontSize: 12, opacity: 0.85 }}>
-          <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 12 }}>
-            ℹ️ {areasLoading ? "جارٍ تحميل المناطق…" : embedded ? "قواعد الخريطة ومصدرها" : `${areas.length} منطقة ظلم: ${counts.banned} محظورة، ${counts.review} مشبوهة، ${counts.linked} مرتبطة بسجل موقع — قواعد الخريطة ومصدرها`}
-          </summary>
-          <p style={{ margin: "6px 0 0", lineHeight: 1.7 }}>
-        {areasLoading || embedded ? "" : `${areas.length} منطقة ظلم: ${counts.banned} محظورة، ${counts.review} مشبوهة، ${counts.linked} مرتبطة بسجل موقع. `}
-        المواقع دوائر تقريبية على مستوى الحي/البلدة، ليست حدوداً قانونية دقيقة ولا حكماً قانونياً نهائياً؛
-        الحسم لكل عقار بسجله وأصل أرضه، والظلم المقصود ظلم أصل الملكية (استملاك/مصادرة/تنظيم ناقل/وقف/غمر/إصلاح زراعي)، لا مجرد حرق أو تهجير أو حيازة بلا نقل ملكية.
-        الحظر على أدنى مستوى فقط، وما فوقه مشبوه، والعنقود موسوم ولا يُحظر بسببه ما حوله.
-        مصدر كل منطقة مذكور في بطاقتها؛ المرصد السوري لا يُعتمد وحده للحظر، وأي مصدر توثيقي لا يحل محل سجل الملكية.
-        {areasLoading
-          ? " جارٍ تحميل المناطق…"
-          : areasSource === "database"
-            ? " المصدر: جدول injustice_areas الموحد."
-            : " المصدر احتياطياً: ملف الخريطة، حتى يُلصق SQL الجدول الموحد ويُنشر."}
-          </p>
-        </details>
-      )}
-
-      <div style={{ display: embedded ? "none" : "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-        {Object.entries(LEVELS).map(([key, v]) => (
-          <button key={key} onClick={() => setShow(s => ({ ...s, [key]: !s[key] }))}
-            style={{
-              border: `2px solid ${v.color}`, borderRadius: 999, padding: "6px 14px",
-              background: show[key] ? v.color : "transparent",
-              color: show[key] ? "#fff" : v.color, fontWeight: 700, cursor: "pointer",
-            }}>
-            {v.label}{embedded ? "" : `: ${counts[key]}`}
-          </button>
-        ))}
-        {!embedded && (<>
-        <span style={{ border: "1px solid #6B7280", borderRadius: 999, padding: "6px 12px", fontWeight: 700, fontSize: 13 }}>
-          الإجمالي: {areas.length}
-        </span>
-        <span style={{ border: "1px solid #1D4ED8", color: "#1D4ED8", borderRadius: 999, padding: "6px 12px", fontWeight: 700, fontSize: 13 }}>
-          🔗 مرتبطة بسجل موقع: {counts.linked}
-        </span>
-        </>)}
-        {externalQuery == null && <input value={ownQuery} onChange={e => setOwnQuery(e.target.value)} placeholder="بحث بالاسم…"
-          style={{
-            flex: 1, minWidth: 140, borderRadius: 999, padding: "6px 14px",
-            border: `1px solid ${DC?.border || "#d1d5db"}`, background: DC?.card || "#fff",
-            color: DC?.text || "#111",
-          }} />}
-      </div>
-
-      <div ref={mapRef} style={{ height: embedded ? "38vh" : "55vh", minHeight: embedded ? 260 : 340, borderRadius: 14, overflow: "hidden", marginBottom: 12, zIndex: 0 }} />
+    <div dir="rtl" style={{ padding: "10px 14px 4px", maxWidth: 900, margin: "0 auto", color: DC?.text || "#111" }}>
+      <div ref={mapRef} style={{ height: "38vh", minHeight: 260, borderRadius: 14, overflow: "hidden", marginBottom: 12, zIndex: 0 }} />
 
       <section style={{...card, padding: 0, overflow: "hidden"}}>
       <div style={{ padding: "10px 12px" }}>

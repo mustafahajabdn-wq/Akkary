@@ -1,8 +1,6 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
 import { C } from "../../shared/constants/colors.js";
-import { BackButton } from "../../shared/components/common/BackButton.jsx";
-import { IslamicPattern, Wave } from "../../shared/components/icons.jsx";
 import { S } from "../../shared/styles/primitives.js";
 import { injusticeAreaAliases, isClusterAreaName, normalizeArabicText } from "../../shared/utils/restrictedAreas.js";
 import {
@@ -18,7 +16,6 @@ import {
   saveCity,
   saveDistrict,
   saveVillage,
-  updateDistrictRestriction,
   updateVillageRestriction,
 } from "../services/locationsAdminService.js";
 
@@ -377,7 +374,7 @@ function LocationCard({
   );
 }
 
-export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLocation, focusRequest, externalSearch, onSearchChange, externalStatus }) {
+export default function LocationsHierarchyPage({ DC, onOpenLocation, focusRequest, externalSearch, onSearchChange }) {
   const navigate = useNavigate();
   const [data, setData] = React.useState({ cities: [], districts: [], villages: [], schemaReady: true });
   const [injusticeAreas, setInjusticeAreas] = React.useState([]);
@@ -392,12 +389,6 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
   React.useEffect(() => {
     if (externalSearch != null) setSearch(externalSearch);
   }, [externalSearch]);
-  // فلتر المستوى الموحد: محظورة فقط عند اختيارها من الصفحة المتكاملة.
-  React.useEffect(() => {
-    if (externalStatus != null) setRestrictedOnly(externalStatus === "banned");
-  }, [externalStatus]);
-  const [restrictedOnly, setRestrictedOnly] = React.useState(false);
-  const [missingCoordsOnly, setMissingCoordsOnly] = React.useState(false);
   const [selectedVillageId, setSelectedVillageId] = React.useState("");
   // اختيار منطقة ظلم: التسلسل يعرض السجل المرتبط وحده، لا كل إخوته.
   const [focusOnly, setFocusOnly] = React.useState(null);
@@ -422,7 +413,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
   // مكدس الرجوع داخل التسلسل: قرية ← حي ← منطقة ← مدينة ← الصفحة السابقة
   const backStackRef = React.useRef([]);
   const stateRef = React.useRef({});
-  stateRef.current = { level, statView, selectedCityId, selectedRegionId, selectedDistrictId, selectedVillageId, focusOnly, search, restrictedOnly, missingCoordsOnly };
+  stateRef.current = { level, statView, selectedCityId, selectedRegionId, selectedDistrictId, selectedVillageId, focusOnly, search };
 
   function pushSnapshot() {
     backStackRef.current.push({ ...stateRef.current });
@@ -438,21 +429,9 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     setFocusOnly(snapshot.focusOnly || null);
     setSearch(snapshot.search || "");
     onSearchChange?.(snapshot.search || "");
-    setRestrictedOnly(snapshot.restrictedOnly === true);
-    setMissingCoordsOnly(snapshot.missingCoordsOnly === true);
     setConfirmDelete(null);
     setConfirmRestrict(null);
     setForm(emptyForm());
-  }
-
-  function goBack() {
-    const previous = backStackRef.current.pop();
-    if (previous) {
-      restoreSnapshot(previous);
-      return;
-    }
-    if (window.history.length > 1) navigate(-1);
-    else navigate("/admin/listings");
   }
 
   // زر رجوع المتصفح/الهاتف: خطوة داخل التسلسل أولاً، ثم مغادرة الصفحة.
@@ -666,13 +645,11 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
   const visibleEntries = focusEntry ? sourceEntries : sourceEntries.filter(({ item, kind }) => {
     // القرية المختارة من منطقة ظلم لا يحجبها بحث باسم المنطقة.
     if (kind === "village" && selectedVillageId && String(item.id) === String(selectedVillageId)) return true;
-    if (!statView && restrictedOnly && level !== "city" && item.is_restricted !== true) return false;
     if (!normalizedSearch) return true;
     return normalizeArabicText(`${item.name} ${item.restriction_reason || ""}`).includes(normalizedSearch);
   });
 
   const stats = React.useMemo(() => {
-    const missing = rows => rows.filter(r => r.lat == null || r.lng == null).length;
     return {
       cities: data.cities.length,
       regions: data.districts.filter(r => r.level_type === "region").length,
@@ -680,7 +657,6 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
       villages: data.villages.length,
       suspicious: data.villages.filter(r => r.is_suspicious && !r.is_restricted).length,
       restricted: data.villages.filter(r => r.is_restricted).length,
-      missingCoords: missing(data.cities) + missing(data.districts) + missing(data.villages),
     };
   }, [data]);
 
@@ -689,20 +665,6 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     const middle = parent ? `${parent.name} ← ` : r.level_type !== "region" ? "بلا منطقة ← " : "";
     return `${cityById.get(String(r.city_id))?.name || ""} ← ${middle}${r.name}`;
   }, [cityById, validParentOf]);
-
-  // السجلات الناقصة إحداثياتها بمسارها الكامل، لقسم «بلا إحداثيات» تحت التسلسل.
-  const missingCoordsList = React.useMemo(() => {
-    const missing = r => r.lat == null || r.lng == null;
-    const out = [];
-    data.cities.forEach(r => { if (missing(r)) out.push({ kind: "city", item: r, path: r.name }); });
-    data.districts.forEach(r => { if (missing(r)) out.push({ kind: r.level_type === "region" ? "region" : "neighborhood", item: r, path: districtPath(r) }); });
-    data.villages.forEach(r => {
-      if (!missing(r)) return;
-      const d = districtById.get(String(r.district_id));
-      out.push({ kind: "village", item: r, path: `${d ? districtPath(d) : ""} ← ${r.name}` });
-    });
-    return out;
-  }, [data, districtById, districtPath]);
 
   const globalResults = React.useMemo(() => {
     if (!normalizedSearch) return { items: [], total: 0 };
@@ -754,11 +716,6 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     ]);
   }
 
-  function clearFilters() {
-    setRestrictedOnly(false);
-    setMissingCoordsOnly(false);
-  }
-
   // التنقل يمسح بحث الصفحة الموحد أيضاً، وإلا بقيت كلمة البحث
   // (مثل «عمريت») تفلتر أبناء المستوى المفتوح فتظهر «لا نتائج مطابقة».
   function clearSearch() {
@@ -768,7 +725,6 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
 
   function goToCities() {
     pushSnapshot();
-    clearFilters();
     setFocusOnly(null);
     setStatView(null);
     setLevel("city");
@@ -783,7 +739,6 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
   function openStatView(view) {
     if (loading || statView === view) return;
     pushSnapshot();
-    clearFilters();
     setFocusOnly(null);
     setStatView(view);
     setLevel(view === "restricted" || view === "suspicious" ? "city" : view);
@@ -803,7 +758,6 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
   function openCity(city, fromFocus = false) {
     notifyOpen("city", city);
     pushSnapshot();
-    clearFilters();
     setFocusOnly(null);
     setStatView(null);
     setSelectedCityId(String(city.id));
@@ -819,7 +773,6 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
   function openRegion(region, fromFocus = false) {
     notifyOpen("region", region);
     pushSnapshot();
-    clearFilters();
     setFocusOnly(fromFocus ? { type: "district", id: region.id } : null);
     setStatView(null);
     setSelectedCityId(String(region.city_id));
@@ -843,7 +796,6 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
   function openNeighborhood(neighborhood, fromFocus = false) {
     notifyOpen("neighborhood", neighborhood);
     pushSnapshot();
-    clearFilters();
     setFocusOnly(fromFocus ? { type: "district", id: neighborhood.id } : null);
     setStatView(null);
     setSelectedCityId(String(neighborhood.city_id));
@@ -858,7 +810,6 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
   function openVillage(village, fromFocus = false) {
     notifyOpen("village", village);
     pushSnapshot();
-    clearFilters();
     setFocusOnly(fromFocus ? { type: "village", id: village.id } : null);
     setStatView(null);
     const district = districtById.get(String(village.district_id));
@@ -1176,18 +1127,6 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
 
   return (
     <div style={S.pageShell(DC)} dir="rtl">
-      {!embedded && (<div style={S.primaryHero(C.primary)}>
-        <IslamicPattern opacity={0.1} color="#FFFFFF" width={430} height={200} />
-        <div style={S.absTopRight14}>
-          <BackButton onPress={goBack} />
-        </div>
-        <div style={S.relZ1}>
-          <div style={S.title20White}>🗺️ إدارة المواقع</div>
-          <div style={S.whiteMeta12}>المدينة ← المنطقة ← الحي الرئيسي ← قرية / حي فرعي</div>
-        </div>
-        <Wave />
-      </div>)}
-
       <div style={{ padding: "10px 14px 90px" }}>
         <div style={{ marginBottom: 4 }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 5, textAlign: "center" }}>
@@ -1220,28 +1159,6 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
           })}
         </div>
         </div>
-        {/* البحث الداخلي مخفي عند وجود البحث الموحد في الصفحة المتكاملة */}
-        <div style={{ display: externalSearch != null && (statView || level === "city") ? "none" : "flex", gap: 8, marginTop: 10 }}>
-          {externalSearch == null ? (<>
-          <input
-            value={search}
-            onChange={event => { setSearch(event.target.value); onSearchChange?.(event.target.value); }}
-            placeholder="بحث في كل الجداول: مدينة أو منطقة أو حي أو قرية..."
-            style={{ ...inputStyle(DC), flex: 1, minWidth: 0 }}
-          />
-          {search ? (
-            <button
-              type="button"
-              onClick={() => { setSearch(""); onSearchChange?.(""); }}
-              aria-label="مسح البحث"
-              style={{ border: `1px solid ${DC?.border || "#CBD5E1"}`, borderRadius: 11, padding: "0 12px", background: DC?.white || "#fff", color: DC?.text2 || "#475569", fontFamily: "inherit", fontSize: 14, fontWeight: 900, cursor: "pointer" }}
-            >
-              ✕
-            </button>
-          ) : null}
-          </>) : null}
-        </div>
-
         <nav aria-label="مسار التنقل" style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 6, flexWrap: "nowrap", overflowX: "auto", whiteSpace: "nowrap", fontSize: 13, fontWeight: 800, paddingBottom: 2 }}>
           {breadcrumb.map((crumb, index) => (
             <React.Fragment key={crumb.key}>
@@ -1497,7 +1414,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
         {!statView && level === "neighborhood" && selectedRegion && data.villages.some(r => String(r.district_id) === String(selectedRegion.id)) ? (
           <button
             type="button"
-            onClick={() => { pushSnapshot(); clearFilters(); setSelectedDistrictId(String(selectedRegion.id)); setSelectedVillageId(""); setLevel("village"); setSearch(""); }}
+            onClick={() => { pushSnapshot(); setSelectedDistrictId(String(selectedRegion.id)); setSelectedVillageId(""); setLevel("village"); setSearch(""); }}
             style={{ marginTop: 12, width: "100%", border: `1px solid ${DC?.border || "#CBD5E1"}`, borderRadius: 11, padding: 10, background: DC?.white || "#fff", color: DC?.text || "#17251D", fontFamily: "inherit", fontSize: 12, fontWeight: 900, cursor: "pointer" }}
           >
             🏡 قرية / حي فرعي منطقة {selectedRegion.name} مباشرة ({data.villages.filter(r => String(r.district_id) === String(selectedRegion.id)).length})
@@ -1548,7 +1465,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
               );
             })
           ) : normalizedSearch && globalResults.total ? null : (
-            <div style={S.emptyStateCentered}>{error ? "تعذر قراءة الجداول، أعد المحاولة من الزر أعلاه" : search || restrictedOnly ? "لا نتائج مطابقة" : "هذا المستوى فارغ في الجدول"}</div>
+            <div style={S.emptyStateCentered}>{error ? "تعذر قراءة الجداول، أعد المحاولة من الزر أعلاه" : search ? "لا نتائج مطابقة" : "هذا المستوى فارغ في الجدول"}</div>
           )}
         </div>
       </div>
