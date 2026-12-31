@@ -34,6 +34,7 @@ const AdminVisitorsPage = lazy(() => import("./pages/AdminVisitorsPage.jsx"));
 const UnifiedLocationsPage = lazy(() => import("./pages/UnifiedLocationsPage.jsx"));
 const AdminNeighborhoodsPage = lazy(() => import("./pages/AdminNeighborhoodsPage.jsx"));
 const AdminHotelsPage = lazy(() => import("./pages/AdminHotelsPage.jsx"));
+const AdminProfessionalsPage = lazy(() => import("./pages/AdminProfessionalsPage.jsx"));
 
 const ADMIN_COMPONENTS = {
   AdminDashboard,
@@ -64,6 +65,7 @@ const ADMIN_COMPONENTS = {
   UnifiedLocationsPage,
   AdminNeighborhoodsPage,
   AdminHotelsPage,
+  AdminProfessionalsPage,
 };
 
 function buildAdminElement(route, props) {
