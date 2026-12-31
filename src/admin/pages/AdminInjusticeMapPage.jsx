@@ -56,6 +56,8 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
   const [ownQuery, setOwnQuery] = useState("");
   const query = externalQuery != null ? externalQuery : ownQuery;
   const [selected, setSelected] = useState(null);
+  const selectedCardRef = useRef(null);
+  const scrollToCardRef = useRef(false);
   const [areas, setAreas] = useState([]);
   const [areasSource, setAreasSource] = useState("");
   const [areasLoading, setAreasLoading] = useState(true);
@@ -187,7 +189,8 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusNonce, active, areas.length]);
 
-  function focusArea(a) {
+  function focusArea(a, scrollToCard = false) {
+    scrollToCardRef.current = scrollToCard;
     setSelected(a);
     onSelectArea?.(a);
     if (mapInst.current) {
@@ -196,6 +199,15 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
       if (c) setTimeout(() => c.openPopup(), 600);
     }
   }
+
+  // اختيار من «المناطق المعروضة» مباشرة: مرّر البطاقة تحت القائمة
+  // لتصبح ظاهرة (مثل كفرتخاريم)، وإلا بقيت تحت الشاشة فبدت غائبة.
+  useEffect(() => {
+    if (!selected || !scrollToCardRef.current) return;
+    scrollToCardRef.current = false;
+    const t = setTimeout(() => selectedCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
+    return () => clearTimeout(t);
+  }, [selected]);
 
   const card = {
     background: DC?.card || "#fff", border: `1px solid ${DC?.border || "#e5e7eb"}`,
@@ -281,7 +293,7 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
         )}
         <div style={{ marginTop: 12, fontSize: 13 }}>
           <div style={{ fontWeight: 800, fontSize: 12 }}>المناطق المعروضة: {visible.length}{conf !== "all" ? ` (${CONFIDENCE[conf]})` : ""}</div>
-          <select value="" onChange={e => {
+          <select value={selected ? String(selected.id) : ""} onChange={e => {
               if (e.target.value === "all") {
                 // «الكل» = كل المعروض حالياً بعد الفلاتر (ومنها الثقة)، لا إلغاؤها.
                 setSelected(null);
@@ -293,7 +305,7 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
                 }
                 return;
               }
-              const a = visible.find(x => String(x.id) === e.target.value); if (a) focusArea(a);
+              const a = visible.find(x => String(x.id) === e.target.value); if (a) focusArea(a, true);
             }}
             style={{ display: "block", width: "100%", marginTop: 8, padding: "8px", borderRadius: 10, border: `1px solid ${DC?.border || "#d1d5db"}`, background: DC?.card || "#fff", color: DC?.text || "#111", fontSize: 13 }}>
             <option value="">اختر منطقة للذهاب إليها…</option>
@@ -304,7 +316,7 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
       </div>
 
       {selected && (
-        <div style={{ borderTop: `1px solid ${DC?.border || "#e5e7eb"}`, padding: "12px", background: selected.level === "banned" ? "rgba(220,38,38,.04)" : "rgba(217,119,6,.05)" }}>
+        <div ref={selectedCardRef} style={{ borderTop: `1px solid ${DC?.border || "#e5e7eb"}`, padding: "12px", background: selected.level === "banned" ? "rgba(220,38,38,.04)" : "rgba(217,119,6,.05)" }}>
           <b>{selected.name}</b> — {selected.governorate} · {LEVELS[selected.level].label}
           <div style={{ fontSize: 13, marginTop: 6, lineHeight: 1.7 }}>{selected.reason}</div>
           <details style={{ marginTop: 8, fontSize: 13 }}>
