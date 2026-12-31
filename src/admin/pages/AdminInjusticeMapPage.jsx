@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import { isClusterInjusticeArea } from "../../shared/utils/restrictedAreas.js";
-import { loadInjusticeAreas, clearInjusticeAreasCache } from "../../shared/services/injusticeAreasService.js";
-import { installInjusticeAreas, linkInjusticeAreas, applyLowestLevelBan } from "../services/adminService.js";
+import { loadInjusticeAreas } from "../../shared/services/injusticeAreasService.js";
 import { adminGet } from "../services/adminApi.js";
 import { ensureLeafletLoaded } from "../../shared/utils/leafletLoader.js";
 
@@ -53,7 +52,6 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
   }, [externalLevel]);
   const [cat, setCat] = useState("all");
   const [conf, setConf] = useState("all");
-  const [maint, setMaint] = useState("");
   const [reports, setReports] = useState([]);
   const [ownQuery, setOwnQuery] = useState("");
   const query = externalQuery != null ? externalQuery : ownQuery;
@@ -287,23 +285,6 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
             <option value="">اختر منطقة للذهاب إليها…</option>
             {visible.map(a => <option key={a.id} value={a.id}>{a.name}{isClusterInjusticeArea(a) ? " · عنقود" : ""}</option>)}
           </select>
-        </details>
-        <details style={{ marginTop: 12, fontSize: 13 }}>
-          <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 12 }}>صيانة (نادراً)</summary>
-          <div style={{ fontSize: 12, opacity: 0.85, margin: "8px 0", lineHeight: 1.7 }}>
-            مرتبطة بسجل موقع: {counts.linked} من {areas.length} · مضلعات: {counts.polygons}
-            {reports.length ? <> · بلاغات مفتوحة: {reports.length} — <a href="/admin/ownership-reports">مراجعتها</a></> : null}
-          </div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {[["تحديث المناطق", installInjusticeAreas], ["ربط المواقع", linkInjusticeAreas], ["حظر أدنى مستوى", applyLowestLevelBan]].map(([label, fn]) => (
-              <button key={label} disabled={Boolean(maint)} onClick={async () => {
-                setMaint(`جارٍ: ${label}…`);
-                try { const r = await fn(); clearInjusticeAreasCache(); setMaint(`✅ ${label}: ${JSON.stringify(r)} — حدّث الصفحة`); }
-                catch (e) { setMaint(`❌ ${label}: ${e?.message || e}`); }
-              }} style={{ borderRadius: 999, padding: "6px 12px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>{label}</button>
-            ))}
-          </div>
-          {maint && <div style={{ fontSize: 12, marginTop: 8, wordBreak: "break-word" }}>{maint}</div>}
         </details>
       </details>
 
