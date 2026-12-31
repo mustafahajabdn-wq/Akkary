@@ -16,29 +16,79 @@ const THEMES = {
   graphite:{ label:"غرافيت",bg:"linear-gradient(135deg,#111827,#374151 55%,#6B7280)", accent:"#F59E0B", chip:"rgba(255,255,255,.14)" },
   sand:    { label:"رملي",  bg:"linear-gradient(135deg,#78350F,#B45309 55%,#D97706)", accent:"#FEF3C7", chip:"rgba(255,255,255,.18)" },
 };
-const COLUMNS = "id,user_id,name,specialties,city,district,city_id,district_id,village_id,phone,whatsapp,description,tagline,experience_years,card_theme,photo_url,status,source,created_at,updated_at";
+
+// مولّد تصاميم لا نهائي: بذرة واحدة تولّد تركيبة كاملة (ألوان، زاوية،
+// نقش، شكل الصورة، انحناء، خط) — زر «تصميم آخر» بذرة جديدة كل مرة،
+// والبذرة تُحفظ في card_seed فيبقى التصميم نفسه دائماً.
+export function cardDesign(seed) {
+  let a = (Number(seed) || 1) >>> 0;
+  const rnd = () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const pick = arr => arr[Math.floor(rnd() * arr.length)];
+  const hue = Math.floor(rnd() * 360);
+  const hue2 = (hue + pick([25, 40, 55, 80, 120, 160, 200, 300])) % 360;
+  const accentHue = (hue + pick([35, 45, 60, 150, 180, 210])) % 360;
+  const dark = rnd() < 0.82;
+  const c1 = `hsl(${hue} ${45 + rnd() * 35}% ${dark ? 10 + rnd() * 14 : 72 + rnd() * 14}%)`;
+  const c2 = `hsl(${hue2} ${50 + rnd() * 40}% ${dark ? 24 + rnd() * 22 : 58 + rnd() * 18}%)`;
+  const accent = `hsl(${accentHue} ${75 + rnd() * 25}% ${dark ? 58 + rnd() * 18 : 32 + rnd() * 14}%)`;
+  return {
+    bg: `linear-gradient(${Math.floor(rnd() * 360)}deg, ${c1}, ${c2})`,
+    stops: [c1, c2], accent,
+    fg: dark ? "#fff" : "#17251D",
+    chip: dark ? "rgba(255,255,255,.16)" : "rgba(0,0,0,.08)",
+    pattern: pick(["circles", "rings", "diagonal", "stripes", "dots", "grid", "waves", "corner", "none"]),
+    radius: pick([10, 14, 18, 24, 30]),
+    avatarRadius: pick(["50%", "50%", "22%", "14px", "34% 66% 60% 40%"]),
+    font: pick(["inherit", "inherit", "Georgia, serif", "'Segoe UI', system-ui, sans-serif"]),
+    nameWeight: pick([800, 900, 900]),
+    letterSpacing: pick([0, 0, .4, .8]),
+    accentBar: rnd() < .6,
+    decoSize: 110 + Math.floor(rnd() * 110),
+    decoX: Math.floor(rnd() * 160) - 80,
+    decoY: Math.floor(rnd() * 160) - 80,
+  };
+}
+const THEME_SEED = { emerald: 101, navy: 202, burgundy: 303, graphite: 404, sand: 505 };
+const designOf = p => cardDesign(p.card_seed ?? THEME_SEED[p.card_theme] ?? 101);
+const newSeed = () => Math.floor(Math.random() * 2147483646) + 1;
+function Pattern({ d }) {
+  const c = d.accent, base = { position:"absolute", inset:0, pointerEvents:"none" };
+  if (d.pattern === "circles") return <><div style={{...base,inset:"auto",insetInlineEnd:d.decoX,top:d.decoY,width:d.decoSize,height:d.decoSize,borderRadius:"50%",background:"rgba(255,255,255,.10)"}}/>
+    <div style={{...base,inset:"auto",insetInlineStart:d.decoY,bottom:-d.decoSize/2,width:d.decoSize,height:d.decoSize,borderRadius:"50%",border:`22px solid ${c}33`}}/></>;
+  if (d.pattern === "rings") return <div style={{...base,background:`repeating-radial-gradient(circle at ${85+d.decoX/4}% ${d.decoY/2}%, transparent 0 26px, ${c}26 26px 28px)`}}/>;
+  if (d.pattern === "diagonal") return <div style={{...base,background:`linear-gradient(${115+d.decoX/2}deg, transparent 55%, ${c}30 55.2%, ${c}30 68%, transparent 68.2%)`}}/>;
+  if (d.pattern === "stripes") return <div style={{...base,background:`repeating-linear-gradient(${45+d.decoX/2}deg, transparent 0 34px, rgba(255,255,255,.07) 34px 36px)`}}/>;
+  if (d.pattern === "dots") return <div style={{...base,backgroundImage:`radial-gradient(${c}55 2.2px, transparent 2.6px)`,backgroundSize:"26px 26px",opacity:.5}}/>;
+  if (d.pattern === "grid") return <div style={{...base,backgroundImage:"linear-gradient(rgba(255,255,255,.09) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.09) 1px,transparent 1px)",backgroundSize:"34px 34px"}}/>;
+  if (d.pattern === "waves") return <svg style={{...base,width:"100%",height:"100%"}} preserveAspectRatio="none" viewBox="0 0 400 230">
+    {[0,1,2].map(i=><path key={i} d={`M0 ${150+i*26} Q 100 ${110+i*26+d.decoY/3} 200 ${150+i*26} T 400 ${150+i*26} V230 H0 Z`} fill={c} opacity={.10+i*.06}/>)}</svg>;
+  if (d.pattern === "corner") return <div style={{...base,inset:"auto",insetInlineEnd:0,top:0,width:d.decoSize,height:d.decoSize,background:`linear-gradient(225deg, ${c}66, transparent 70%)`,borderEndStartRadius:"100%"}}/>;
+  return null;
+}
+const COLUMNS = "id,user_id,name,specialties,city,district,city_id,district_id,village_id,phone,whatsapp,description,tagline,experience_years,card_theme,card_seed,photo_url,status,source,created_at,updated_at";
 const blank = () => ({ name:"", specialties:[], city:"", district:"", city_id:"", district_id:"", village_id:"",
-  phone:"", whatsapp:"", description:"", tagline:"", experience_years:"", card_theme:"emerald",
+  phone:"", whatsapp:"", description:"", tagline:"", experience_years:"", card_theme:"emerald", card_seed:null,
   photo_url:"", status:"pending", source:"admin", user_id:"" });
 const norm = v => String(v ?? "").replace(/[ً-ٰٟ]/g,"").replace(/ة/g,"ه").replace(/ى/g,"ي").trim().toLowerCase();
 const initials = n => String(n||"؟").trim().split(/\s+/).slice(0,2).map(w=>w[0]).join("");
 
 // كرت العمل: يتولد من الحقول، نفس الشكل بالمعاينة والقائمة والتنزيل.
 export function ProfessionalCard({ p, compact=false }) {
-  const t = THEMES[p.card_theme] || THEMES.emerald;
+  const t = designOf(p);
   const specs = p.specialties || [];
   const place = [p.district, p.city].filter(Boolean).join("، ");
-  return <div dir="rtl" style={{ position:"relative", overflow:"hidden", borderRadius:18, background:t.bg, color:"#fff",
-    padding: compact?14:20, boxShadow:"0 12px 32px rgba(0,0,0,.28)", fontFamily:"inherit", aspectRatio:"1.75", display:"flex", flexDirection:"column", justifyContent:"space-between" }}>
-    <div style={{ position:"absolute", insetInlineEnd:-46, top:-46, width:150, height:150, borderRadius:"50%", background:"rgba(255,255,255,.10)" }} />
-    <div style={{ position:"absolute", insetInlineEnd:34, bottom:-70, width:130, height:130, borderRadius:"50%", border:`22px solid ${t.accent}33` }} />
+  return <div dir="rtl" style={{ position:"relative", overflow:"hidden", borderRadius:t.radius, background:t.bg, color:t.fg, fontFamily:t.font,
+    padding: compact?14:20, boxShadow:"0 12px 32px rgba(0,0,0,.28)", aspectRatio:"1.75", display:"flex", flexDirection:"column", justifyContent:"space-between" }}>
+    <Pattern d={t} />
+    {t.accentBar && <div style={{ position:"absolute", insetInlineStart:0, top:0, bottom:0, width:6, background:t.accent }} />}
     <div style={{ display:"flex", gap:12, alignItems:"center", position:"relative" }}>
       {p.photo_url
-        ? <img src={p.photo_url} alt="" style={{ width:compact?46:60, height:compact?46:60, borderRadius:"50%", objectFit:"cover", border:`3px solid ${t.accent}` }} />
-        : <div style={{ width:compact?46:60, height:compact?46:60, borderRadius:"50%", background:"rgba(255,255,255,.18)", border:`3px solid ${t.accent}`,
+        ? <img src={p.photo_url} alt="" style={{ width:compact?46:60, height:compact?46:60, borderRadius:t.avatarRadius, objectFit:"cover", border:`3px solid ${t.accent}` }} />
+        : <div style={{ width:compact?46:60, height:compact?46:60, borderRadius:t.avatarRadius, background:"rgba(255,255,255,.18)", border:`3px solid ${t.accent}`,
             display:"flex", alignItems:"center", justifyContent:"center", fontSize:compact?17:22, fontWeight:900 }}>{initials(p.name)}</div>}
       <div style={{ minWidth:0 }}>
-        <div style={{ fontSize:compact?17:23, fontWeight:900, lineHeight:1.25, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{p.name || "اسم المهني"}</div>
+        <div style={{ fontSize:compact?17:23, fontWeight:t.nameWeight, letterSpacing:t.letterSpacing, lineHeight:1.25, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{p.name || "اسم المهني"}</div>
         <div style={{ fontSize:compact?12:14, color:t.accent, fontWeight:800 }}>
           {specs.length ? specs.map(s=>`${SPEC_ICON[s]||"🔧"} ${s}`).join(" · ") : "الاختصاص"}</div>
         {p.tagline && <div style={{ fontSize:compact?11:13, opacity:.92, marginTop:2 }}>{p.tagline}</div>}
@@ -61,20 +111,20 @@ export function ProfessionalCard({ p, compact=false }) {
 
 // تنزيل الكرت صورة PNG مرسومة بالكانفس بنفس الهوية.
 function downloadCard(p) {
-  const t = THEMES[p.card_theme] || THEMES.emerald;
+  const t = designOf(p);
   const c = document.createElement("canvas"); c.width=1050; c.height=600;
   const x = c.getContext("2d");
-  const stops = { emerald:["#064E3B","#14B8A6"], navy:["#0B1F3A","#2563EB"], burgundy:["#3B0A1E","#BE3455"], graphite:["#111827","#6B7280"], sand:["#78350F","#D97706"] }[p.card_theme] || ["#064E3B","#14B8A6"];
+  const stops = t.stops;
   const g = x.createLinearGradient(0,0,1050,600); g.addColorStop(0,stops[0]); g.addColorStop(1,stops[1]);
   x.fillStyle=g; x.fillRect(0,0,1050,600);
   x.fillStyle="rgba(255,255,255,.10)"; x.beginPath(); x.arc(80,40,150,0,7); x.fill();
-  x.strokeStyle=t.accent+"55"; x.lineWidth=44; x.beginPath(); x.arc(140,620,140,0,7); x.stroke();
-  x.direction="rtl"; x.textAlign="right"; x.fillStyle="#fff";
+  x.globalAlpha=.35; x.strokeStyle=t.accent; x.lineWidth=44; x.beginPath(); x.arc(140,620,140,0,7); x.stroke(); x.globalAlpha=1;
+  x.direction="rtl"; x.textAlign="right"; x.fillStyle=t.fg;
   x.font="900 64px system-ui, sans-serif"; x.fillText(p.name||"", 980, 150);
   x.fillStyle=t.accent; x.font="800 40px system-ui, sans-serif";
   x.fillText((p.specialties||[]).join(" · "), 980, 215);
   if (p.tagline) { x.fillStyle="rgba(255,255,255,.92)"; x.font="400 34px system-ui, sans-serif"; x.fillText(p.tagline, 980, 270); }
-  x.fillStyle="#fff"; x.font="800 36px system-ui, sans-serif";
+  x.fillStyle=t.fg; x.font="800 36px system-ui, sans-serif";
   const place=[p.district,p.city].filter(Boolean).join("، ");
   if (place) x.fillText(`📍 ${place}`, 980, 430);
   if (Number(p.experience_years)>0) x.fillText(`⭐ خبرة ${p.experience_years} سنة`, 980, 485);
@@ -138,7 +188,7 @@ export default function AdminProfessionalsPage({ DC }) {
       phone:phone||null,whatsapp:f.whatsapp.replace(/\D/g,"")||phone||null,
       description:f.description.trim()||null,tagline:f.tagline.trim()||null,
       experience_years:f.experience_years===""?null:Number(f.experience_years),
-      card_theme:f.card_theme,photo_url:f.photo_url.trim()||null,status:f.status,source:f.source,
+      card_theme:f.card_theme,card_seed:f.card_seed??null,photo_url:f.photo_url.trim()||null,status:f.status,source:f.source,
       user_id:f.user_id||null,updated_at:new Date().toISOString()};
     setSaving(true);setError("");
     const saved=f.id?await adminPatch(`/rest/v1/professionals?id=eq.${f.id}`,payload,{prefer:"return=representation",responseType:"json"})
@@ -204,11 +254,15 @@ export default function AdminProfessionalsPage({ DC }) {
         </div>
         <div>
           <ProfessionalCard p={{...editing,name:linkedAccount?linkedAccount.name:editing.name}} />
-          <div style={{...label,marginTop:12}}>قالب الكرت</div>
-          <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:6}}>{Object.entries(THEMES).map(([k,t])=>
-            <button key={k} onClick={()=>set("card_theme",k)} title={t.label}
+          <div style={{...label,marginTop:12}}>تصميم الكرت — تركيبات لا نهائية</div>
+          <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:6,alignItems:"center"}}>
+            <button style={btn(true)} onClick={()=>set("card_seed",newSeed())}>🎲 تصميم آخر</button>
+            {editing.card_seed!=null&&<span style={{fontSize:11,color:muted}}>بذرة #{editing.card_seed} — تُحفظ مع الكرت</span>}
+          </div>
+          <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:8}}>{Object.entries(THEMES).map(([k,t])=>
+            <button key={k} onClick={()=>setEditing(f=>({...f,card_theme:k,card_seed:null}))} title={t.label}
               style={{width:38,height:38,borderRadius:10,background:t.bg,cursor:"pointer",
-                border:editing.card_theme===k?"3px solid #F59E0B":`1px solid ${border}`}} />)}</div>
+                border:editing.card_seed==null&&editing.card_theme===k?"3px solid #F59E0B":`1px solid ${border}`}} />)}</div>
           <button style={{...btn(false),marginTop:12}} onClick={()=>downloadCard({...editing,name:linkedAccount?linkedAccount.name:editing.name})}>⬇️ تنزيل الكرت صورة</button>
         </div>
       </div>
@@ -225,7 +279,7 @@ export default function AdminProfessionalsPage({ DC }) {
           <button style={btn(false)} onClick={()=>setPreviewId(previewId===r.id?null:r.id)}>🪪 الكرت</button>
           <button style={btn(false)} onClick={()=>downloadCard(r)}>⬇️</button>
           <button style={btn(false)} onClick={()=>{setEditing({...blank(),...r,district:r.district||"",phone:r.phone||"",whatsapp:r.whatsapp||"",
-            description:r.description||"",tagline:r.tagline||"",experience_years:r.experience_years??"",card_theme:r.card_theme||"emerald",
+            description:r.description||"",tagline:r.tagline||"",experience_years:r.experience_years??"",card_theme:r.card_theme||"emerald",card_seed:r.card_seed??null,
             photo_url:r.photo_url||"",user_id:r.user_id||"",city_id:r.city_id??"",district_id:r.district_id??"",village_id:r.village_id??""});setAcctQ("");}}>✏️</button>
           <button style={btn(false)} onClick={()=>remove(r)}>🗑️</button>
         </div>
