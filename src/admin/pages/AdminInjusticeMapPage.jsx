@@ -274,10 +274,10 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
           ))}
         </div>
         {(cat !== "all" || conf !== "all") && (
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, fontSize: 12 }}>
-            <span>يعرض {visible.length} من {areas.length}</span>
-            <button onClick={() => { setCat("all"); setConf("all"); }}
-              style={{ borderRadius: 999, padding: "4px 12px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>إلغاء الفلاتر</button>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 8, fontSize: 11, opacity: 0.75 }}>
+            <span>{visible.length} من {areas.length}</span>
+            <button onClick={() => { setCat("all"); setConf("all"); }} aria-label="إلغاء الفلاتر"
+              style={{ border: "none", background: "none", padding: "2px 0", fontSize: 11, fontWeight: 700, color: "inherit", cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 3 }}>إلغاء</button>
           </div>
         )}
         <details style={{ marginTop: 12, fontSize: 13 }}>
