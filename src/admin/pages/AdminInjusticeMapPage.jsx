@@ -259,81 +259,54 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
       <div ref={mapRef} style={{ height: embedded ? "38vh" : "55vh", minHeight: embedded ? 260 : 340, borderRadius: 14, overflow: "hidden", marginBottom: 12, zIndex: 0 }} />
 
       <details style={{...card, padding: "10px 12px"}}>
-        <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 13 }}>⚙️ أدوات الخريطة: فلاتر وصيانة وقوائم{cat !== "all" || conf !== "all" || rest !== "all" ? " — مفعّلة" : ""}</summary>
-        <div style={{ marginTop: 10 }}>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
-        <button onClick={() => setCat("all")}
-          style={{ border: "1px solid #6B7280", borderRadius: 999, padding: "4px 12px", fontSize: 12,
-            background: cat === "all" ? "#374151" : "transparent", color: cat === "all" ? "#fff" : "#374151",
-            fontWeight: 700, cursor: "pointer" }}>
-          كل الأنواع: {areas.length}
-        </button>
-        {Object.entries(CATEGORIES).filter(([k]) => catCounts[k]).map(([k, label]) => (
-          <button key={k} onClick={() => setCat(cat === k ? "all" : k)}
-            style={{ border: "1px solid #6B7280", borderRadius: 999, padding: "4px 12px", fontSize: 12,
-              background: cat === k ? "#374151" : "transparent", color: cat === k ? "#fff" : "#374151",
-              fontWeight: 700, cursor: "pointer" }}>
-            {label}: {catCounts[k]}
-          </button>
-        ))}
-      </div>
-
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
-        <button onClick={() => setConf("all")} style={{ border: "1px solid #6B7280", borderRadius: 999, padding: "4px 12px", fontSize: 12, background: conf === "all" ? "#374151" : "transparent", color: conf === "all" ? "#fff" : "#374151", fontWeight: 700, cursor: "pointer" }}>كل درجات الثقة</button>
-        {Object.entries(CONFIDENCE).map(([k, label]) => (
-          <button key={k} onClick={() => setConf(conf === k ? "all" : k)} style={{ border: "1px solid #6B7280", borderRadius: 999, padding: "4px 12px", fontSize: 12, background: conf === k ? "#374151" : "transparent", color: conf === k ? "#fff" : "#374151", fontWeight: 700, cursor: "pointer" }}>
-            {label}: {areas.filter(a => a.confidence === k).length}
-          </button>
-        ))}
-      </div>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
-        <button onClick={() => setRest("all")} style={{ border: "1px solid #6B7280", borderRadius: 999, padding: "4px 12px", fontSize: 12, background: rest === "all" ? "#374151" : "transparent", color: rest === "all" ? "#fff" : "#374151", fontWeight: 700, cursor: "pointer" }}>حالة ما بعد السقوط: الكل</button>
-        {Object.entries(RESTITUTION).map(([k, label]) => (
-          <button key={k} onClick={() => setRest(rest === k ? "all" : k)} style={{ border: "1px solid #6B7280", borderRadius: 999, padding: "4px 12px", fontSize: 12, background: rest === k ? "#374151" : "transparent", color: rest === k ? "#fff" : "#374151", fontWeight: 700, cursor: "pointer" }}>
-            {label}: {areas.filter(a => a.restitution_status === k).length}
-          </button>
-        ))}
-      </div>
-        </div>
-        <div style={{ marginTop: 12 }}>
-      <div style={card}>
-        <b>صيانة الخريطة والربط والحظر الأدنى</b>
-        <div style={{ fontSize: 12, opacity: 0.85, margin: "6px 0" }}>
-          مضلعات OSM: {counts.polygons} من {areas.length}، والباقي دوائر تقريبية متقطعة. مرتبطة بمعرّف: {counts.linked}.
-          بلاغات ملكية مفتوحة: {reports.length}
-          {reports.length ? ` (مرتبطة بمنطقة ظلم: ${reports.filter(r => r.injustice_area_slug).length})` : ""} — <a href="/admin/ownership-reports">قائمة مراجعة البلاغات</a>
-        </div>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {[["تعبئة/نشر جدول المناطق", installInjusticeAreas], ["🔗 ربط بالمواقع بمعرّف صريح", linkInjusticeAreas], ["⬇️ تطبيق الحظر على أدنى مستوى", applyLowestLevelBan]].map(([label, fn]) => (
-            <button key={label} disabled={Boolean(maint)} onClick={async () => {
-              setMaint(`جارٍ: ${label}…`);
-              try { const r = await fn(); clearInjusticeAreasCache(); setMaint(`✅ ${label}: ${JSON.stringify(r)} — حدّث الصفحة`); }
-              catch (e) { setMaint(`❌ ${label}: ${e?.message || e}`); }
-            }} style={{ borderRadius: 999, padding: "6px 12px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>{label}</button>
+        <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 13 }}>⚙️ أدوات الخريطة{cat !== "all" || conf !== "all" || rest !== "all" ? " • فلتر مفعّل" : ""}</summary>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 8, marginTop: 10 }}>
+          {[
+            ["نوع الظلم", cat, setCat, Object.entries(CATEGORIES).filter(([k]) => catCounts[k]).map(([k, label]) => [k, `${label} (${catCounts[k]})`])],
+            ["الثقة", conf, setConf, Object.entries(CONFIDENCE).map(([k, label]) => [k, `${label} (${areas.filter(a => a.confidence === k).length})`])],
+            ["بعد السقوط", rest, setRest, Object.entries(RESTITUTION).map(([k, label]) => [k, `${label} (${areas.filter(a => a.restitution_status === k).length})`])],
+          ].map(([label, value, set, options]) => (
+            <label key={label} style={{ fontSize: 12, fontWeight: 700 }}>{label}
+              <select value={value} onChange={e => set(e.target.value)}
+                style={{ display: "block", width: "100%", marginTop: 4, padding: "8px", borderRadius: 10, border: `1px solid ${DC?.border || "#d1d5db"}`, background: DC?.card || "#fff", color: DC?.text || "#111", fontSize: 13 }}>
+                <option value="all">الكل</option>
+                {options.map(([k, text]) => <option key={k} value={k}>{text}</option>)}
+              </select>
+            </label>
           ))}
         </div>
-        {maint && <div style={{ fontSize: 12, marginTop: 8, wordBreak: "break-word" }}>{maint}</div>}
-      </div>
-        </div>
-
-      <details style={card}>
-        <summary style={{ cursor: "pointer" }}>
-          <b>المناطق المعروضة: {visible.length}</b>
-          {!embedded && <span style={{ fontSize: 12, opacity: 0.8 }}> — مرتبطة بمعرّف بسجل موقع: {counts.linked} من {areas.length}، والباقي عناقيد واسعة أو بلا سجل مطابق</span>}
-        </summary>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-          {visible.map(a => (
-            <button key={a.id} onClick={() => focusArea(a)}
-              style={{
-                border: `1px solid ${LEVELS[a.level].color}`, color: LEVELS[a.level].color,
-                background: "transparent", borderRadius: 999, padding: "4px 10px",
-                fontSize: 12, cursor: "pointer",
-              }}>
-              {a.name}{isClusterInjusticeArea(a) ? " · عنقود" : ""}
-            </button>
-          ))}
-        </div>
-      </details>
+        {(cat !== "all" || conf !== "all" || rest !== "all") && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, fontSize: 12 }}>
+            <span>يعرض {visible.length} من {areas.length}</span>
+            <button onClick={() => { setCat("all"); setConf("all"); setRest("all"); }}
+              style={{ borderRadius: 999, padding: "4px 12px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>إلغاء الفلاتر</button>
+          </div>
+        )}
+        <details style={{ marginTop: 12, fontSize: 13 }}>
+          <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 12 }}>المناطق المعروضة: {visible.length}</summary>
+          <select value="" onChange={e => { const a = visible.find(x => String(x.id) === e.target.value); if (a) focusArea(a); }}
+            style={{ display: "block", width: "100%", marginTop: 8, padding: "8px", borderRadius: 10, border: `1px solid ${DC?.border || "#d1d5db"}`, background: DC?.card || "#fff", color: DC?.text || "#111", fontSize: 13 }}>
+            <option value="">اختر منطقة للذهاب إليها…</option>
+            {visible.map(a => <option key={a.id} value={a.id}>{a.name}{isClusterInjusticeArea(a) ? " · عنقود" : ""}</option>)}
+          </select>
+        </details>
+        <details style={{ marginTop: 12, fontSize: 13 }}>
+          <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 12 }}>صيانة (نادراً)</summary>
+          <div style={{ fontSize: 12, opacity: 0.85, margin: "8px 0", lineHeight: 1.7 }}>
+            مرتبطة بسجل موقع: {counts.linked} من {areas.length} · مضلعات: {counts.polygons}
+            {reports.length ? <> · بلاغات مفتوحة: {reports.length} — <a href="/admin/ownership-reports">مراجعتها</a></> : null}
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {[["تحديث المناطق", installInjusticeAreas], ["ربط المواقع", linkInjusticeAreas], ["حظر أدنى مستوى", applyLowestLevelBan]].map(([label, fn]) => (
+              <button key={label} disabled={Boolean(maint)} onClick={async () => {
+                setMaint(`جارٍ: ${label}…`);
+                try { const r = await fn(); clearInjusticeAreasCache(); setMaint(`✅ ${label}: ${JSON.stringify(r)} — حدّث الصفحة`); }
+                catch (e) { setMaint(`❌ ${label}: ${e?.message || e}`); }
+              }} style={{ borderRadius: 999, padding: "6px 12px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>{label}</button>
+            ))}
+          </div>
+          {maint && <div style={{ fontSize: 12, marginTop: 8, wordBreak: "break-word" }}>{maint}</div>}
+        </details>
       </details>
 
       {selected && (
