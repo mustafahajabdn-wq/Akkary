@@ -399,6 +399,8 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
   const [restrictedOnly, setRestrictedOnly] = React.useState(false);
   const [missingCoordsOnly, setMissingCoordsOnly] = React.useState(false);
   const [selectedVillageId, setSelectedVillageId] = React.useState("");
+  // اختيار منطقة ظلم: التسلسل يعرض السجل المرتبط وحده، لا كل إخوته.
+  const [focusOnly, setFocusOnly] = React.useState(null);
   const [confirmDelete, setConfirmDelete] = React.useState(null);
   const [confirmRestrict, setConfirmRestrict] = React.useState(null);
   const [loading, setLoading] = React.useState(true);
@@ -420,7 +422,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
   // مكدس الرجوع داخل التسلسل: قرية ← حي ← منطقة ← مدينة ← الصفحة السابقة
   const backStackRef = React.useRef([]);
   const stateRef = React.useRef({});
-  stateRef.current = { level, statView, selectedCityId, selectedRegionId, selectedDistrictId, selectedVillageId, search, restrictedOnly, missingCoordsOnly };
+  stateRef.current = { level, statView, selectedCityId, selectedRegionId, selectedDistrictId, selectedVillageId, focusOnly, search, restrictedOnly, missingCoordsOnly };
 
   function pushSnapshot() {
     backStackRef.current.push({ ...stateRef.current });
@@ -433,6 +435,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     setSelectedRegionId(snapshot.selectedRegionId);
     setSelectedDistrictId(snapshot.selectedDistrictId);
     setSelectedVillageId(snapshot.selectedVillageId);
+    setFocusOnly(snapshot.focusOnly || null);
     setSearch(snapshot.search || "");
     onSearchChange?.(snapshot.search || "");
     setRestrictedOnly(snapshot.restrictedOnly === true);
@@ -575,7 +578,11 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
             : statView === "suspicious"
               ? data.villages.filter(item => item.is_suspicious && !item.is_restricted).map(item => ({ item, kind: "village" }))
               : data.villages.filter(item => item.is_restricted).map(item => ({ item, kind: "village" }));
-  const sourceEntries = statEntries || [
+  const focusEntry = !focusOnly ? null
+    : focusOnly.type === "village"
+      ? (() => { const item = data.villages.find(r => String(r.id) === String(focusOnly.id)); return item ? { item, kind: "village" } : null; })()
+      : (() => { const item = districtById.get(String(focusOnly.id)); return item ? { item, kind: item.level_type === "region" ? "region" : "neighborhood" } : null; })();
+  const sourceEntries = focusEntry ? [focusEntry] : statEntries || [
     // سجل القرية المرتبط بمنطقة ظلم مختارة (مثل السيسنية لعمريت)
     // يظهر دائماً أولاً ولو لم يكن بين أبناء المستوى المفتوح.
     ...(level === "village" && selectedVillage && !districtVillages.some(item => String(item.id) === String(selectedVillage.id))
@@ -656,7 +663,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
   }, [injusticeAreas]);
 
   const normalizedSearch = normalizeArabicText(search);
-  const visibleEntries = sourceEntries.filter(({ item, kind }) => {
+  const visibleEntries = focusEntry ? sourceEntries : sourceEntries.filter(({ item, kind }) => {
     // القرية المختارة من منطقة ظلم لا يحجبها بحث باسم المنطقة.
     if (kind === "village" && selectedVillageId && String(item.id) === String(selectedVillageId)) return true;
     if (!statView && restrictedOnly && level !== "city" && item.is_restricted !== true) return false;
@@ -723,10 +730,10 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     if (!focusRequest || loading) return;
     if (focusRequest.type === "village") {
       const v = data.villages.find(r => String(r.id) === String(focusRequest.id));
-      if (v) openVillage(v);
+      if (v) openVillage(v, true);
     } else if (focusRequest.type === "district") {
       const d = districtById.get(String(focusRequest.id));
-      if (d) { if (d.level_type === "region") openRegion(d); else openNeighborhood(d); }
+      if (d) { if (d.level_type === "region") openRegion(d, true); else openNeighborhood(d, true); }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusNonce, loading]);
@@ -754,6 +761,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
   function goToCities() {
     pushSnapshot();
     clearFilters();
+    setFocusOnly(null);
     setStatView(null);
     setLevel("city");
     setSelectedCityId("");
@@ -768,6 +776,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     if (loading || statView === view) return;
     pushSnapshot();
     clearFilters();
+    setFocusOnly(null);
     setStatView(view);
     setLevel(view === "restricted" || view === "suspicious" ? "city" : view);
     setSelectedCityId("");
@@ -783,10 +792,11 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     onOpenLocation?.({ kind, item, linkedAreas: key ? linkedAreasByRecord.get(key) || [] : [] });
   }
 
-  function openCity(city) {
+  function openCity(city, fromFocus = false) {
     notifyOpen("city", city);
     pushSnapshot();
     clearFilters();
+    setFocusOnly(null);
     setStatView(null);
     setSelectedCityId(String(city.id));
     setSelectedRegionId("");
@@ -798,10 +808,11 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     setForm(emptyForm());
   }
 
-  function openRegion(region) {
+  function openRegion(region, fromFocus = false) {
     notifyOpen("region", region);
     pushSnapshot();
     clearFilters();
+    setFocusOnly(fromFocus ? { type: "district", id: region.id } : null);
     setStatView(null);
     setSelectedCityId(String(region.city_id));
     setSelectedRegionId(String(region.id));
@@ -821,10 +832,11 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     setForm(emptyForm());
   }
 
-  function openNeighborhood(neighborhood) {
+  function openNeighborhood(neighborhood, fromFocus = false) {
     notifyOpen("neighborhood", neighborhood);
     pushSnapshot();
     clearFilters();
+    setFocusOnly(fromFocus ? { type: "district", id: neighborhood.id } : null);
     setStatView(null);
     setSelectedCityId(String(neighborhood.city_id));
     setSelectedRegionId(String(neighborhood.parent_id || ""));
@@ -835,10 +847,11 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     setForm(emptyForm());
   }
 
-  function openVillage(village) {
+  function openVillage(village, fromFocus = false) {
     notifyOpen("village", village);
     pushSnapshot();
     clearFilters();
+    setFocusOnly(fromFocus ? { type: "village", id: village.id } : null);
     setStatView(null);
     const district = districtById.get(String(village.district_id));
     if (district) {
