@@ -31,6 +31,7 @@ export const adminRoutePaths = {
   adminSQL: "/admin/sql",
   adminNeighborhoods: "/admin/neighborhoods",
   adminHotels: "/admin/hotels",
+  adminProfessionals: "/admin/professionals",
 };
 
 export const adminDynamicRoutes = [
