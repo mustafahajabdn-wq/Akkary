@@ -49,9 +49,17 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
 
   const scrollTo = ref => ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
 
+  const queryRef = React.useRef("");
+  queryRef.current = query;
+
   const onSelectArea = React.useCallback(area => {
     setSelectedArea(area);
-    if (!area || String(syncedArea.current) === String(area.id)) return;
+    if (!area) return;
+    // اختيار منطقة (ولو نفسها ثانية) يمسح بحثاً مثل «عمريت» كان
+    // يفلتر التسلسل فتظهر «لا نتائج مطابقة»، ويعيد إرسال التركيز.
+    const hadQuery = Boolean(queryRef.current);
+    if (hadQuery) setQuery("");
+    if (!hadQuery && String(syncedArea.current) === String(area.id)) return;
     syncedArea.current = area.id;
     const type = area.village_id != null ? "village" : area.district_id != null ? "district" : null;
     if (!type) return;
