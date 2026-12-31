@@ -48,3 +48,6 @@ drop trigger if exists professionals_sync_account_name on public.professionals;
 create trigger professionals_sync_account_name
   before insert or update of user_id, name on public.professionals
   for each row execute function public.professionals_sync_account_name();
+
+-- مولّد تصاميم الكرت (2026-12-31): بذرة واحدة = تصميم كامل، تركيبات لا نهائية.
+alter table public.professionals add column if not exists card_seed bigint;
