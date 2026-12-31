@@ -256,8 +256,8 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
       <div ref={mapRef} style={{ height: embedded ? "38vh" : "55vh", minHeight: embedded ? 260 : 340, borderRadius: 14, overflow: "hidden", marginBottom: 12, zIndex: 0 }} />
 
       <section style={{...card, padding: 0, overflow: "hidden"}}>
-      <details style={{ padding: "10px 12px" }}>
-        <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 13 }}>⚙️ أدوات الخريطة{cat !== "all" || conf !== "all" ? " • فلتر مفعّل" : ""}</summary>
+      <div style={{ padding: "10px 12px" }}>
+        <div style={{ fontWeight: 800, fontSize: 13 }}>⚙️ أدوات الخريطة{cat !== "all" || conf !== "all" ? " • فلتر مفعّل" : ""}</div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 8, marginTop: 10 }}>
           {[
             ["نوع الظلم", cat, setCat, Object.entries(CATEGORIES).filter(([k]) => catCounts[k]).map(([k, label]) => [k, `${label} (${catCounts[k]})`])],
@@ -279,8 +279,8 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
               style={{ border: "none", background: "none", padding: "2px 0", fontSize: 11, fontWeight: 700, color: "inherit", cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 3 }}>إلغاء</button>
           </div>
         )}
-        <details style={{ marginTop: 12, fontSize: 13 }}>
-          <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 12 }}>المناطق المعروضة: {visible.length}{conf !== "all" ? ` (${CONFIDENCE[conf]})` : ""}</summary>
+        <div style={{ marginTop: 12, fontSize: 13 }}>
+          <div style={{ fontWeight: 800, fontSize: 12 }}>المناطق المعروضة: {visible.length}{conf !== "all" ? ` (${CONFIDENCE[conf]})` : ""}</div>
           <select value="" onChange={e => {
               if (e.target.value === "all") {
                 // «الكل» = كل المعروض حالياً بعد الفلاتر (ومنها الثقة)، لا إلغاؤها.
@@ -300,8 +300,8 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
             <option value="all">الكل ({visible.length})</option>
             {visible.map(a => <option key={a.id} value={a.id}>{a.name}{isClusterInjusticeArea(a) ? " · عنقود" : ""}{conf !== "all" ? ` · ${CONFIDENCE[a.confidence] || a.confidence}` : ""}</option>)}
           </select>
-        </details>
-      </details>
+        </div>
+      </div>
 
       {selected && (
         <div style={{ borderTop: `1px solid ${DC?.border || "#e5e7eb"}`, padding: "12px", background: selected.level === "banned" ? "rgba(220,38,38,.04)" : "rgba(217,119,6,.05)" }}>
