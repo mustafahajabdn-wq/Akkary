@@ -545,16 +545,6 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     () => data.villages.filter(item => String(item.district_id) === String(selectedDistrictId)),
     [data.villages, selectedDistrictId]
   );
-  // القوائم متاحة دائماً: قبل اختيار الأب تعرض كل السجلات، واختيار سجل يضبط أباه تلقائياً.
-  const regionOptions = selectedCity ? cityRegions : data.districts.filter(item => item.level_type === "region");
-  const neighborhoodOptions = selectedRegion ? regionNeighborhoods : selectedCity ? cityNeighborhoods : data.districts.filter(item => item.level_type !== "region");
-  const villageOptions = selectedDistrict
-    ? districtVillages
-    : selectedRegion
-      ? data.villages.filter(item => String(item.district_id) === String(selectedRegionId) || regionNeighborhoods.some(n => String(n.id) === String(item.district_id)))
-      : selectedCity
-        ? data.villages.filter(item => cityDistricts.some(district => String(district.id) === String(item.district_id)))
-        : data.villages;
 
   const hierarchyKind = level === "city"
     ? "city"
@@ -852,7 +842,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     village: `كل القرى والأحياء الفرعية (${stats.villages})`,
     restricted: `كل المحظورة (${stats.restricted})`,
   };
-  const breadcrumb = [{ key: "root", label: "كل المدن", current: level === "city" && !statView, onClick: () => { if (level !== "city" || statView) goToCities(); } }];
+  const breadcrumb = [{ key: "root", label: "المدن", current: level === "city" && !statView, onClick: () => { if (level !== "city" || statView) goToCities(); } }];
   if (statView) {
     breadcrumb.push({ key: "stat", label: statViewLabels[statView], current: true, onClick: () => {} });
   }
@@ -1224,89 +1214,6 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
           </div>
         </details>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 9 }}>
-          <label style={{ fontSize: 11, fontWeight: 900, color: DC?.text || "#17251D" }}>
-            المدينة ({stats.cities})
-            <select
-              value={selectedCityId}
-              onChange={event => {
-                const city = cityById.get(String(event.target.value));
-                if (city) openCity(city); else goToCities();
-              }}
-              style={{ ...inputStyle(DC), marginTop: 3, padding: "7px 8px", fontSize: 12 }}
-            >
-              <option value="">اختر المدينة من الجدول</option>
-              {data.cities.map(city => (
-                <option key={city.id} value={city.id}>
-                  {city.name} ({data.districts.filter(r => String(r.city_id) === String(city.id) && r.level_type === "region").length} منطقة، {data.districts.filter(r => String(r.city_id) === String(city.id) && r.level_type !== "region").length} حي رئيسي)
-                </option>
-              ))}
-            </select>
-          </label>
-          <label style={{ fontSize: 11, fontWeight: 900, color: DC?.text || "#17251D" }}>
-            المنطقة {selectedCity ? `في ${selectedCity.name} (${cityRegions.length})` : `(${regionOptions.length})`}
-            <select
-              value={selectedRegionId}
-              onChange={event => {
-                const region = districtById.get(String(event.target.value));
-                if (region) openRegion(region);
-                else if (selectedCity) openCity(selectedCity);
-              }}
-              style={{ ...inputStyle(DC), marginTop: 3, padding: "7px 8px", fontSize: 12 }}
-            >
-              <option value="">كل المناطق / اختر منطقة من الجدول</option>
-              {regionOptions.map(region => (
-                <option key={region.id} value={region.id}>
-                  {selectedCity ? "" : `${cityById.get(String(region.city_id))?.name || ""} ← `}{region.name}{region.is_restricted || region.is_suspicious ? " ★" : ""} ({data.districts.filter(r => String(r.parent_id || "") === String(region.id)).length} حي رئيسي، {data.villages.filter(r => String(r.district_id) === String(region.id)).length} قرية / حي فرعي)
-                </option>
-              ))}
-            </select>
-          </label>
-          <label style={{ fontSize: 11, fontWeight: 900, color: DC?.text || "#17251D" }}>
-            الحي الرئيسي {selectedRegion ? `في منطقة ${selectedRegion.name} (${regionNeighborhoods.length})` : selectedCity ? `في ${selectedCity.name} (${cityNeighborhoods.length})` : `(${neighborhoodOptions.length})`}
-            <select
-              value={selectedDistrict && selectedDistrict.level_type !== "region" ? selectedDistrictId : ""}
-              onChange={event => {
-                const neighborhood = districtById.get(String(event.target.value));
-                if (neighborhood) openNeighborhood(neighborhood);
-                else if (selectedRegion) openRegion(selectedRegion);
-                else if (selectedCity) openCity(selectedCity);
-              }}
-              style={{ ...inputStyle(DC), marginTop: 3, padding: "7px 8px", fontSize: 12 }}
-            >
-              <option value="">كل الأحياء الرئيسية</option>
-              {neighborhoodOptions.map(neighborhood => (
-                <option key={neighborhood.id} value={neighborhood.id}>
-                  {selectedCity ? "" : `${cityById.get(String(neighborhood.city_id))?.name || ""} ← `}{neighborhood.name}{neighborhood.is_restricted || neighborhood.is_suspicious ? " ★" : ""} ({data.villages.filter(r => String(r.district_id) === String(neighborhood.id)).length} قرية / حي فرعي)
-                </option>
-              ))}
-            </select>
-          </label>
-          <label style={{ fontSize: 11, fontWeight: 900, color: DC?.text || "#17251D" }}>
-            قرية / حي فرعي (أدنى مستوى) {selectedDistrict ? `في ${selectedDistrict.name} (${districtVillages.length})` : `(${villageOptions.length})`}
-            <select
-              value={selectedVillageId}
-              onChange={event => {
-                const village = data.villages.find(r => String(r.id) === String(event.target.value));
-                if (village) openVillage(village);
-                else {
-                  setSelectedVillageId("");
-                  setSearch("");
-                  if (selectedDistrict) setLevel("village");
-                }
-              }}
-              style={{ ...inputStyle(DC), marginTop: 3, padding: "7px 8px", fontSize: 12 }}
-            >
-              <option value="">كل القرى والأحياء الفرعية</option>
-              {villageOptions.map(village => (
-                <option key={village.id} value={village.id}>
-                  {selectedDistrict ? "" : `${districtById.get(String(village.district_id))?.name || ""} ← `}{village.name}{village.is_restricted ? " ×" : village.is_suspicious ? " ★" : ""}{village.lat == null ? " ⚠️" : ""}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
         <div style={{ marginTop: 10, border: `1px solid ${missingCoordsOnly ? "#F59E0B" : DC?.border || "#CBD5E1"}`, borderRadius: 12, background: missingCoordsOnly ? "#FFFBEB" : DC?.white || "#fff", padding: 10 }}>
           <button
             type="button"
@@ -1402,7 +1309,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
           ) : null}
         </div>
 
-        <nav aria-label="مسار التنقل" style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", fontSize: 12, fontWeight: 800 }}>
+        <nav aria-label="مسار التنقل" style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 6, flexWrap: "nowrap", overflowX: "auto", whiteSpace: "nowrap", fontSize: 13, fontWeight: 800, paddingBottom: 2 }}>
           {breadcrumb.map((crumb, index) => (
             <React.Fragment key={crumb.key}>
               {index > 0 ? <span aria-hidden="true" style={{ color: DC?.text3 || "#64748B" }}>&gt;</span> : null}
@@ -1411,15 +1318,15 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
                 onClick={crumb.onClick}
                 aria-current={crumb.current ? "page" : undefined}
                 style={{
-                  border: `1px solid ${crumb.current ? C.primary : DC?.border || "#DDE8E1"}`,
-                  borderRadius: 999,
-                  padding: "4px 10px",
-                  background: crumb.current ? C.primary : DC?.white || "#fff",
-                  color: crumb.current ? "#fff" : C.primary,
+                  border: "none",
+                  padding: "2px 0",
+                  background: "transparent",
+                  color: crumb.current ? (DC?.text || "#17251D") : C.primary,
                   fontFamily: "inherit",
-                  fontSize: 12,
-                  fontWeight: 900,
+                  fontSize: 13,
+                  fontWeight: crumb.current ? 900 : 800,
                   cursor: crumb.current ? "default" : "pointer",
+                  whiteSpace: "nowrap",
                 }}
               >
                 {crumb.label}
