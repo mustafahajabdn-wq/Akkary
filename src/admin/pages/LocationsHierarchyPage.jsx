@@ -434,6 +434,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     setSelectedDistrictId(snapshot.selectedDistrictId);
     setSelectedVillageId(snapshot.selectedVillageId);
     setSearch(snapshot.search || "");
+    onSearchChange?.(snapshot.search || "");
     setRestrictedOnly(snapshot.restrictedOnly === true);
     setMissingCoordsOnly(snapshot.missingCoordsOnly === true);
     setConfirmDelete(null);
@@ -736,6 +737,13 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     setMissingCoordsOnly(false);
   }
 
+  // التنقل يمسح بحث الصفحة الموحد أيضاً، وإلا بقيت كلمة البحث
+  // (مثل «عمريت») تفلتر أبناء المستوى المفتوح فتظهر «لا نتائج مطابقة».
+  function clearSearch() {
+    setSearch("");
+    onSearchChange?.("");
+  }
+
   function goToCities() {
     pushSnapshot();
     clearFilters();
@@ -745,7 +753,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     setSelectedRegionId("");
     setSelectedDistrictId("");
     setSelectedVillageId("");
-    setSearch("");
+    clearSearch();
     setForm(emptyForm());
   }
 
@@ -759,7 +767,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     setSelectedRegionId("");
     setSelectedDistrictId("");
     setSelectedVillageId("");
-    setSearch("");
+    clearSearch();
     setForm(emptyForm());
   }
 
@@ -779,7 +787,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     setSelectedVillageId("");
     const hasRegions = data.districts.some(item => String(item.city_id) === String(city.id) && item.level_type === "region");
     setLevel(hasRegions ? "region" : "neighborhood");
-    setSearch("");
+    clearSearch();
     setForm(emptyForm());
   }
 
@@ -802,7 +810,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
       setSelectedDistrictId("");
       setLevel("neighborhood");
     }
-    setSearch("");
+    clearSearch();
     setForm(emptyForm());
   }
 
@@ -816,7 +824,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     setSelectedDistrictId(String(neighborhood.id));
     setSelectedVillageId("");
     setLevel("village");
-    setSearch("");
+    clearSearch();
     setForm(emptyForm());
   }
 
@@ -833,7 +841,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     setSelectedDistrictId(String(village.district_id));
     setSelectedVillageId(String(village.id));
     setLevel("village");
-    setSearch(village.name || "");
+    clearSearch();
     setForm(emptyForm());
   }
 
