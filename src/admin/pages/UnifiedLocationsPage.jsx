@@ -13,9 +13,13 @@ import LocationsHierarchyPage from "./LocationsHierarchyPage.jsx";
 // «محظورة/مشبوهة» للإدارة فقط ولا تظهر للعامة.
 
 const AdminInjusticeMapPage = React.lazy(() => import("./AdminInjusticeMapPage.jsx"));
+const AdminInjusticeAreasTablePage = React.lazy(() => import("./AdminInjusticeAreasTablePage.jsx"));
 
 export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy" }) {
   const isFullAdmin = user?.role === "admin";
+  // تبويبان (مصطفى 2026-12-31): الخريطة والتسلسل، وجدول مناطق الظلم
+  // القابل للتعديل للمدير الكامل فقط.
+  const [tab, setTab] = React.useState("main");
   const [query, setQuery] = React.useState("");
   const level = "all";
   const [selectedArea, setSelectedArea] = React.useState(null);
@@ -109,6 +113,26 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
         <div style={{ fontSize: 16, fontWeight: 900, color: DC?.text || "#17251D" }}>المدن والمناطق وخريطة الظلم</div>
       </div>
 
+      {isFullAdmin && (
+        <div role="tablist" style={{ display: "flex", gap: 8, margin: "12px 14px 0" }}>
+          {[["main", "🗺️ الخريطة والتسلسل"], ["table", "📋 جدول مناطق الظلم"]].map(([key, title]) => (
+            <button key={key} type="button" role="tab" aria-selected={tab === key}
+              onClick={() => setTab(key)} style={{
+                flex: 1, borderRadius: 12, padding: "11px 8px", fontFamily: "inherit",
+                fontSize: 13, fontWeight: 900, cursor: "pointer",
+                border: `1px solid ${tab === key ? "#0F766E" : border}`,
+                background: tab === key ? "#0F766E" : (DC?.white || "#fff"),
+                color: tab === key ? "#fff" : (DC?.text || "#17251D"),
+              }}>{title}</button>
+          ))}
+        </div>
+      )}
+
+      {tab === "table" && isFullAdmin ? (
+        <React.Suspense fallback={<div style={{ padding: 20, textAlign: "center", fontWeight: 800 }}>جارٍ تحميل الجدول…</div>}>
+          <AdminInjusticeAreasTablePage DC={DC} />
+        </React.Suspense>
+      ) : (<>
       {/* البحث فقط بالأعلى */}
       <div style={{
         position: "sticky", top: 8, zIndex: 50, margin: "10px 14px 0", ...card,
@@ -152,6 +176,7 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
             externalSearch={query} onSearchChange={setQuery} externalStatus={level} />
         </section>
       </div>
+      </>)}
     </div>
   );
 }
