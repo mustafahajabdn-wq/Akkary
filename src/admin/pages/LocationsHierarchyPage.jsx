@@ -1149,9 +1149,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
       </div>)}
 
       <div style={{ padding: "10px 14px 90px" }}>
-        {embedded && <details style={{ marginBottom: 4 }}>
-          <summary style={{ cursor: "pointer", fontSize: 12, fontWeight: 900, color: DC?.text3 || "#64748B", padding: "4px 0" }}>⚙️ السجلات والانتقال المباشر</summary>
-          <div style={{ marginTop: 8 }}>
+        <div style={{ marginBottom: 4 }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 5, textAlign: "center" }}>
           {[
             ["city", "مدينة", stats.cities],
@@ -1179,8 +1177,7 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
             );
           })}
         </div>
-          </div>
-        </details>}
+        </div>
         {/* البحث الداخلي مخفي عند وجود البحث الموحد في الصفحة المتكاملة */}
         <div style={{ display: externalSearch != null && (statView || level === "city") ? "none" : "flex", gap: 8, marginTop: 10 }}>
           {externalSearch == null ? (<>
