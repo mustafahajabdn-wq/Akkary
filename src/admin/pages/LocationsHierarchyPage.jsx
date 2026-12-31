@@ -1193,45 +1193,6 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
             );
           })}
         </div>
-        <details style={{ marginTop: 6, fontSize: 10, color: DC?.text3 || "#64748B" }}>
-          <summary style={{ cursor: "pointer", fontWeight: 900, fontSize: 11 }}>ℹ️ المصدر وقواعد الحظر والدوائر</summary>
-          <div style={{ marginTop: 5, lineHeight: 1.7 }}>
-            المصدر: جداول cities وdistricts وvillages، ومناطق الظلم من جدول injustice_areas الموحد، وهي نفسها التي يقرأها الموقع والبحث. «الحي الرئيسي» (78) حي مدينة كبير يتبع منطقة أو المدينة مباشرة ولا يُحظر، و«القرية / الحي الفرعي» (475) سجل أدنى تحتهما وهو وحده القابل للحظر؛ ليسا مكررين، والتشابه كان بالتسمية فقط، وما فوقه مشبوه، وسجل العنقود موسوم «عنقود» ولا يُحظر بسببه ما حوله. بجانب كل سجل: خضراء بعدد النظيف، برتقالية بعدد المشبوه، حمراء بعدد المحظور، للسجل وما تحته.
-            {!data.schemaReady && !loading ? (
-              <div style={{ marginTop: 5, color: "#B45309", fontWeight: 800 }}>
-                ⚠️ عمودا المنطقة/الحي الرئيسي لم يُضافا للجدول بعد، التصنيف الحالي من الواجهة حتى يُلصق SQL المستويات.
-              </div>
-            ) : null}
-          </div>
-        </details>
-
-        <div style={{ marginTop: 10, border: `1px solid ${missingCoordsOnly ? "#F59E0B" : DC?.border || "#CBD5E1"}`, borderRadius: 12, background: missingCoordsOnly ? "#FFFBEB" : DC?.white || "#fff", padding: 10 }}>
-          <button
-            type="button"
-            onClick={() => setMissingCoordsOnly(value => !value)}
-            style={{ width: "100%", border: "none", background: "transparent", padding: 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontFamily: "inherit", fontSize: 12, fontWeight: 900, color: "#B45309", cursor: "pointer" }}
-          >
-            <span>⚠️ بلا إحداثيات ({stats.missingCoords})</span>
-            <span>{missingCoordsOnly ? "إغلاق ▲" : "فتح ▼"}</span>
-          </button>
-          {missingCoordsOnly ? (
-            <div style={{ marginTop: 9, display: "grid", gap: 6 }}>
-              {missingCoordsList.length ? missingCoordsList.map(result => (
-                <button
-                  key={`${result.kind}-${result.item.id}`}
-                  type="button"
-                  onClick={() => jumpTo(result)}
-                  style={{ textAlign: "right", border: "1px solid #FDE68A", background: DC?.white || "#fff", borderRadius: 11, padding: "8px 10px", fontFamily: "inherit", fontSize: 12, fontWeight: 800, color: DC?.text || "#17251D", cursor: "pointer" }}
-                >
-                  {result.kind === "city" ? "🏙️" : result.kind === "region" ? "🗺️" : result.kind === "neighborhood" ? "🏘️" : "🏡"} {result.path}
-                </button>
-              )) : (
-                <div style={{ fontSize: 11, fontWeight: 800, color: DC?.text3 || "#64748B" }}>لا سجلات بلا إحداثيات.</div>
-              )}
-            </div>
-          ) : null}
-        </div>
-
           </div>
         </details>}
         <div style={{ marginTop: 13, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
