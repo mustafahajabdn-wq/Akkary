@@ -1234,7 +1234,6 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
 
         {normalizedSearch && globalResults.total ? (
           <div style={{ marginTop: 10, display: "grid", gap: 6 }}>
-            <div style={{ fontSize: 11, fontWeight: 900, color: DC?.text3 || "#64748B" }}>نتائج من كل الجداول ({globalResults.total}){globalResults.total > globalResults.items.length ? `، تُعرض أول ${globalResults.items.length}` : ""}، اضغط للانتقال:</div>
             {globalResults.items.map(result => (
               <button
                 key={`${result.kind}-${result.item.id}`}
