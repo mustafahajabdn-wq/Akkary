@@ -31,6 +31,7 @@ const ALLOWED_REST_TABLES = new Set([
   "match_optouts",
   "ownership_reports",
   "poi_places",
+  "professionals",
   "messages",
   "notifications",
   "profiles",
@@ -192,6 +193,10 @@ function assertAllowedAdminRequest({ path, method, role, allowedPages }) {
     // مناطق الظلم الموحدة: قراءة للإدارة، والكتابة للمدير الكامل فقط.
     if (tableName === "injustice_areas" && upperMethod !== "GET" && !isFullAdmin) {
       fail(403, "Injustice areas require a full admin role");
+    }
+    // المهنيون: إدارة فقط للاختبار، للمدير الكامل فقط قراءة وكتابة.
+    if (tableName === "professionals" && !isFullAdmin) {
+      fail(403, "Professionals require a full admin role");
     }
     // الحالات: إشراف المدير الكامل فقط، قراءة وحذفاً.
     if (tableName === "stories" && !isFullAdmin) {
