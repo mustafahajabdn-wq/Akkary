@@ -335,32 +335,17 @@ function LocationCard({
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
-          <strong style={{ color: DC?.text || "#17251D", fontSize: 14 }}>{item.name}</strong>
-          <span
-            style={{
-              borderRadius: 999,
-              padding: "3px 8px",
-              background: kind === "city" ? "#F3E8FF" : kind === "region" ? "#E8F4F0" : kind === "neighborhood" ? "#FEF3C7" : "#EFF6FF",
-              color: kind === "city" ? "#7E22CE" : kind === "region" ? C.primary : kind === "neighborhood" ? "#B45309" : "#1D4ED8",
-              fontSize: 9,
-              fontWeight: 900,
-            }}
-          >
-            {label}
-          </span>
+          <strong style={{ color: DC?.text || "#17251D", fontSize: 15 }}>{item.name}</strong>
           {restricted ? (
-            <span style={{ borderRadius: 999, padding: "3px 8px", background: "#DC2626", color: "#FFFFFF", fontSize: 9, fontWeight: 900 }}>
-              محظورة
-            </span>
+            <span style={{ borderRadius: 999, padding: "3px 8px", background: "#DC2626", color: "#FFFFFF", fontSize: 9, fontWeight: 900 }}>محظورة</span>
           ) : suspicious ? (
-            <span style={{ borderRadius: 999, padding: "3px 8px", background: "#F97316", color: "#FFFFFF", fontSize: 9, fontWeight: 900 }}>
-              مشبوهة
-            </span>
+            <span style={{ borderRadius: 999, padding: "3px 8px", background: "#F97316", color: "#FFFFFF", fontSize: 9, fontWeight: 900 }}>مشبوهة</span>
           ) : null}
           {cluster ? (
-            <span title="سجل عنقود في أدنى مستوى: يجمع أكثر من قرية/حي، ولا يُحظر بسببه ما حوله" style={{ borderRadius: 999, padding: "3px 8px", background: "#EDE9FE", color: "#6D28D9", fontSize: 9, fontWeight: 900 }}>
-              عنقود
-            </span>
+            <span style={{ borderRadius: 999, padding: "3px 8px", background: "#EDE9FE", color: "#6D28D9", fontSize: 9, fontWeight: 900 }}>عنقود</span>
+          ) : null}
+          {item?.lat == null || item?.lng == null ? (
+            <span style={{ fontSize: 10, fontWeight: 900, color: "#B45309" }}>⚠️ بلا إحداثيات</span>
           ) : null}
         </div>
 
@@ -375,35 +360,19 @@ function LocationCard({
         ) : null}
         {counts ? <StatusRatioBar counts={counts} /> : null}
 
-        <div style={{ marginTop: 6, color: DC?.text3 || "#64748B", fontSize: 11 }}>
-          {kind === "village" && openable
-            ? "اضغط للانتقال إليها في التسلسل"
-            : canOpen
-              ? `${childCount} ${kind === "city" ? "منطقة وحي رئيسي" : kind === "region" ? "حي رئيسي وقرية / حي فرعي" : "قرية / حي فرعي"} · اضغط للفتح`
-              : "لا مستوى تحتها في التسلسل"}
-        </div>
-
-        {item?.lat != null && item?.lng != null ? (
-          <div dir="ltr" style={{ marginTop: 5, textAlign: "right", color: DC?.text3 || "#64748B", fontSize: 10 }}>
-            📍 {item.lat}, {item.lng}
-          </div>
-        ) : (
-          <div style={{ marginTop: 5, color: "#B45309", fontSize: 10, fontWeight: 800 }}>⚠️ بلا إحداثيات في الجدول</div>
-        )}
-
-        {reason ? (
-          <div style={{ marginTop: 6, color: DC?.text3 || "#64748B", fontSize: 11, fontWeight: 600, lineHeight: 1.7 }}>
-            {reason}
-          </div>
-        ) : null}
-
-        {linkedAreas.length ? (
-          <div style={{ marginTop: 6, color: DC?.text3 || "#64748B", fontSize: 11, fontWeight: 800, lineHeight: 1.7 }}>
-            🔗 مرتبطة بمناطق ظلم بمعرّف: {linkedAreas.map(area => `${area.level === "banned" ? "🔴" : "🟡"} ${area.name}`).join("، ")}
+        {canOpen && kind !== "village" ? (
+          <div style={{ marginTop: 6, color: DC?.text3 || "#64748B", fontSize: 11 }}>
+            {childCount} {kind === "city" ? "منطقة وحي رئيسي" : kind === "region" ? "حي رئيسي وقرية / حي فرعي" : "قرية / حي فرعي"} ‹
           </div>
         ) : null}
       </button>
-
+      {reason || linkedAreas.length ? (
+        <details style={{ marginTop: 8, fontSize: 11, color: DC?.text3 || "#64748B" }}>
+          <summary style={{ cursor: "pointer", fontWeight: 900 }}>السبب والارتباط</summary>
+          {reason ? <div style={{ marginTop: 5, lineHeight: 1.7 }}>{reason}</div> : null}
+          {linkedAreas.length ? <div style={{ marginTop: 5, lineHeight: 1.7 }}>🔗 {linkedAreas.map(area => `${area.level === "banned" ? "🔴" : "🟡"} ${area.name}`).join("، ")}</div> : null}
+        </details>
+      ) : null}
     </div>
   );
 }
@@ -1213,7 +1182,9 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
       </div>)}
 
       <div style={{ padding: "10px 14px 90px" }}>
-        <div style={{ fontSize: 11, fontWeight: 900, color: DC?.text3 || "#64748B", marginBottom: 5 }}>سجلات المواقع في الجداول</div>
+        {embedded && <details style={{ marginBottom: 4 }}>
+          <summary style={{ cursor: "pointer", fontSize: 12, fontWeight: 900, color: DC?.text3 || "#64748B", padding: "4px 0" }}>⚙️ السجلات والانتقال المباشر</summary>
+          <div style={{ marginTop: 8 }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 5, textAlign: "center" }}>
           {[
             ["city", "مدينة", stats.cities],
@@ -1335,7 +1306,6 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
             </select>
           </label>
         </div>
-        <div style={{ marginTop: 5, fontSize: 10, fontWeight: 800, color: DC?.text3 || "#64748B", lineHeight: 1.6 }}>الحي الرئيسي داخل المدينة أو المنطقة ولا يُحظر؛ القرية / الحي الفرعي تحته وهو أدنى مستوى ويُحظر وحده.</div>
 
         <div style={{ marginTop: 10, border: `1px solid ${missingCoordsOnly ? "#F59E0B" : DC?.border || "#CBD5E1"}`, borderRadius: 12, background: missingCoordsOnly ? "#FFFBEB" : DC?.white || "#fff", padding: 10 }}>
           <button
@@ -1364,6 +1334,8 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
           ) : null}
         </div>
 
+          </div>
+        </details>}
         <div style={{ marginTop: 13, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           <div style={{ fontSize: 14, fontWeight: 900, color: DC?.text || "#17251D" }}>{title}</div>
           {statView === "restricted" ? null : (
