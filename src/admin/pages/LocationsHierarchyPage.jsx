@@ -576,6 +576,11 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
               ? data.villages.filter(item => item.is_suspicious && !item.is_restricted).map(item => ({ item, kind: "village" }))
               : data.villages.filter(item => item.is_restricted).map(item => ({ item, kind: "village" }));
   const sourceEntries = statEntries || [
+    // سجل القرية المرتبط بمنطقة ظلم مختارة (مثل السيسنية لعمريت)
+    // يظهر دائماً أولاً ولو لم يكن بين أبناء المستوى المفتوح.
+    ...(level === "village" && selectedVillage && !districtVillages.some(item => String(item.id) === String(selectedVillage.id))
+      ? [{ item: selectedVillage, kind: "village" }]
+      : []),
     ...sourceItems.map(item => ({ item, kind: hierarchyKind })),
     ...(level === "region" && cityRegions.length
       ? unlinkedNeighborhoods.map(item => ({ item, kind: "neighborhood" }))
@@ -651,7 +656,9 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
   }, [injusticeAreas]);
 
   const normalizedSearch = normalizeArabicText(search);
-  const visibleEntries = sourceEntries.filter(({ item }) => {
+  const visibleEntries = sourceEntries.filter(({ item, kind }) => {
+    // القرية المختارة من منطقة ظلم لا يحجبها بحث باسم المنطقة.
+    if (kind === "village" && selectedVillageId && String(item.id) === String(selectedVillageId)) return true;
     if (!statView && restrictedOnly && level !== "city" && item.is_restricted !== true) return false;
     if (!normalizedSearch) return true;
     return normalizeArabicText(`${item.name} ${item.restriction_reason || ""}`).includes(normalizedSearch);
