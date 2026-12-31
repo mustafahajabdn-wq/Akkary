@@ -62,7 +62,13 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
     if (!hadQuery && String(syncedArea.current) === String(area.id)) return;
     syncedArea.current = area.id;
     const type = area.village_id != null ? "village" : area.district_id != null ? "district" : null;
-    if (!type) return;
+    if (!type) {
+      // منطقة بلا رابط معرّف (مثل كفرتخاريم): طابِقها بالاسم في
+      // التسلسل حتى تظهر بطاقتها تحت، لا أن يختفي الاختيار.
+      nonce.current += 1;
+      setHierarchyFocus({ type: "area", name: area.name, governorate: area.governorate, nonce: nonce.current });
+      return;
+    }
     syncedLoc.current = `${type}-${area.village_id ?? area.district_id}`;
     nonce.current += 1;
     setHierarchyFocus({ type, id: area.village_id ?? area.district_id, nonce: nonce.current });
