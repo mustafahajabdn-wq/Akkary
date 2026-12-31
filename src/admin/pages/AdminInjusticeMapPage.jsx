@@ -255,7 +255,8 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
 
       <div ref={mapRef} style={{ height: embedded ? "38vh" : "55vh", minHeight: embedded ? 260 : 340, borderRadius: 14, overflow: "hidden", marginBottom: 12, zIndex: 0 }} />
 
-      <details style={{...card, padding: "10px 12px"}}>
+      <section style={{...card, padding: 0, overflow: "hidden"}}>
+      <details style={{ padding: "10px 12px" }}>
         <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 13 }}>⚙️ أدوات الخريطة{cat !== "all" || conf !== "all" ? " • فلتر مفعّل" : ""}</summary>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 8, marginTop: 10 }}>
           {[
@@ -303,7 +304,7 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
       </details>
 
       {selected && (
-        <div style={card}>
+        <div style={{ borderTop: `1px solid ${DC?.border || "#e5e7eb"}`, padding: "12px", background: selected.level === "banned" ? "rgba(220,38,38,.04)" : "rgba(217,119,6,.05)" }}>
           <b>{selected.name}</b> — {selected.governorate} · {LEVELS[selected.level].label}
           <div style={{ fontSize: 13, marginTop: 6, lineHeight: 1.7 }}>{selected.reason}</div>
           <details style={{ marginTop: 8, fontSize: 13 }}>
@@ -322,6 +323,7 @@ export default function AdminInjusticeMapPage({ DC, embedded = false, active = t
           </details>
         </div>
       )}
+      </section>
 
     </div>
   );
