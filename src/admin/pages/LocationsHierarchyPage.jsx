@@ -1133,20 +1133,6 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
     }
   }
 
-  const title = statView
-    ? statViewLabels[statView]
-    : level === "city"
-    ? "المدينة"
-    : level === "region"
-      ? cityRegions.length
-        ? `المناطق في ${selectedCity?.name || ""}`
-        : `الأحياء الرئيسية في ${selectedCity?.name || ""}`
-      : level === "neighborhood"
-        ? selectedRegion
-          ? `الأحياء الرئيسية في منطقة ${selectedRegion.name}`
-          : `الأحياء الرئيسية في ${selectedCity?.name || ""}`
-        : `قرية / حي فرعي في ${selectedDistrict?.name || ""}`;
-
 
   return (
     <div style={S.pageShell(DC)} dir="rtl">
@@ -1195,10 +1181,6 @@ export default function LocationsHierarchyPage({ DC, embedded = false, onOpenLoc
         </div>
           </div>
         </details>}
-        <div style={{ marginTop: 13, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-          <div style={{ fontSize: 14, fontWeight: 900, color: DC?.text || "#17251D" }}>{title}</div>
-        </div>
-
         {/* البحث الداخلي مخفي عند وجود البحث الموحد في الصفحة المتكاملة */}
         <div style={{ display: externalSearch != null && (statView || level === "city") ? "none" : "flex", gap: 8, marginTop: 10 }}>
           {externalSearch == null ? (<>
