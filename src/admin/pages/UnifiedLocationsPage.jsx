@@ -1,7 +1,6 @@
 import React from "react";
 import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import { C } from "../../shared/constants/colors.js";
-import { IslamicPattern, Wave } from "../../shared/components/icons.jsx";
 import { S } from "../../shared/styles/primitives.js";
 import LocationsHierarchyPage from "./LocationsHierarchyPage.jsx";
 import { importPoiPlaces } from "../services/adminService.js";
@@ -32,6 +31,7 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
   const [hierarchyFocus, setHierarchyFocus] = React.useState(null);
   const [mapFocus, setMapFocus] = React.useState(null);
   const [wide, setWide] = React.useState(false);
+  const [toolsOpen, setToolsOpen] = React.useState(false);
   const [poiBusy, setPoiBusy] = React.useState(false);
   const [poiStatus, setPoiStatus] = React.useState("");
   const rootRef = React.useRef(null);
@@ -99,63 +99,36 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
 
   const border = DC?.border || "#DDE8E1";
   const card = { background: DC?.white || "#fff", border: `1px solid ${border}` };
-  const stat = (value, label, color, key) => (
-    <button key={label} type="button" onClick={() => key && setLevel(key)} style={{
-      ...card, flex: 1, minWidth: 0, textAlign: "center", borderRadius: 12, padding: "8px 2px",
-      fontFamily: "inherit", cursor: key ? "pointer" : "default",
-      outline: key && level === key ? `2px solid ${color}` : "none",
-    }}>
-      <div style={{ fontSize: 16, fontWeight: 900, color }}>{value ?? "…"}</div>
-      <div style={{ fontSize: 9, fontWeight: 800, color: DC?.text3 || "#64748B" }}>{label}</div>
-    </button>
-  );
-
-  const jump = (ref, label) => !wide && (
-    <button type="button" onClick={() => scrollTo(ref)} style={{
-      ...card, borderRadius: 999, padding: "5px 12px", color: C.primary,
-      fontFamily: "inherit", fontSize: 11, fontWeight: 900, cursor: "pointer", whiteSpace: "nowrap",
-    }}>{label}</button>
-  );
-
   const sectionHead = (title, ref, label) => (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, margin: "16px 14px 0" }}>
-      <div style={{ fontSize: 15, fontWeight: 900, color: DC?.text || "#17251D" }}>{title}</div>
-      {jump(ref, label)}
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", margin: "14px 14px 0" }}>
+      <div style={{ fontSize: 13, fontWeight: 900, color: DC?.text3 || "#64748B" }}>{title}</div>
+      {!wide && <button type="button" onClick={() => scrollTo(ref)} style={{
+        border: "none", background: "transparent", color: C.primary, fontFamily: "inherit",
+        fontSize: 11, fontWeight: 900, cursor: "pointer", padding: 4,
+      }}>{label}</button>}
     </div>
   );
 
   return (
     <div ref={rootRef} style={S.pageShell(DC)} dir="rtl">
-      <div style={S.primaryHero(C.primary)}>
-        <IslamicPattern opacity={0.1} color="#FFFFFF" width={430} height={200} />
-        <div style={S.absTopRight14}><BackButton /></div>
-        <div style={S.relZ1}>
-          <div style={S.title20White}>🗺️ المدن والمناطق وخريطة الظلم</div>
-          <div style={S.whiteMeta12}>المدينة ← المنطقة ← الحي الرئيسي ← قرية / حي فرعي · مناطق الظلم على الخريطة وفي التسلسل، متزامنة</div>
-        </div>
-        <Wave />
+      {/* ترويسة مدمجة: عنوان واحد فقط، بلا زخرفة ولا شرح */}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 14px 0" }}>
+        <BackButton />
+        <div style={{ fontSize: 16, fontWeight: 900, color: DC?.text || "#17251D" }}>المدن والمناطق وخريطة الظلم</div>
       </div>
 
-      {isFullAdmin && (
-        <div style={{ display: "flex", gap: 6, margin: "12px 14px 0" }}>
-          {stat(stats ? stats.banned + stats.review : null, "إجمالي مناطق الظلم", C.primary, "all")}
-          {stat(stats?.banned, "🔴 محظورة", "#B91C1C", "banned")}
-          {stat(stats?.review, "🟡 مشبوهة", "#B45309", "review")}
-          {stat(stats?.linked, "🔗 مرتبطة بسجل موقع", "#1D4ED8", null)}
-        </div>
-      )}
-
+      {/* الإجراء الرئيسي الوحيد الظاهر: البحث. كل شيء آخر خلف ⚙️ */}
       <div style={{
         position: "sticky", top: 8, zIndex: 50, margin: "10px 14px 0", ...card,
         borderRadius: 14, padding: 8, boxShadow: "0 6px 20px rgba(15,23,42,.10)",
       }}>
         <div style={{ display: "flex", gap: 8 }}>
           <input value={query} onChange={e => setQuery(e.target.value)}
-            placeholder="🔎 بحث موحد: مدينة، منطقة، حي، قرية، أو منطقة ظلم…"
+            placeholder="🔎 ابحث: مدينة، حي، قرية، منطقة ظلم…"
             style={{
-              flex: 1, minWidth: 0, boxSizing: "border-box", borderRadius: 11, padding: "10px 12px",
+              flex: 1, minWidth: 0, boxSizing: "border-box", borderRadius: 11, padding: "11px 12px",
               border: `1px solid ${border}`, background: DC?.white || "#fff",
-              color: DC?.text || "#17251D", fontFamily: "inherit", fontSize: 13, outline: "none",
+              color: DC?.text || "#17251D", fontFamily: "inherit", fontSize: 14, outline: "none",
             }} />
           {query && (
             <button type="button" onClick={() => setQuery("")} aria-label="مسح البحث" style={{
@@ -163,64 +136,57 @@ export default function UnifiedLocationsPage({ DC, user, initialTab = "hierarchy
               fontSize: 14, fontWeight: 900, cursor: "pointer", color: DC?.text2 || "#475569",
             }}>✕</button>
           )}
+          {isFullAdmin && (
+            <button type="button" onClick={() => setToolsOpen(v => !v)} aria-label="الفلاتر والأدوات"
+              aria-expanded={toolsOpen} style={{
+                ...card, borderRadius: 11, padding: "0 13px", fontFamily: "inherit",
+                fontSize: 15, cursor: "pointer", position: "relative",
+                outline: level !== "all" ? `2px solid ${C.primary}` : "none",
+              }}>⚙️{level !== "all" && <span style={{ position: "absolute", top: 4, insetInlineStart: 4, width: 7, height: 7, borderRadius: 99, background: "#DC2626" }} />}</button>
+          )}
         </div>
-        {isFullAdmin && (
-          <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
-            {LEVELS.map(l => (
-              <button key={l.key} type="button" onClick={() => setLevel(l.key)} style={{
-                flex: 1, borderRadius: 999, padding: "7px 4px", fontFamily: "inherit",
-                fontSize: 12, fontWeight: 900, cursor: "pointer",
-                border: `2px solid ${l.color}`,
-                background: level === l.key ? l.color : "transparent",
-                color: level === l.key ? "#fff" : l.color,
-              }}>{l.label}</button>
-            ))}
+
+        {toolsOpen && isFullAdmin && (
+          <div style={{ marginTop: 10, display: "grid", gap: 10 }}>
+            <div style={{ display: "flex", gap: 6 }}>
+              {LEVELS.map(l => (
+                <button key={l.key} type="button" onClick={() => setLevel(l.key)} style={{
+                  flex: 1, borderRadius: 999, padding: "7px 4px", fontFamily: "inherit",
+                  fontSize: 12, fontWeight: 900, cursor: "pointer",
+                  border: `2px solid ${l.color}`,
+                  background: level === l.key ? l.color : "transparent",
+                  color: level === l.key ? "#fff" : l.color,
+                }}>{l.label}</button>
+              ))}
+            </div>
+            <div style={{ fontSize: 11, fontWeight: 800, color: DC?.text3 || "#64748B" }}>
+              مناطق الظلم: {stats ? `${stats.banned + stats.review} · 🔴 ${stats.banned} محظورة · 🟡 ${stats.review} مشبوهة · 🔗 ${stats.linked} مرتبطة` : "…"}
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <button type="button" onClick={importPoi} disabled={poiBusy} style={{
+                border: `1px solid ${border}`, borderRadius: 999, padding: "7px 13px", background: "transparent",
+                color: C.primary, fontFamily: "inherit", fontSize: 12, fontWeight: 900,
+                cursor: poiBusy ? "wait" : "pointer", opacity: poiBusy ? 0.6 : 1,
+              }}>{poiBusy ? "جارٍ التحديث…" : "🏫 تحديث خدمات الخريطة"}</button>
+              {poiStatus && <span style={{ fontSize: 12, fontWeight: 800 }}>{poiStatus}</span>}
+            </div>
           </div>
         )}
+
         {(selectedArea || openedLocation) && isFullAdmin && (
-          <div style={{
-            marginTop: 8, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap",
-            borderRadius: 12, padding: "8px 11px", fontSize: 12, fontWeight: 800,
-            color: DC?.text || "#17251D",
-            border: `1px solid ${selectedArea ? (selectedArea.level === "banned" ? "#FECACA" : "#FDE68A") : border}`,
-            background: selectedArea ? (selectedArea.level === "banned" ? "#FEF2F2" : "#FFFBEB") : (DC?.white || "#fff"),
-          }}>
-            <span style={{ flex: 1, minWidth: 140 }}>
+          <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 900, color: DC?.text || "#17251D", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
               {selectedArea
-                ? <>{selectedArea.level === "banned" ? "🔴" : "🟡"} {selectedArea.name} — {selectedArea.governorate}
-                    {(selectedArea.village_id != null || selectedArea.district_id != null)
-                      ? " · سجلها مفتوح في التسلسل" : " · بلا سجل موقع مرتبط"}</>
-                : <>📍 {openedLocation.item.name}
-                    {openedLocation.linkedAreas?.length
-                      ? ` — ${openedLocation.linkedAreas.map(a => `${a.level === "banned" ? "🔴" : "🟡"} ${a.name}`).join("، ")}` : ""}</>}
+                ? `${selectedArea.level === "banned" ? "🔴" : "🟡"} ${selectedArea.name} — ${selectedArea.governorate}`
+                : `📍 ${openedLocation.item.name}`}
             </span>
-            <button type="button" onClick={() => scrollTo(mapRef)} style={{
-              border: "none", borderRadius: 999, padding: "6px 12px", background: C.primary,
-              color: "#fff", fontFamily: "inherit", fontSize: 11, fontWeight: 900, cursor: "pointer",
-            }}>🗺️ الخريطة</button>
-            <button type="button" onClick={() => scrollTo(hierarchyRef)} style={{
-              border: "none", borderRadius: 999, padding: "6px 12px", background: C.primary,
-              color: "#fff", fontFamily: "inherit", fontSize: 11, fontWeight: 900, cursor: "pointer",
-            }}>🏙️ التسلسل</button>
+            <button type="button" onClick={() => scrollTo(selectedArea ? hierarchyRef : mapRef)} style={{
+              border: "none", borderRadius: 999, padding: "6px 13px", background: C.primary,
+              color: "#fff", fontFamily: "inherit", fontSize: 11, fontWeight: 900, cursor: "pointer", whiteSpace: "nowrap",
+            }}>{selectedArea ? "🏙️ في التسلسل" : "🗺️ على الخريطة"}</button>
           </div>
         )}
       </div>
-
-      {isFullAdmin && (
-        <details style={{ margin: "10px 14px 0" }}>
-          <summary style={{ fontSize: 12, fontWeight: 900, color: DC?.text2 || "#475569", cursor: "pointer" }}>
-            🏫 خدمات الخريطة (مدارس، مشافٍ، مساجد…)
-          </summary>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
-            <button type="button" onClick={importPoi} disabled={poiBusy} style={{
-              border: "none", borderRadius: 999, padding: "8px 14px", background: C.primary,
-              color: "#fff", fontFamily: "inherit", fontSize: 12, fontWeight: 900,
-              cursor: poiBusy ? "wait" : "pointer", opacity: poiBusy ? 0.6 : 1,
-            }}>{poiBusy ? "جارٍ التحديث…" : "⬇️ تحديث خدمات الخريطة"}</button>
-            {poiStatus && <span style={{ fontSize: 12, fontWeight: 800 }}>{poiStatus}</span>}
-          </div>
-        </details>
-      )}
 
       <div style={wide && isFullAdmin
         ? { display: "grid", gridTemplateColumns: "1fr 1fr", alignItems: "start", maxWidth: 1500, margin: "0 auto" }
