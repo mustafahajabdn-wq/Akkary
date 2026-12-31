@@ -58,7 +58,7 @@ export default function AdminInjusticeMapPage({ DC, onSelectArea, focusRequest, 
     (cat === "all" || a.category === cat) &&
     (conf === "all" || a.confidence === conf) &&
     (!query.trim() || normSearch(a.name).includes(normSearch(query)) || normSearch(a.governorate).includes(normSearch(query)))
-  ), [areas, show, cat, conf, query]);
+  ), [areas, cat, conf, query]);
 
   useEffect(() => {
     let cancelled = false;
