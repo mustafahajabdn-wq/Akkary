@@ -151,6 +151,17 @@ export function JoinDiwanForm({ DC, user, onClose }) {
     tagline: "", description: "" });
   const [loc, setLoc] = useState({ cities: [], districts: [], villages: [] });
   const [busy, setBusy] = useState(false);
+  // الحسم بجلسة حقيقية لا بشكل user: لقطة محلية/ضيف قد تحمل اسماً
+  // ورقماً نائبين («طابو أخضر · 0000») وid شكلياً بلا تسجيل دخول.
+  const [sessionState, setSessionState] = useState("checking");
+  useEffect(() => { let on = true;
+    supabase.auth.getSession()
+      .then(({ data }) => { if (on) setSessionState(
+        data?.session?.user?.id && data.session.user.id === user?.id
+          ? "in" : "out"); })
+      .catch(() => { if (on) setSessionState("out"); });
+    return () => { on = false; };
+  }, [user?.id]);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
   useEffect(() => { let on = true;
@@ -181,11 +192,17 @@ export function JoinDiwanForm({ DC, user, onClose }) {
   const field = (text, node) => (
     <div><label style={label}>{text}</label>{node}</div>);
 
-  if (!user?.id) return (
+  const placeholderIdentity =
+    !user?.id || accountName === "طابو أخضر" ||
+    /^0+$/.test(accountPhone.replace(/\D/g, ""));
+  if (sessionState === "checking" && !placeholderIdentity) return (
+    <p style={{ textAlign: "center", padding: 24, fontSize: 13.5,
+      color: DC?.text3 || "#6B7A70" }}>جارٍ التحقق من حسابك…</p>);
+  if (placeholderIdentity || sessionState !== "in") return (
     <div style={{ textAlign: "center", padding: "20px 14px" }}>
       <div style={{ fontSize: 36 }}>🪪</div>
       <p style={{ fontSize: 13.5, lineHeight: 1.9, color: DC?.text3 || "#6B7A70" }}>
-        الانضمام إلى الديوان بحسابك: سجّل دخولك أولاً، ويؤخذ اسمك ورقمك من حسابك.
+        سجل دخولك أولاً — اسمك ورقمك يأتيان من حسابك
       </p>
       <button onClick={() => navigate("/login")} style={{ border: "none", borderRadius: 9,
         padding: "11px 26px", cursor: "pointer", fontFamily: "inherit", fontSize: 13.5,
