@@ -11,11 +11,11 @@ function SavedSearchesPage({ setPage, DC, user }) {
   if (!DC) DC = C;
   const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [enabled, setEnabled] = useState(true);
+  const [enabled, setEnabled] = useState(null); // null = لم تُعرف بعد، لا يظهر شيء
   const [busy, setBusy] = useState({});
 
   useEffect(() => {
-    fetchSmartAlertSettings().then(s => setEnabled(s.enabled)).catch(() => {});
+    fetchSmartAlertSettings().then(s => setEnabled(s.enabled)).catch(() => setEnabled(false));
     if (!user) { setLoading(false); return; }
     fetchMyAlerts(user.id).then(rows => { setAlerts(rows); setLoading(false); });
   }, [user]);
@@ -65,12 +65,12 @@ function SavedSearchesPage({ setPage, DC, user }) {
       </div>
 
       <div style={{ flex: 1, overflowY: "auto", padding: 16, paddingBottom: 30 }}>
-        {!enabled && (
+        {enabled === false && (
           <div style={{ textAlign: "center", padding: 40, color: DC.text3, fontSize: 14 }}>
             التنبيهات متوقفة حالياً من الإدارة.
           </div>
         )}
-        {enabled && (loading ? (
+        {enabled === true && (loading ? (
           <div style={{ textAlign: "center", padding: 60, color: DC.text3, fontSize: 14 }}>جاري التحميل...</div>
         ) : !user ? (
           <div style={{ textAlign: "center", padding: 60 }}>
