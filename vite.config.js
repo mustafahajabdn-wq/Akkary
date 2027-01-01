@@ -15,7 +15,7 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,html,png,svg,ico,webp,woff2}"],
         // حزم الإدارة والخرائط وتحويل HEIC لا تُخزَّن مسبقاً عند كل زائر؛ تُحمَّل عند الحاجة
         // وتُخزَّن وقت التشغيل في sw-custom.js بعد أول استخدام.
-        globIgnores: ["**/admin-*.js", "**/leaflet-*.{js,css}", "**/heic-*.js"],
+        globIgnores: ["**/admin-*.js", "**/leaflet-*.{js,css}", "**/heic-*.js", "**/heic2-*.js"],
       },
 
       includeAssets: ["favicon.ico", "apple-touch-icon.png", "icons/*.png"],
@@ -65,6 +65,9 @@ export default defineConfig({
           }
           if (ids.some((id) => id.includes("node_modules/heic-to/"))) {
             return "assets/heic-[hash].js";
+          }
+          if (ids.some((id) => id.includes("node_modules/heic2any/"))) {
+            return "assets/heic2-[hash].js";
           }
           if (ids.some((id) => id.includes("node_modules/jszip/"))) {
             return "assets/admin-jszip-[hash].js";
