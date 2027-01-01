@@ -67,10 +67,10 @@ function Pattern({ d }) {
   if (d.pattern === "corner") return <div style={{...base,inset:"auto",insetInlineEnd:0,top:0,width:d.decoSize,height:d.decoSize,background:`linear-gradient(225deg, ${c}66, transparent 70%)`,borderEndStartRadius:"100%"}}/>;
   return null;
 }
-const COLUMNS = "id,user_id,name,specialties,city,district,city_id,district_id,village_id,phone,whatsapp,description,tagline,experience_years,card_theme,card_seed,photo_url,photos,status,source,created_at,updated_at";
+const COLUMNS = "id,user_id,name,specialties,city,district,city_id,district_id,village_id,phone,whatsapp,description,tagline,experience_years,card_theme,card_seed,photo_url,photos,card_photo_url,status,source,created_at,updated_at";
 const blank = () => ({ name:"", specialties:[], city:"", district:"", city_id:"", district_id:"", village_id:"",
   phone:"", whatsapp:"", description:"", tagline:"", experience_years:"", card_theme:"emerald", card_seed:null,
-  photo_url:"", photos:[], status:"pending", source:"admin", user_id:"" });
+  photo_url:"", photos:[], card_photo_url:"", status:"pending", source:"admin", user_id:"" });
 const norm = v => String(v ?? "").replace(/[ً-ٰٟ]/g,"").replace(/ة/g,"ه").replace(/ى/g,"ي").trim().toLowerCase();
 const initials = n => String(n||"؟").trim().split(/\s+/).slice(0,2).map(w=>w[0]).join("");
 
@@ -149,8 +149,8 @@ export default function AdminProfessionalsPage({ DC }) {
   const btn=p=>({border:p?"none":`1px solid ${border}`,borderRadius:10,padding:"9px 14px",fontFamily:"inherit",fontSize:13,fontWeight:900,cursor:"pointer",background:p?"#0F766E":bg,color:p?"#fff":text});
   const load=React.useCallback(async()=>{setLoading(true);setError("");
     try{let d;try{d=await adminGet(`/rest/v1/professionals?select=${COLUMNS}&order=created_at.desc&limit=5000`,null);}
-      catch(e){ if(!/photos|column|schema cache/i.test(e?.message||"")) throw e;
-        d=await adminGet(`/rest/v1/professionals?select=${COLUMNS.replace(",photos","")}&order=created_at.desc&limit=5000`,null); }
+      catch(e){ if(!/photos|card_photo_url|column|schema cache/i.test(e?.message||"")) throw e;
+        d=await adminGet(`/rest/v1/professionals?select=${COLUMNS.replace(",photos","").replace(",card_photo_url","")}&order=created_at.desc&limit=5000`,null); }
       if(!Array.isArray(d)) throw new Error("لم يرجع الجدول بيانات"); setRows(d);}
     catch(e){setError(/professionals|schema cache|does not exist|PGRST205|column/i.test(e?.message||"")
       ? "جدول professionals أو أعمدة الكرت غير موجودة بعد — نفّذ SQL المهنيين المحدّث من صفحة SQL ثم حدّث." : (e?.message||"تعذر التحميل"));}
@@ -189,14 +189,14 @@ export default function AdminProfessionalsPage({ DC }) {
       phone:phone||null,whatsapp:f.whatsapp.replace(/\D/g,"")||phone||null,
       description:f.description.trim()||null,tagline:f.tagline.trim()||null,
       experience_years:f.experience_years===""?null:Number(f.experience_years),
-      card_theme:f.card_theme,card_seed:f.card_seed??null,photo_url:f.photo_url.trim()||null,photos:(f.photos||[]).filter(Boolean).slice(0,10),status:f.status,source:f.source,
+      card_theme:f.card_theme,card_seed:f.card_seed??null,photo_url:f.photo_url.trim()||null,photos:(f.photos||[]).filter(Boolean).slice(0,10),card_photo_url:f.card_photo_url?.trim()||null,status:f.status,source:f.source,
       user_id:f.user_id||null,updated_at:new Date().toISOString()};
     setSaving(true);setError("");
     const doSave=pl=>f.id?adminPatch(`/rest/v1/professionals?id=eq.${f.id}`,pl,{prefer:"return=representation",responseType:"json"})
       :adminPost("/rest/v1/professionals",pl,{prefer:"return=representation"});
     let saved; try{saved=await doSave(payload);}
-    catch(e){ if(!/photos|column|schema cache/i.test(e?.message||"")) throw e;
-      const {photos:_drop,...rest}=payload; saved=await doSave(rest);
+    catch(e){ if(!/photos|card_photo_url|column|schema cache/i.test(e?.message||"")) throw e;
+      const {photos:_drop,card_photo_url:_dropCard,...rest}=payload; saved=await doSave(rest);
       setNotice("⚠️ حُفظ الكرت بلا صور — عمود photos غير مفعّل بعد (SQL)."); }
     const row=Array.isArray(saved)?saved[0]:saved; if(!row?.id) throw new Error("لم يؤكد الخادم الحفظ");
     setRows(rs=>f.id?rs.map(r=>r.id===row.id?row:r):[row,...rs]); setEditing(null);
@@ -339,6 +339,8 @@ export default function AdminProfessionalsPage({ DC }) {
             <div style={{fontSize:12,color:muted,marginTop:3}}>{(r.specialties||[]).join(" · ")} — {r.city}{r.district?` / ${r.district}`:""}{r.phone?` — ${r.phone}`:""} — {SOURCE[r.source]||r.source}{r.user_id?" — 👤 مرتبط بحساب":""}</div>
             {r.description&&<div style={{fontSize:12,marginTop:3}}>{r.description}</div>}
             {(r.photos||[]).length>0&&<div style={{fontSize:12,marginTop:3}}>📷 صور أعماله: {(r.photos||[]).length}</div>}
+            {r.card_photo_url&&<div style={{marginTop:6}}><div style={{fontSize:12,marginBottom:3}}>🪪 صورة كرته الورقي</div>
+              <img src={r.card_photo_url} alt="صورة كرت المهني" style={{width:220,maxWidth:"100%",aspectRatio:"85 / 55",objectFit:"cover",borderRadius:10,border:"1px solid #DCE6DF"}} /></div>}
             {photoThumbs(r,true)}</div>
           {r.status==="pending"&&<>
             <button disabled={actingId===r.id} onClick={()=>decide(r,"approved")}
@@ -352,7 +354,7 @@ export default function AdminProfessionalsPage({ DC }) {
           <button style={btn(false)} onClick={()=>downloadCard(r)}>⬇️</button>
           <button style={btn(false)} onClick={()=>{setEditing({...blank(),...r,district:r.district||"",phone:r.phone||"",whatsapp:r.whatsapp||"",
             description:r.description||"",tagline:r.tagline||"",experience_years:r.experience_years??"",card_theme:r.card_theme||"emerald",card_seed:r.card_seed??null,
-            photo_url:r.photo_url||"",photos:r.photos||[],user_id:r.user_id||"",city_id:r.city_id??"",district_id:r.district_id??"",village_id:r.village_id??""});setAcctQ("");}}>✏️</button>
+            photo_url:r.photo_url||"",photos:r.photos||[],card_photo_url:r.card_photo_url||"",user_id:r.user_id||"",city_id:r.city_id??"",district_id:r.district_id??"",village_id:r.village_id??""});setAcctQ("");}}>✏️</button>
           <button style={btn(false)} onClick={()=>remove(r)}>🗑️</button>
         </div>
         {previewId===r.id&&<div style={{maxWidth:520,marginTop:12}}><ProfessionalCard p={r} /></div>}
