@@ -178,7 +178,7 @@ export function JoinDiwanForm({ DC, user, onClose }) {
       .maybeSingle()
       .then(({ data }) => { if (on) setProfile(data || null); })
       .catch(() => {});
-    supabase.from("professionals").select("id,status")
+    supabase.from("professionals").select(COLUMNS + ",status")
       .eq("user_id", authUser.id).limit(1)
       .then(({ data }) => { if (on) setMine(data?.[0] || null); })
       .catch(() => { if (on) setMine(null); });
@@ -276,13 +276,28 @@ export function JoinDiwanForm({ DC, user, onClose }) {
   }
 
   if (mine) return (
-    <div style={{ textAlign: "center", padding: "20px 14px" }}>
-      <div style={{ fontSize: 36 }}>🪪</div>
-      <p style={{ fontSize: 13.5, lineHeight: 1.9, color: DC?.text3 || "#6B7A70" }}>
-        {mine.status === "approved"
-          ? "بطاقتك معتمدة وظاهرة في حِرفتي."
-          : "طلبك وصل وبانتظار اعتماد الإدارة."}
-      </p>
+    <div style={{ display: "grid", gap: 12 }}>
+      <div style={{ textAlign: "center" }}>
+        <span style={{ display: "inline-block", borderRadius: 20, padding: "6px 14px",
+          fontSize: 13, fontWeight: 800,
+          color: mine.status === "approved" ? "#fff" : "#7A4A00",
+          background: mine.status === "approved"
+            ? (DC?.primaryStrong || "#0B5C43") : "#FFF3D6",
+          border: mine.status === "approved" ? "none" : "1px solid #E7C65A" }}>
+          {mine.status === "approved"
+            ? "✅ معتمدة وظاهرة"
+            : mine.status === "hidden"
+              ? "🙈 مخفية — تواصل مع الدعم"
+              : "⏳ بانتظار الاعتماد"}
+        </span>
+        <p style={{ fontSize: 12.5, lineHeight: 1.9, margin: "8px 0 0",
+          color: DC?.text3 || "#6B7A70" }}>
+          {mine.status === "approved"
+            ? "هكذا يرى الزبائن بطاقتك في حِرفتي وبجانب إعلانات منطقتك."
+            : "هكذا ستظهر بطاقتك للزبائن بعد اعتماد الإدارة."}
+        </p>
+      </div>
+      <ProfessionalCard DC={DC} p={mine} />
     </div>);
 
   if (done) return (
