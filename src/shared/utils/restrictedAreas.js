@@ -157,7 +157,14 @@ export function injusticeAreaAliases(area = {}) {
     ? area.aliases.map((alias) => String(alias || "").trim()).filter(Boolean)
     : [];
   if (explicit.length) {
-    return [...new Set([String(area.name || "").trim(), ...explicit].filter(Boolean))];
+    // بوابة مصطفى 2027-01-01: لا حظر ولا تعليق باسم مدينة/منطقة عليا
+    // وحدها أبداً («الرقة» علّقت مدينة كاملة بسبب أرض المطار الزراعي).
+    // الاسم الأمّ وحده يُحذف من المرادفات، ويحسم الاسم المحدد أو الإحداثيات.
+    return [...new Set([String(area.name || "").trim(), ...explicit].filter(Boolean))]
+      .filter((alias) => {
+        const normalized = normalizeArabicText(alias);
+        return !PARENT_PLACE_NAMES.has(normalized) && !GENERIC_ALIASES.has(normalized);
+      });
   }
 
   const fullName = String(area.name || "").trim();
@@ -178,7 +185,10 @@ export function injusticeAreaAliases(area = {}) {
       aliases.add(cleaned);
     }
   }
-  return [...aliases];
+  return [...aliases].filter((alias) => {
+    const normalized = normalizeArabicText(alias);
+    return !PARENT_PLACE_NAMES.has(normalized) && !GENERIC_ALIASES.has(normalized);
+  });
 }
 
 function governorateContextState(listing, governorate) {
@@ -215,12 +225,6 @@ function sharedInjusticeAliases(areas) {
   const shared = new Set(
     [...byAlias.entries()].filter(([, govs]) => govs.size > 1).map(([alias]) => alias)
   );
-  // أسماء أماكن معروفة التكرار في سوريا ولو بقيت منطقة واحدة منها في
-  // الخريطة بعد حذف أخرى (حسينية وادي بردى ليست حسينية دمشق): الاسم
-  // وحده لا يحسم، يلزمه سياق محافظة أو قرب إحداثيات.
-  for (const name of ["الحسينية", "الحميدية", "المرجة", "الرميلة", "الكورنيش الجنوبي"]) {
-    shared.add(normalizeArabicText(name));
-  }
   sharedAliasCache.set(list, shared);
   return shared;
 }
@@ -232,41 +236,6 @@ function listingCoords(listing = {}) {
   return { lat, lng };
 }
 
-// قاعدة مصطفى 2026-12-30: المرصد السوري (syriahr) لا يُعتمد وحده أبداً للحظر؛
-// مصدره الوحيد/الأساسي يخفض الثقة إلى low (ومتوسطة كحد أقصى إن بقي محظوراً
-// بتأكيد آخر)، ولا يرفع منطقة إلى محظورة بلا مصدر مستقل.
-export function isSohRSoleSource(area = {}) {
-  const src = String(area.source || "");
-  const url = String(area.sourceUrl || area.source_url || "");
-  if (!/syriahr\.com/.test(url) && !src.includes("المرصد السوري")) return false;
-  // مصدر مستقل مذكور قبل المرصد أو برابط غيره = ليس وحيداً
-  if (url && !/syriahr\.com/.test(url)) return false;
-  const others = src.split(/[؛;]/).map((s) => s.trim()).filter((s) => s && !s.includes("المرصد السوري"));
-  return others.length === 0;
-}
-export function injusticeConfidence(area = {}) {
-  if (isSohRSoleSource(area)) return area.level === "banned" ? "medium" : "low";
-  if (["high","medium","low"].includes(area.confidence)) return area.confidence;
-  const text = `${area.reason || ""} ${area.source || ""}`;
-  if (!area.sourceUrl && !area.source_url) return "low";
-  if (/غير مؤكد|ضعيف|احتياط|يحتاج تحقق|مختلط/.test(text)) return area.level === "banned" ? "medium" : "low";
-  return area.level === "banned" ? "high" : "medium";
-}
-export function pointInGeoJson(coords, geojson) {
-  if (!coords || !geojson) return false;
-  const rings = geojson.type === "Polygon" ? [geojson.coordinates]
-    : geojson.type === "MultiPolygon" ? geojson.coordinates : [];
-  const inRing = (ring) => {
-    let inside = false;
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const [xi, yi] = ring[i]; const [xj, yj] = ring[j];
-      if (((yi > coords.lat) !== (yj > coords.lat)) &&
-          coords.lng < ((xj - xi) * (coords.lat - yi)) / (yj - yi) + xi) inside = !inside;
-    }
-    return inside;
-  };
-  return rings.some((poly) => poly?.[0] && inRing(poly[0]) && !poly.slice(1).some(inRing));
-}
 export function distanceMeters(a, b) {
   const toRad = (value) => (value * Math.PI) / 180;
   const dLat = toRad(b.lat - a.lat);
@@ -342,29 +311,7 @@ export function matchInjusticeAreaLocation(area = {}, { cities = [], districts =
   if (!eligible.length) {
     return unlinked("بلا رابط: لا سجل قرية/حي في أدنى مستوى مطابق مؤكد، والحظر لا يوضع على منطقة/حي فوقه (عنقود أو موقع بلا سجل مفرد)");
   }
-  // سجل العنقود نفسه باسمه الكامل يفوز على مفرداته بعد التفكيك،
-  // وإلا صارت المطابقة غامضة وسقط رابط صريح كان قائماً.
-  const aliasLengths = new Map(
-    injusticeAreaAliases(area).map((alias) => [
-      normalizeArabicText(alias),
-      normalizeArabicText(alias).length,
-    ])
-  );
-  const longest = Math.max(
-    ...eligible.map((c) => aliasLengths.get(normalizeArabicText(c.location_name)) || 0)
-  );
-  const clusterRecords = eligible.filter(
-    (c) =>
-      (aliasLengths.get(normalizeArabicText(c.location_name)) || 0) === longest &&
-      longest > 0 &&
-      /\sو|،|\//.test(c.location_name)
-  );
-  let chosen =
-    eligible.length === 1
-      ? eligible[0]
-      : clusterRecords.length === 1
-        ? clusterRecords[0]
-        : null;
+  let chosen = eligible.length === 1 ? eligible[0] : null;
   if (!chosen) {
     const distinctNames = new Set(eligible.map((c) => normalizeArabicText(c.location_name)));
     if (distinctNames.size === 1) {
@@ -399,14 +346,15 @@ function injusticeAreaMatchState(listing, area, allAreas) {
     : null;
   // الإحداثيات وحدها تحسم في الدوائر الصغيرة فقط (قاعدة السحب نفسها):
   // الدوائر الواسعة عناقيد يلزمها تطابق اسمي.
-  if (coords && pointInGeoJson(coords, area.polygon_geojson || area.polygon)) return "match";
   if (distance !== null && radius > 0 && radius <= 3000 && distance <= radius) {
     return "match";
   }
   // الرابط الصريح أولاً: اسم سجل الموقع المرتبط بمعرّفه، والمطابقة
   // بالمرادفات احتياطاً لما لا رابط له أو لاسم فرعي.
   const names = [
-    ...(area.linkedName ? [area.linkedName] : []),
+    ...(area.linkedName && !PARENT_PLACE_NAMES.has(normalizeArabicText(area.linkedName))
+      ? [area.linkedName]
+      : []),
     ...injusticeAreaAliases(area),
   ];
   const matchedNames = names.filter(
