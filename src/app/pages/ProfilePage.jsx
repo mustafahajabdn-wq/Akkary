@@ -701,8 +701,8 @@ function ProfilePage({
       action: "favs"
     },
     {
-      icon: "⭐",
-      label: "أبحاثي المحفوظة",
+      icon: "🔔",
+      label: "تنبيهاتي",
       count: savedSearchCount ? String(savedSearchCount) : null,
       action: "savedSearches"
     },
