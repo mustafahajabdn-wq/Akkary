@@ -802,6 +802,10 @@ export function JoinDiwanForm({ DC, user }) {
   const [cardBusy, setCardBusy] = useState(false);
   const [myCardPhoto, setMyCardPhoto] = useState(null);
   const [myCardBusy, setMyCardBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editBusy, setEditBusy] = useState(false);
+  const [editMsg, setEditMsg] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
   useEffect(() => { let on = true;
     Promise.all([
       supabase.from("cities").select("id,name").order("name").limit(100),
@@ -820,7 +824,7 @@ export function JoinDiwanForm({ DC, user }) {
     ? loc.districts.filter(d => String(d.city_id) === String(f.city_id)) : [];
   const villagesOf = f.district_id
     ? loc.villages.filter(v => String(v.district_id) === String(f.district_id)) : [];
-  const phone = accountPhone || f.phone.trim();
+  const phone = editing ? f.phone.trim() : (accountPhone || f.phone.trim());
   const input = { width: "100%", boxSizing: "border-box", borderRadius: 12, padding: "11px 13px",
     border: `1px solid ${DC?.border || (dark ? "#26382D" : "#DCE6DF")}`,
     fontFamily: "inherit", fontSize: 14, outline: "none",
@@ -874,7 +878,7 @@ export function JoinDiwanForm({ DC, user }) {
       const { data: mine } = await supabase.from("professionals")
         .select("id,status").eq("user_id", authUser.id).limit(1);
       if (mine?.length)
-        throw new Error("لديك بطاقة أو طلب أصلاً — لتعديلها تواصل مع الدعم");
+        throw new Error("لديك بطاقة أو طلب أصلاً — عدّلها أو احذفها من «كرتي»");
       const { data: existing } = await supabase.from("professionals")
         .select("id").eq("phone", phone).limit(1);
       if (existing?.length)
@@ -902,11 +906,72 @@ export function JoinDiwanForm({ DC, user }) {
           "وصل طلبك، لكن صورك لم تُحفظ بعد — حفظ الصور يحتاج تفعيلاً من الإدارة، أضفها من «كرتي» بعد التفعيل.");
       }
       if (err) throw new Error(/duplicate|unique/i.test(err.message || "")
-        ? "لديك بطاقة أو طلب أصلاً — لتعديلها تواصل مع الدعم"
+        ? "لديك بطاقة أو طلب أصلاً — عدّلها أو احذفها من «كرتي»"
         : "تعذر إرسال الطلب، حاول مجدداً");
       setDone(true);
     } catch (e) { setError(e.message || "تعذر إرسال الطلب"); }
     finally { setBusy(false); }
+  }
+
+  function openEdit() {
+    const city = loc.cities.find(c => c.name === mine.city);
+    const district = loc.districts.find(d => d.name === mine.district
+      && (!city || String(d.city_id) === String(city.id)));
+    setF({ specialties: [...new Set(mine.specialties || [])],
+      city_id: city ? String(city.id) : "", city: mine.city || "",
+      district_id: district ? String(district.id) : "",
+      district: mine.district || "", village_id: "",
+      phone: mine.whatsapp || mine.phone || accountPhone || "",
+      tagline: mine.tagline || "", description: mine.description || "" });
+    setEditMsg(""); setEditing(true);
+  }
+
+  async function saveEdit() {
+    const digits = phone.replace(/\D/g, "");
+    if (!f.specialties.length) return setEditMsg("اختر حرفة واحدة على الأقل");
+    if (!f.city) return setEditMsg("اختر مدينتك");
+    if (digits.length < 7 || digits.length > 15)
+      return setEditMsg("أدخل رقم هاتف صحيحاً بصيغة دولية، مثال: +9639xxxxxxxx");
+    try {
+      setEditBusy(true); setEditMsg("");
+      const patch = {
+        specialties: [...new Set(f.specialties)], city: f.city,
+        district: f.district || null,
+        city_id: f.city_id ? Number(f.city_id) : null,
+        district_id: f.district_id ? Number(f.district_id) : null,
+        village_id: f.village_id ? Number(f.village_id) : null,
+        phone, whatsapp: phone,
+        tagline: f.tagline.trim() || null,
+        description: f.description.trim() || null,
+        updated_at: new Date().toISOString(),
+      };
+      const { data, error: err } = await supabase.from("professionals")
+        .update(patch).eq("user_id", authUser.id).select("id");
+      if (err || !data?.length) throw new Error(
+        "تعديل الكرت يحتاج تفعيلاً من الإدارة أولاً — بياناتك كما هي، عاود بعد التفعيل.");
+      setMine(m => ({ ...m, ...patch }));
+      setEditing(false);
+      setEditMsg("✅ حُفظ تعديل كرتك");
+    } catch (e) { setEditMsg(e.message || "تعذر حفظ التعديل"); }
+    finally { setEditBusy(false); }
+  }
+
+  async function deleteMine() {
+    if (!window.confirm(
+      "حذف كرتك نهائياً؟ يختفي من حِرفتي ومن بجانب الإعلانات، ولا يمكن التراجع."))
+      return;
+    try {
+      setDeleteBusy(true); setEditMsg("");
+      const { data, error: err } = await supabase.from("professionals")
+        .delete().eq("user_id", authUser.id).select("id");
+      if (err || !data?.length) throw new Error(
+        "حذف الكرت يحتاج تفعيلاً من الإدارة أولاً — كرتك كما هو، عاود بعد التفعيل.");
+      setMine(null); setEditing(false); setDone(false);
+      setMyPhotos(null); setMyCardPhoto(null);
+      setF({ specialties: [], city_id: "", city: "", district_id: "",
+        district: "", village_id: "", phone: "", tagline: "", description: "" });
+    } catch (e) { setEditMsg(e.message || "تعذر حذف الكرت"); }
+    finally { setDeleteBusy(false); }
   }
 
   async function saveMyPhotos() {
@@ -939,66 +1004,7 @@ export function JoinDiwanForm({ DC, user }) {
     finally { setSavingPhotos(false); }
   }
 
-  if (mine) return (
-    <div style={{ display: "grid", gap: 12 }}>
-      {heading("كرتي",
-        mine.status === "approved"
-          ? "✅ معتمدة وظاهرة — هكذا يرى الزبائن بطاقتك في حِرفتي وبجانب إعلانات منطقتك."
-          : mine.status === "hidden"
-            ? "🙈 مخفية — تواصل مع الدعم"
-            : "⏳ بانتظار الاعتماد — هكذا ستظهر بطاقتك للزبائن بعد اعتماد الإدارة.")}
-      <ProfessionalCard DC={DC} p={{ ...mine,
-        card_photo_url: myCardPhoto ?? proCardPhoto(mine),
-        photos: myPhotos ?? proPhotos(mine) }} clickable={false} />
-      <div>
-        <label style={label}>🪪 صورة كرتك الورقي</label>
-        <CardPhotoEditor DC={DC} userId={authUser.id}
-          initial={proCardPhoto(mine)}
-          onChange={(url, busy) => { setMyCardPhoto(url); setMyCardBusy(busy); }} />
-      </div>
-      <div>
-        <label style={label}>📷 صور شغلك</label>
-        <WorkPhotosEditor DC={DC} userId={authUser.id} initial={proPhotos(mine)}
-          onChange={(urls, busy) => { setMyPhotos(urls); setMyPhotosBusy(busy); }} />
-        <button onClick={saveMyPhotos}
-          disabled={savingPhotos || myPhotosBusy || myCardBusy}
-          style={{ width: "100%", border: "none", borderRadius: 9, padding: "11px",
-            marginTop: 10, cursor: "pointer", fontFamily: "inherit", fontSize: 13.5,
-            fontWeight: 800, color: "#fff",
-            opacity: savingPhotos || myPhotosBusy || myCardBusy ? .6 : 1,
-            background: DC?.primaryStrong || "#0B5C43" }}>
-          {myPhotosBusy || myCardBusy ? "جارٍ رفع الصور…"
-            : savingPhotos ? "جارٍ الحفظ…" : "حفظ الصور وصورة الكرت"}
-        </button>
-        {photosMsg && <div style={{ fontSize: 12.5, fontWeight: 800, marginTop: 8,
-          color: photosMsg.startsWith("✅") ? "#0B5C43" : "#B3261E" }}>{photosMsg}</div>}
-      </div>
-    </div>);
-
-  if (done) return (
-    <div style={{ display: "grid", gap: 12 }}>
-      {heading("كرتي", "⏳ بانتظار الاعتماد")}
-    <div style={{ textAlign: "center", padding: "24px 14px" }}>
-      <div style={{ fontSize: 40 }}>✅</div>
-      <h3 style={{ fontSize: 18, fontWeight: 900, margin: "10px 0 6px" }}>وصل طلبك</h3>
-      <p style={{ fontSize: 13.5, lineHeight: 1.9, color: DC?.text3 || "#6B7A70" }}>
-        بطاقتك تظهر في حِرفتي وبجانب إعلانات منطقتك بعد اعتماد الإدارة.
-      </p>
-      {photosWarn && <p style={{ fontSize: 13, lineHeight: 1.9, fontWeight: 800,
-        color: "#92400E" }}>{photosWarn}</p>}
-    </div>
-    </div>);
-
-  return (
-    <div style={{ display: "grid", gap: 12 }}>
-      {heading("انضم إلى حِرفتي", "املأ بياناتك، وتظهر بطاقتك بعد اعتماد الإدارة")}
-      <div style={{ fontSize: 13, lineHeight: 1.9, color: DC?.text3 || "#6B7A70",
-        background: dark ? "rgba(255,255,255,0.06)" : "#F4F8F5", borderRadius: 12,
-        padding: "10px 12px" }}>
-        👤 <b style={{ color: DC?.text || "#17251D" }}>{accountName || "حسابك"}</b>
-        {accountPhone && <> · <span dir="ltr">{accountPhone}</span></>}
-        <div style={{ fontSize: 12 }}>اسمك ورقمك من حسابك، كما يراهما الزبائن.</div>
-      </div>
+  const cardFields = (<>
       <div>
         <label style={label}>حرفتك *</label>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
@@ -1043,7 +1049,7 @@ export function JoinDiwanForm({ DC, user }) {
           <option value="">—</option>
           {villagesOf.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
         </select>)}
-      {!accountPhone && field("رقم هاتفك وواتساب *",
+      {(editing || !accountPhone) && field("رقم هاتفك وواتساب *",
         <input style={input} dir="ltr" inputMode="tel" value={f.phone}
           onChange={e => set("phone", e.target.value)}
           placeholder="+963 9xx xxx xxx أو أي رقم دولي" />)}
@@ -1055,6 +1061,122 @@ export function JoinDiwanForm({ DC, user }) {
         <textarea style={{ ...input, minHeight: 76, resize: "vertical" }} value={f.description}
           onChange={e => set("description", e.target.value)}
           placeholder="ماذا تعمل، وأين، وما يميزك؟" />)}
+  </>);
+
+  if (mine) return (
+    <div style={{ display: "grid", gap: 12 }}>
+      {heading("كرتي",
+        mine.status === "approved"
+          ? "✅ معتمدة وظاهرة — هكذا يرى الزبائن بطاقتك في حِرفتي وبجانب إعلانات منطقتك."
+          : mine.status === "hidden"
+            ? "🙈 مخفية — تواصل مع الدعم"
+            : "⏳ بانتظار الاعتماد — هكذا ستظهر بطاقتك للزبائن بعد اعتماد الإدارة.")}
+      <ProfessionalCard DC={DC} p={{ ...mine,
+        card_photo_url: myCardPhoto ?? proCardPhoto(mine),
+        photos: myPhotos ?? proPhotos(mine) }} clickable={false} />
+      {!editing && (
+        <button onClick={openEdit} style={{ width: "100%", borderRadius: 9,
+          padding: "11px", cursor: "pointer", fontFamily: "inherit",
+          fontSize: 13.5, fontWeight: 800, color: PRO.main,
+          border: `1px solid ${PRO.main}`,
+          background: dark ? "rgba(224,163,184,.10)" : PRO.soft }}>
+          ✏️ عدّل كرتي</button>)}
+      {editing && (
+        <div style={{ display: "grid", gap: 12 }}>
+          <div style={{ fontSize: 13, lineHeight: 1.9,
+            color: DC?.text3 || "#6B7A70",
+            background: dark ? "rgba(255,255,255,0.06)" : "#F4F8F5",
+            borderRadius: 12, padding: "10px 12px" }}>
+            👤 <b style={{ color: DC?.text || "#17251D" }}>{accountName || mine.name}</b>
+            <div style={{ fontSize: 12 }}>
+              اسمك من حسابك. عدّل حرفتك ومدينتك وحيّك ورقمك وشعارك ونبذتك،
+              وحالة كرتك تبقى كما هي.</div>
+          </div>
+          {cardFields}
+          <div>
+            <label style={label}>معاينة بطاقتك بعد التعديل</label>
+            <ProfessionalCard DC={DC} clickable={false} p={{ ...mine,
+              specialties: f.specialties, city: f.city, district: f.district,
+              phone, whatsapp: phone, tagline: f.tagline,
+              description: f.description,
+              card_photo_url: myCardPhoto ?? proCardPhoto(mine),
+              photos: myPhotos ?? proPhotos(mine) }} />
+          </div>
+          <div style={{ display: "flex", gap: 10 }}>
+            <button onClick={saveEdit} disabled={editBusy} style={{ flex: 1,
+              border: "none", borderRadius: 9, padding: "12px",
+              cursor: editBusy ? "default" : "pointer", fontFamily: "inherit",
+              fontSize: 14, fontWeight: 800, color: "#fff",
+              opacity: editBusy ? .6 : 1,
+              background: DC?.primaryStrong || "#0B5C43" }}>
+              {editBusy ? "جارٍ الحفظ…" : "✅ احفظ التعديل"}</button>
+            <button onClick={() => { setEditing(false); setEditMsg(""); }}
+              disabled={editBusy} style={{ borderRadius: 9, padding: "12px 18px",
+                cursor: "pointer", fontFamily: "inherit", fontSize: 13.5,
+                fontWeight: 800, color: DC?.text || "#17251D",
+                border: `1px solid ${DC?.border || "#DCE6DF"}`,
+                background: DC?.white || (dark ? "#16241B" : "#fff") }}>
+              إلغاء</button>
+          </div>
+        </div>)}
+      {editMsg && <div style={{ fontSize: 12.5, fontWeight: 800,
+        color: editMsg.startsWith("✅") ? "#0B5C43" : "#B3261E" }}>{editMsg}</div>}
+      <div>
+        <label style={label}>🪪 صورة كرتك الورقي</label>
+        <CardPhotoEditor DC={DC} userId={authUser.id}
+          initial={proCardPhoto(mine)}
+          onChange={(url, busy) => { setMyCardPhoto(url); setMyCardBusy(busy); }} />
+      </div>
+      <div>
+        <label style={label}>📷 صور شغلك</label>
+        <WorkPhotosEditor DC={DC} userId={authUser.id} initial={proPhotos(mine)}
+          onChange={(urls, busy) => { setMyPhotos(urls); setMyPhotosBusy(busy); }} />
+        <button onClick={saveMyPhotos}
+          disabled={savingPhotos || myPhotosBusy || myCardBusy}
+          style={{ width: "100%", border: "none", borderRadius: 9, padding: "11px",
+            marginTop: 10, cursor: "pointer", fontFamily: "inherit", fontSize: 13.5,
+            fontWeight: 800, color: "#fff",
+            opacity: savingPhotos || myPhotosBusy || myCardBusy ? .6 : 1,
+            background: DC?.primaryStrong || "#0B5C43" }}>
+          {myPhotosBusy || myCardBusy ? "جارٍ رفع الصور…"
+            : savingPhotos ? "جارٍ الحفظ…" : "حفظ الصور وصورة الكرت"}
+        </button>
+        {photosMsg && <div style={{ fontSize: 12.5, fontWeight: 800, marginTop: 8,
+          color: photosMsg.startsWith("✅") ? "#0B5C43" : "#B3261E" }}>{photosMsg}</div>}
+      </div>
+      <button onClick={deleteMine} disabled={deleteBusy} style={{ width: "100%",
+        borderRadius: 9, padding: "11px", cursor: deleteBusy ? "default" : "pointer",
+        fontFamily: "inherit", fontSize: 13.5, fontWeight: 800, color: "#B3261E",
+        border: "1px solid #B3261E", opacity: deleteBusy ? .6 : 1,
+        background: dark ? "rgba(179,38,30,.10)" : "#FDECEA" }}>
+        {deleteBusy ? "جارٍ الحذف…" : "🗑 احذف كرتي"}</button>
+    </div>);
+
+  if (done) return (
+    <div style={{ display: "grid", gap: 12 }}>
+      {heading("كرتي", "⏳ بانتظار الاعتماد")}
+    <div style={{ textAlign: "center", padding: "24px 14px" }}>
+      <div style={{ fontSize: 40 }}>✅</div>
+      <h3 style={{ fontSize: 18, fontWeight: 900, margin: "10px 0 6px" }}>وصل طلبك</h3>
+      <p style={{ fontSize: 13.5, lineHeight: 1.9, color: DC?.text3 || "#6B7A70" }}>
+        بطاقتك تظهر في حِرفتي وبجانب إعلانات منطقتك بعد اعتماد الإدارة.
+      </p>
+      {photosWarn && <p style={{ fontSize: 13, lineHeight: 1.9, fontWeight: 800,
+        color: "#92400E" }}>{photosWarn}</p>}
+    </div>
+    </div>);
+
+  return (
+    <div style={{ display: "grid", gap: 12 }}>
+      {heading("انضم إلى حِرفتي", "املأ بياناتك، وتظهر بطاقتك بعد اعتماد الإدارة")}
+      <div style={{ fontSize: 13, lineHeight: 1.9, color: DC?.text3 || "#6B7A70",
+        background: dark ? "rgba(255,255,255,0.06)" : "#F4F8F5", borderRadius: 12,
+        padding: "10px 12px" }}>
+        👤 <b style={{ color: DC?.text || "#17251D" }}>{accountName || "حسابك"}</b>
+        {accountPhone && <> · <span dir="ltr">{accountPhone}</span></>}
+        <div style={{ fontSize: 12 }}>اسمك ورقمك من حسابك، كما يراهما الزبائن.</div>
+      </div>
+      {cardFields}
       <div>
         <label style={label}>🪪 صورة كرتك الورقي</label>
         <CardPhotoEditor DC={DC} userId={authUser.id}
