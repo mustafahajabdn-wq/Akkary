@@ -167,11 +167,7 @@ export default function ProfessionalsPage({ DC, user }) {
             background: DC?.white || (dark ? "#16241B" : "#fff"),
             border: `1px solid ${DC?.border || "#E6EDE8"}`,
             boxShadow: dark ? "none" : "0 2px 10px rgba(0,0,0,0.06)" }}>
-            <h2 style={{ margin: "0 0 4px", fontSize: 17, fontWeight: 900 }}>
-              انضم إلى حِرفتي</h2>
-            <div style={{ fontSize: 12.5, color: DC?.text3 || "#6B7A70", marginBottom: 14 }}>
-              املأ بياناتك، وتظهر بطاقتك بعد اعتماد الإدارة
-            </div>
+            {/* العنوان داخل النموذج: «كرتي» لمن له كرت، والانضمام لمن لا كرت له */}
             <JoinDiwanForm DC={DC} user={user} />
           </section>
         </div>
