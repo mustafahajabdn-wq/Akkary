@@ -6,8 +6,8 @@ import { fetchLocationsAdminData } from "../services/locationsAdminService.js";
 // في /professionals وبجانب إعلانات منطقته. كرت عمل احترافي
 // يتولد من الحقول مباشرة. الاسم = اسم الحساب عند الربط (لا اسم ثانٍ)،
 // والمدينة/المنطقة/الحي من جداول المواقع بقاعدة البيانات لا كتابة حرة.
-const SPECIALTIES = ["صحية","كهرباء","تركيب طاقة شمسية","مهندس","دهان","بلاط","نجارة","حدادة وألمنيوم","تكييف","بناء وإكساء","عزل","نقل عفش","حدائق"];
-const SPEC_ICON = { "صحية":"🔧","كهرباء":"⚡","تركيب طاقة شمسية":"☀️","مهندس":"📐","دهان":"🎨","بلاط":"🧱","نجارة":"🪚","حدادة وألمنيوم":"🔩","تكييف":"❄️","بناء وإكساء":"🏗️","عزل":"🛡️","نقل عفش":"🚚","حدائق":"🌿" };
+const SPECIALTIES = ["الإكساء والتعهدات","التمديدات الصحية","تمديد كهرباء","بلاط","سيراميك","بناء وعمار","طاقة شمسية وبطاريات","طاقة شمسية لتسخين الماء","نجارة أبواب وشبابيك خشب","أبواب وشبابيك ألمنيوم","دهان","تكييف","غير ذلك"];
+const SPEC_ICON = { "الإكساء والتعهدات":"🏠","التمديدات الصحية":"🔧","تمديد كهرباء":"⚡","بلاط":"🧱","سيراميك":"🔲","بناء وعمار":"🏗️","طاقة شمسية وبطاريات":"🔋","طاقة شمسية لتسخين الماء":"☀️","نجارة أبواب وشبابيك خشب":"🪚","أبواب وشبابيك ألمنيوم":"🪟","دهان":"🎨","تكييف":"❄️","غير ذلك":"🔨", "صحية":"🔧","كهرباء":"⚡","تركيب طاقة شمسية":"☀️","مهندس":"📐","نجارة":"🪚","حدادة وألمنيوم":"🔩","بناء وإكساء":"🏗️","عزل":"🛡️","نقل عفش":"🚚","حدائق":"🌿" };
 const STATUS = { pending: "⏳ بانتظار الاعتماد", approved: "✅ معتمد", hidden: "🙈 مخفي" };
 const SOURCE = { admin: "إدارة", self: "ذاتي", import: "استيراد" };
 const THEMES = {
@@ -352,7 +352,7 @@ export default function AdminProfessionalsPage({ DC }) {
           </>}
           <button style={btn(false)} onClick={()=>setPreviewId(previewId===r.id?null:r.id)}>🪪 الكرت</button>
           <button style={btn(false)} onClick={()=>downloadCard(r)}>⬇️</button>
-          <button style={btn(false)} onClick={()=>{setEditing({...blank(),...r,district:r.district||"",phone:r.phone||"",whatsapp:r.whatsapp||"",
+          <button style={btn(false)} onClick={()=>{setEditing({...blank(),...r,specialties:(r.specialties||[]).filter(s=>SPECIALTIES.includes(s)),district:r.district||"",phone:r.phone||"",whatsapp:r.whatsapp||"",
             description:r.description||"",tagline:r.tagline||"",experience_years:r.experience_years??"",card_theme:r.card_theme||"emerald",card_seed:r.card_seed??null,
             photo_url:r.photo_url||"",photos:r.photos||[],card_photo_url:r.card_photo_url||"",user_id:r.user_id||"",city_id:r.city_id??"",district_id:r.district_id??"",village_id:r.village_id??""});setAcctQ("");}}>✏️</button>
           <button style={btn(false)} onClick={()=>remove(r)}>🗑️</button>
