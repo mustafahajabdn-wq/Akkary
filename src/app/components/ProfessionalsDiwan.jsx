@@ -1170,8 +1170,12 @@ export function JoinDiwanForm({ DC, user }) {
           : mine.status === "hidden"
             ? "🙈 مخفية — تواصل مع الدعم"
             : "⏳ بانتظار الاعتماد — هكذا ستظهر بطاقتك للزبائن بعد اعتماد الإدارة.")}
-      <ProfessionalCard DC={DC} p={{ ...mine,
-        gallery: myGallery ?? proGallery(mine) }} clickable={false} />
+      {/* البطاقة الأساسية وحدها: تتحدث حياً أثناء التعديل، بلا معاينة مكررة */}
+      <ProfessionalCard DC={DC} clickable={false} p={{ ...mine,
+        ...(editing ? { specialties: f.specialties, city: f.city,
+          district: f.district, phone, whatsapp: phone,
+          tagline: f.tagline, description: f.description } : {}),
+        gallery: myGallery ?? proGallery(mine) }} />
       {!editing && (
         <button onClick={openEdit} style={{ width: "100%", borderRadius: 9,
           padding: "11px", cursor: "pointer", fontFamily: "inherit",
@@ -1188,17 +1192,9 @@ export function JoinDiwanForm({ DC, user }) {
             👤 <b style={{ color: DC?.text || "#17251D" }}>{accountName || mine.name}</b>
             <div style={{ fontSize: 12 }}>
               اسمك من حسابك. عدّل حرفتك ومدينتك وحيّك ورقمك وشعارك ونبذتك،
-              وحالة كرتك تبقى كما هي.</div>
+              وبطاقتك أعلاه تتحدث أثناء تعديلك، وحالة كرتك تبقى كما هي.</div>
           </div>
           {cardFields}
-          <div>
-            <label style={label}>معاينة بطاقتك بعد التعديل</label>
-            <ProfessionalCard DC={DC} clickable={false} p={{ ...mine,
-              specialties: f.specialties, city: f.city, district: f.district,
-              phone, whatsapp: phone, tagline: f.tagline,
-              description: f.description,
-              gallery: myGallery ?? proGallery(mine) }} />
-          </div>
           <div style={{ display: "flex", gap: 10 }}>
             <button onClick={saveEdit} disabled={editBusy} style={{ flex: 1,
               border: "none", borderRadius: 9, padding: "12px",
