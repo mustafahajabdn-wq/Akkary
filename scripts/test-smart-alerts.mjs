@@ -11,6 +11,15 @@ const s = parseSmartAlertSettings({
 });
 assert.deepEqual(s, { enabled: false, durationDays: 14, maxPerUser: 3, dailyLimit: 2, whatsappEnabled: true });
 assert.equal(parseSmartAlertSettings({}).durationDays, 30);
+// الإخفاء بكل صيغ القيمة الممكنة من app_settings، والافتراضات كما هي
+for (const v of ["false", false, "0", 0, '"false"', " False "]) {
+  assert.equal(parseSmartAlertSettings({ smart_alerts_enabled: v }).enabled, false, String(v));
+}
+for (const v of ["true", true, "1", 1]) {
+  assert.equal(parseSmartAlertSettings({ smart_alerts_enabled: v }).enabled, true, String(v));
+}
+assert.deepEqual(parseSmartAlertSettings({}),
+  { enabled: true, durationDays: 30, maxPerUser: 5, dailyLimit: 3, whatsappEnabled: true });
 
 const alert = {
   user_id: "u1", status: "active", city: "حلب", district: "الجميلية",
