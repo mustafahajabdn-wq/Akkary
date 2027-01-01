@@ -196,6 +196,7 @@ function ProPhotosEditor({ DC, userId, initial = [], onChange, onAutoSave }) {
   const lastCornersRef = useRef(null);
   const sourceDataRef = useRef(null);
   const previewRef = useRef(null);
+  const cameraBoxRef = useRef(null);
   const editBoxRef = useRef(null);
   const dragRef = useRef(null);
   const savedKeyRef = useRef(JSON.stringify(normalizeGallery(initial)));
@@ -378,6 +379,17 @@ function ProPhotosEditor({ DC, userId, initial = [], onChange, onAutoSave }) {
       setMsg("تعذر فتح الكاميرا الحية (رفض أو غير متاحة) — اختر صورة كرتك أو صوّرها بكاميرا النظام، وأزامن حوافها بعدها.");
     }
   }
+
+  // عند فتح الكاميرا أو محرر الحواف مرّر الواجهة كاملة إلى الشاشة:
+  // تظهر أسفل الصور فيُقص نصفها إن بقيت الصفحة مكانها.
+  useEffect(() => {
+    if (stage !== "camera" && stage !== "edit") return;
+    const el = stage === "camera" ? cameraBoxRef.current : editBoxRef.current;
+    if (!el) return;
+    const timers = [60, 380].map(ms => setTimeout(() =>
+      el.scrollIntoView({ behavior: "smooth", block: "start" }), ms));
+    return () => timers.forEach(clearTimeout);
+  }, [stage]);
 
   // ربط البث وكشف الحواف المستمر أثناء مرحلة الكاميرا.
   useEffect(() => {
@@ -668,8 +680,10 @@ function ProPhotosEditor({ DC, userId, initial = [], onChange, onAutoSave }) {
       </>)}
 
       {stage === "camera" && (
-        <div style={{ display: "grid", gap: 8 }}>
+        <div ref={cameraBoxRef} style={{ display: "grid", gap: 8,
+          scrollMarginTop: 76 }}>
           <div style={{ position: "relative", borderRadius: 14, overflow: "hidden",
+            margin: "0 auto", width: `min(100%, calc((100dvh - 210px) * ${videoSize.w / videoSize.h}))`,
             background: "#000", aspectRatio: `${videoSize.w} / ${videoSize.h}` }}>
             <video ref={videoRef} autoPlay playsInline muted
               style={{ width: "100%", height: "100%", objectFit: "fill",
@@ -730,7 +744,8 @@ function ProPhotosEditor({ DC, userId, initial = [], onChange, onAutoSave }) {
             onPointerUp={() => { dragRef.current = null; }}
             onPointerCancel={() => { dragRef.current = null; }}
             style={{ position: "relative", margin: "0 auto", width: "100%",
-              maxWidth: imgSize.w >= imgSize.h ? "100%" : 340,
+              scrollMarginTop: 76,
+              maxWidth: `min(${imgSize.w >= imgSize.h ? "100%" : "340px"}, calc((100dvh - 260px) * ${imgSize.w / imgSize.h}))`,
               aspectRatio: `${imgSize.w} / ${imgSize.h}`,
               borderRadius: 12, overflow: "hidden", touchAction: "none",
               background: "#000" }}>
