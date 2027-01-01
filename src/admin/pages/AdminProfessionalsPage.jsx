@@ -1,13 +1,14 @@
 import React from "react";
 import { adminDelete, adminGet, adminPatch, adminPost } from "../services/adminApi.js";
 import { fetchLocationsAdminData } from "../services/locationsAdminService.js";
+import {
+  SPECIALTIES, SPEC_ICON, cleanSpecialties,
+} from "../../shared/services/professionalSpecialties.js";
 
 // المهنيون — حِرفتي العام (مصطفى 2027-01-01): المعتمد يظهر عاماً
 // في /professionals وبجانب إعلانات منطقته. كرت عمل احترافي
 // يتولد من الحقول مباشرة. الاسم = اسم الحساب عند الربط (لا اسم ثانٍ)،
 // والمدينة/المنطقة/الحي من جداول المواقع بقاعدة البيانات لا كتابة حرة.
-const SPECIALTIES = ["الإكساء والتعهدات","التمديدات الصحية","تمديد كهرباء","بلاط","سيراميك","بناء وعمار","طاقة شمسية وبطاريات","طاقة شمسية لتسخين الماء","نجارة أبواب وشبابيك خشب","أبواب وشبابيك ألمنيوم","دهان","تكييف","غير ذلك"];
-const SPEC_ICON = { "الإكساء والتعهدات":"🏠","التمديدات الصحية":"🔧","تمديد كهرباء":"⚡","بلاط":"🧱","سيراميك":"🔲","بناء وعمار":"🏗️","طاقة شمسية وبطاريات":"🔋","طاقة شمسية لتسخين الماء":"☀️","نجارة أبواب وشبابيك خشب":"🪚","أبواب وشبابيك ألمنيوم":"🪟","دهان":"🎨","تكييف":"❄️","غير ذلك":"🔨", "صحية":"🔧","كهرباء":"⚡","تركيب طاقة شمسية":"☀️","مهندس":"📐","نجارة":"🪚","حدادة وألمنيوم":"🔩","بناء وإكساء":"🏗️","عزل":"🛡️","نقل عفش":"🚚","حدائق":"🌿" };
 const STATUS = { pending: "⏳ بانتظار الاعتماد", approved: "✅ معتمد", hidden: "🙈 مخفي" };
 const SOURCE = { admin: "إدارة", self: "ذاتي", import: "استيراد" };
 const THEMES = {
@@ -77,7 +78,7 @@ const initials = n => String(n||"؟").trim().split(/\s+/).slice(0,2).map(w=>w[0]
 // كرت العمل: يتولد من الحقول، نفس الشكل بالمعاينة والقائمة والتنزيل.
 export function ProfessionalCard({ p, compact=false }) {
   const t = designOf(p);
-  const specs = p.specialties || [];
+  const specs = cleanSpecialties(p.specialties);
   const place = [p.district, p.city].filter(Boolean).join("، ");
   return <div dir="rtl" style={{ position:"relative", overflow:"hidden", borderRadius:t.radius, background:t.bg, color:t.fg, fontFamily:t.font,
     padding: compact?14:20, boxShadow:"0 12px 32px rgba(0,0,0,.28)", aspectRatio:"1.75", display:"flex", flexDirection:"column", justifyContent:"space-between" }}>
@@ -122,7 +123,7 @@ function downloadCard(p) {
   x.direction="rtl"; x.textAlign="right"; x.fillStyle=t.fg;
   x.font="900 64px system-ui, sans-serif"; x.fillText(p.name||"", 980, 150);
   x.fillStyle=t.accent; x.font="800 40px system-ui, sans-serif";
-  x.fillText((p.specialties||[]).join(" · "), 980, 215);
+  x.fillText(cleanSpecialties(p.specialties).join(" · "), 980, 215);
   if (p.tagline) { x.fillStyle="rgba(255,255,255,.92)"; x.font="400 34px system-ui, sans-serif"; x.fillText(p.tagline, 980, 270); }
   x.fillStyle=t.fg; x.font="800 36px system-ui, sans-serif";
   const place=[p.district,p.city].filter(Boolean).join("، ");
@@ -336,7 +337,7 @@ export default function AdminProfessionalsPage({ DC }) {
         <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}>
           <div style={{flex:"1 1 220px"}}><b>{r.name}</b> <span style={{fontSize:12}}>{STATUS[r.status]||r.status}</span>
             {r.status==="pending"&&r.source==="self"&&<span style={{fontSize:11,fontWeight:900,background:"#FEF3C7",color:"#92400E",borderRadius:999,padding:"2px 9px",marginInlineStart:6}}>🆕 طلب انضمام جديد</span>}
-            <div style={{fontSize:12,color:muted,marginTop:3}}>{(r.specialties||[]).join(" · ")} — {r.city}{r.district?` / ${r.district}`:""}{r.phone?` — ${r.phone}`:""} — {SOURCE[r.source]||r.source}{r.user_id?" — 👤 مرتبط بحساب":""}</div>
+            <div style={{fontSize:12,color:muted,marginTop:3}}>{cleanSpecialties(r.specialties).join(" · ")} — {r.city}{r.district?` / ${r.district}`:""}{r.phone?` — ${r.phone}`:""} — {SOURCE[r.source]||r.source}{r.user_id?" — 👤 مرتبط بحساب":""}</div>
             {r.description&&<div style={{fontSize:12,marginTop:3}}>{r.description}</div>}
             {(r.photos||[]).length>0&&<div style={{fontSize:12,marginTop:3}}>📷 صور أعماله: {(r.photos||[]).length}</div>}
             {r.card_photo_url&&<div style={{marginTop:6}}><div style={{fontSize:12,marginBottom:3}}>🪪 صورة كرته الورقي</div>
@@ -352,7 +353,7 @@ export default function AdminProfessionalsPage({ DC }) {
           </>}
           <button style={btn(false)} onClick={()=>setPreviewId(previewId===r.id?null:r.id)}>🪪 الكرت</button>
           <button style={btn(false)} onClick={()=>downloadCard(r)}>⬇️</button>
-          <button style={btn(false)} onClick={()=>{setEditing({...blank(),...r,specialties:(r.specialties||[]).filter(s=>SPECIALTIES.includes(s)),district:r.district||"",phone:r.phone||"",whatsapp:r.whatsapp||"",
+          <button style={btn(false)} onClick={()=>{setEditing({...blank(),...r,specialties:cleanSpecialties(r.specialties),district:r.district||"",phone:r.phone||"",whatsapp:r.whatsapp||"",
             description:r.description||"",tagline:r.tagline||"",experience_years:r.experience_years??"",card_theme:r.card_theme||"emerald",card_seed:r.card_seed??null,
             photo_url:r.photo_url||"",photos:r.photos||[],card_photo_url:r.card_photo_url||"",user_id:r.user_id||"",city_id:r.city_id??"",district_id:r.district_id??"",village_id:r.village_id??""});setAcctQ("");}}>✏️</button>
           <button style={btn(false)} onClick={()=>remove(r)}>🗑️</button>
