@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { C } from "../../shared/constants/colors.js";
 import { StarRating } from "../../shared/components/common/Badges.jsx";
 import { OwnershipReportModal } from "../components/modals.jsx";
+import SmartAlertButton from "../components/SmartAlertButton.jsx";
 
 const IX = {
   wrap: {
@@ -545,7 +546,8 @@ export default function DetailInfoTab({
   DC = C,
   hasReported = false,
   onReport,
-  onRateSeller
+  onRateSeller,
+  onNeedLogin
 }) {
   const rows = buildDetailRows(item);
   const navigate = useNavigate();
@@ -565,6 +567,18 @@ export default function DetailInfoTab({
         </button>
       )}
 
+
+      {["sell", "rent"].includes(item?.type) && (
+        <SmartAlertButton DC={DC} fullWidth user={user}
+          onNeedLogin={onNeedLogin}
+          criteria={{
+            city: item.city, district: item.district, village: item.village,
+            operation_type: item.type, category: item.category,
+            max_price: Number(item.price) > 0 ? Number(item.price) : null,
+            currency: item.currency,
+            rooms: item.rooms ? Number(item.rooms) : null,
+          }} />
+      )}
 
       <button
         type="button"
