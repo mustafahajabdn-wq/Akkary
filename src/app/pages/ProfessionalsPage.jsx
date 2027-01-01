@@ -9,7 +9,7 @@ import {
 const norm = v => String(v ?? "").replace(/[ً-ٰٟ]/g, "").replace(/ة/g, "ه")
   .replace(/ى/g, "ي").trim().toLowerCase();
 
-export default function ProfessionalsPage({ DC }) {
+export default function ProfessionalsPage({ DC, user }) {
   const [params, setParams] = useSearchParams();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -74,6 +74,7 @@ export default function ProfessionalsPage({ DC }) {
       </header>
 
       <div style={{ maxWidth: 860, margin: "0 auto", padding: "14px 14px 0" }}>
+        {!joining && (<>
         {/* بحث */}
         <div style={{ background: DC?.white || (dark ? "#16241B" : "#fff"),
           border: dark ? `1px solid ${DC?.border || "#26382D"}` : "none",
@@ -105,6 +106,7 @@ export default function ProfessionalsPage({ DC }) {
                 📍 {c}</button>))}
           </div>)}
 
+        </>)}
         {loading ? (
           <p style={{ textAlign: "center", padding: 40, color: DC?.text3 || "#6B7A70",
             fontSize: 13.5 }}>جارٍ التحميل…</p>
@@ -156,7 +158,7 @@ export default function ProfessionalsPage({ DC }) {
             <div style={{ fontSize: 12.5, color: DC?.text3 || "#6B7A70", marginBottom: 14 }}>
               املأ بياناتك، وتظهر بطاقتك بعد اعتماد الإدارة
             </div>
-            <JoinDiwanForm DC={DC} onClose={() => setJoining(false)} />
+            <JoinDiwanForm DC={DC} user={user} onClose={() => setJoining(false)} />
           </section>)}
       </div>
     </div>
