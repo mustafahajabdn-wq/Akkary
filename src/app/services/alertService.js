@@ -7,9 +7,18 @@ import {
   SMART_ALERT_SETTING_KEYS, parseSmartAlertSettings,
 } from "../../shared/services/smartAlerts.js";
 
-export async function fetchSmartAlertSettings() {
-  const map = await fetchAppSettings(SMART_ALERT_SETTING_KEYS);
-  return parseSmartAlertSettings(map);
+// إعدادات التنبيهات تُقرأ طازجة دائماً (refresh) ولا تمر بكاش
+// الإعدادات العامة (ذاكرة + localStorage لخمس دقائق): إخفاء الميزة
+// من الإدارة يجب أن يخفي الزر فوراً عند إعادة التحميل، لا بعد انتهاء
+// الكاش. التكرار المتزامن فقط يُدمج في طلب واحد جارٍ.
+let smartAlertSettingsPromise = null;
+export function fetchSmartAlertSettings() {
+  if (!smartAlertSettingsPromise) {
+    smartAlertSettingsPromise = fetchAppSettings(SMART_ALERT_SETTING_KEYS, { refresh: true })
+      .then(map => parseSmartAlertSettings(map))
+      .finally(() => { smartAlertSettingsPromise = null; });
+  }
+  return smartAlertSettingsPromise;
 }
 
 function isMissingAlertsTable(error) {
@@ -36,6 +45,9 @@ async function resolveLocationIds(row) {
 export async function createAlert(userId, criteria = {}) {
   const sb = getSupabase();
   if (!sb || !userId) return { error: new Error("سجّل دخولك أولاً") };
+  // حتى لو بقي زر قديم ظاهراً في صفحة مفتوحة، الإخفاء يمنع الإنشاء
+  const settings = await fetchSmartAlertSettings().catch(() => null);
+  if (!settings?.enabled) return { error: new Error("التنبيهات متوقفة حالياً من الإدارة") };
   const row = await resolveLocationIds({
     user_id: userId,
     query: criteria.query || null,
@@ -61,6 +73,9 @@ export async function createAlert(userId, criteria = {}) {
 
   const result = await sb.from("alerts").insert(row).select().single();
   if (!result.error) return result;
+  if (/smart_alerts_disabled/.test(result.error.message || "")) {
+    return { error: new Error("التنبيهات متوقفة حالياً من الإدارة") };
+  }
   if (/smart_alerts_max_per_user/.test(result.error.message || "")) {
     return { error: new Error("بلغت الحد الأقصى للتنبيهات في حسابك") };
   }
