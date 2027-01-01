@@ -347,15 +347,41 @@ export function CraftsmenSection({ item, DC }) {
   );
 }
 
-// نموذج انضمام ذاتي: يدخل pending بمصدر self، ويظهر بعد اعتماد الإدارة.
+// رحلة نقش الختم — انضمام بمراحل: الحرفة، الهوية، المكان، الختم.
+// كل مرحلة تنقش جزءاً من نجمة الختم ذهبياً، والبطاقة تكتمل أمام المهني.
+// الإدخال pending بمصدر self حصراً، ويظهر بعد اعتماد الإدارة.
+const JOIN_THEMES = {
+  emerald: { label: "زمردي", bg: "linear-gradient(135deg,#064E3B,#0F766E 55%,#14B8A6)" },
+  navy: { label: "كحلي", bg: "linear-gradient(135deg,#0B1F3A,#1E3A5F 55%,#2563EB)" },
+  burgundy: { label: "عنابي", bg: "linear-gradient(135deg,#3B0A1E,#7F1D3D 55%,#BE3455)" },
+  graphite: { label: "غرافيت", bg: "linear-gradient(135deg,#111827,#374151 55%,#6B7280)" },
+  sand: { label: "رملي", bg: "linear-gradient(135deg,#78350F,#B45309 55%,#D97706)" },
+};
+function seedDesign(seed) {
+  let a = (Number(seed) || 1) >>> 0;
+  const rnd = () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const hue = Math.floor(rnd() * 360), hue2 = (hue + 40 + Math.floor(rnd() * 160)) % 360;
+  return `linear-gradient(${Math.floor(rnd() * 360)}deg, hsl(${hue} 60% 16%), hsl(${hue2} 65% 32%))`;
+}
+const JOIN_STEPS = [
+  { key: "craft", title: "حرفتك", hint: "المس أقمار حرفتك — واحداً أو أكثر" },
+  { key: "identity", title: "هويتك", hint: "اسمك ورقمك كما يراهما الزبائن" },
+  { key: "place", title: "مكانك", hint: "أين تعمل؟ بطاقتك تظهر بجانب بيوت منطقتك" },
+  { key: "seal", title: "ختمك", hint: "اختر تصميم بطاقتك وراجعها قبل النقش" },
+];
+
 export function JoinDiwanForm({ DC, onClose }) {
   const dark = DC?.isDark;
+  const [step, setStep] = useState(0);
   const [f, setF] = useState({ name: "", specialties: [], city_id: "", city: "",
     district_id: "", district: "", village_id: "", phone: "", whatsapp: "",
-    experience_years: "", tagline: "", description: "" });
+    experience_years: "", tagline: "", description: "",
+    card_theme: "emerald", card_seed: null });
   const [loc, setLoc] = useState({ cities: [], districts: [], villages: [] });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [stamped, setStamped] = useState(false);
   const [done, setDone] = useState(false);
   useEffect(() => { let on = true;
     Promise.all([
@@ -376,15 +402,21 @@ export function JoinDiwanForm({ DC, onClose }) {
     border: `1px solid rgba(201,162,39,.55)`, fontFamily: "inherit", fontSize: 14, outline: "none",
     background: dark ? "#0D1712" : "#FFFDF6", color: DC?.text || "#17251D" };
   const label = { display: "block", fontSize: 12.5, fontWeight: 900, marginBottom: 5, opacity: .85 };
+  const phone = f.phone.replace(/\D/g, "");
+  const whatsapp = f.whatsapp.replace(/\D/g, "") || phone;
+  const valid = [
+    () => f.specialties.length ? "" : "اختر حرفة واحدة على الأقل",
+    () => !f.name.trim() ? "اكتب اسمك"
+      : !/^09\d{8}$/.test(phone) ? "رقم الهاتف بصيغة سورية: 09xxxxxxxx"
+      : !/^09\d{8}$/.test(whatsapp) ? "رقم الواتساب بصيغة سورية: 09xxxxxxxx" : "",
+    () => f.city ? "" : "اختر مدينتك",
+    () => "",
+  ];
+  const next = () => { const e = valid[step](); if (e) { setError(e); return; }
+    setError(""); setStep(s => Math.min(3, s + 1)); };
+  const back = () => { setError(""); setStep(s => Math.max(0, s - 1)); };
   async function submit() {
     try {
-      const phone = f.phone.replace(/\D/g, "");
-      const whatsapp = f.whatsapp.replace(/\D/g, "") || phone;
-      if (!f.name.trim()) throw new Error("اكتب اسمك");
-      if (!f.specialties.length) throw new Error("اختر اختصاصاً واحداً على الأقل");
-      if (!f.city) throw new Error("اختر المدينة");
-      if (!/^09\d{8}$/.test(phone)) throw new Error("رقم الهاتف بصيغة سورية: 09xxxxxxxx");
-      if (!/^09\d{8}$/.test(whatsapp)) throw new Error("رقم الواتساب بصيغة سورية: 09xxxxxxxx");
       setBusy(true); setError("");
       const { data: existing } = await supabase.from("professionals")
         .select("id").eq("phone", phone).limit(1);
@@ -398,104 +430,237 @@ export function JoinDiwanForm({ DC, onClose }) {
         phone, whatsapp,
         experience_years: f.experience_years === "" ? null : Number(f.experience_years),
         tagline: f.tagline.trim() || null, description: f.description.trim() || null,
+        card_theme: f.card_theme, card_seed: f.card_seed,
         status: "pending", source: "self",
       });
       if (err) throw new Error(/duplicate|unique/i.test(err.message || "")
         ? "هذا الرقم مسجل في الديوان أصلاً — إن أردت تعديل بطاقتك تواصل مع الدعم"
         : "تعذر إرسال الطلب، حاول مجدداً");
-      setDone(true);
+      setStamped(true);
+      setTimeout(() => setDone(true), 1600);
     } catch (e) { setError(e.message || "تعذر إرسال الطلب"); }
     finally { setBusy(false); }
   }
+  // ختم يُنقش: نجمة ثمانية تمتلئ ذهبياً بمقدار المراحل المنجزة.
+  const progress = done || stamped ? 1 : step / 4;
+  const sealPts = [];
+  for (let i = 0; i < 16; i++) { const r = i % 2 ? 34 : 48, a = (Math.PI / 8) * i - Math.PI / 2;
+    sealPts.push(`${50 + r * Math.cos(a)},${50 + r * Math.sin(a)}`); }
+  const previewBg = f.card_seed != null ? seedDesign(f.card_seed)
+    : JOIN_THEMES[f.card_theme]?.bg;
+  const preview = (
+    <div style={{ position: "relative", borderRadius: 22, padding: 3, background: previewBg,
+      transition: "all .5s ease", transform: `scale(${0.94 + progress * 0.06})`,
+      boxShadow: "0 16px 38px rgba(6,57,43,.28)" }}>
+      <ProfessionalSealCard DC={DC} p={{ name: f.name || "اسمك هنا", specialties: f.specialties,
+        city: f.city, district: f.district, phone: f.phone, whatsapp: f.whatsapp || f.phone,
+        tagline: f.tagline, description: f.description,
+        experience_years: f.experience_years === "" ? null : Number(f.experience_years) }} />
+      {stamped && (
+        <div className="diwan-stamp" style={{ position: "absolute", inset: 0, display: "flex",
+          alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
+          <div style={{ border: `4px solid ${GOLD}`, color: dark ? GOLD2 : "#8A6D14",
+            borderRadius: 16, padding: "10px 22px", fontSize: 22, fontWeight: 900,
+            background: "rgba(247,241,223,.88)", transform: "rotate(-9deg)",
+            boxShadow: "0 10px 30px rgba(0,0,0,.25)" }}>⏳ بانتظار الاعتماد</div>
+        </div>)}
+    </div>);
   if (done) return (
-    <div style={{ textAlign: "center", padding: "30px 18px" }}>
-      <div style={{ display: "flex", justifyContent: "center" }}><SealStar size={76} /></div>
+    <div style={{ textAlign: "center", padding: "26px 14px" }}>
+      <div style={{ display: "flex", justifyContent: "center" }}><SealStar size={76} spin={18} /></div>
       <h3 style={{ fontSize: 21, fontWeight: 900, margin: "12px 0 6px" }}>وصل طلبك إلى الديوان ✅</h3>
       <p style={{ fontSize: 14, lineHeight: 1.9, opacity: .88 }}>
-        بطاقتك تظهر في ديوان الحرفة وبجانب إعلانات منطقتك بعد اعتماد الإدارة.
+        نُقش ختمك وبطاقتك بانتظار الاعتماد — تظهر في ديوان الحرفة وبجانب إعلانات منطقتك بعد اعتماد الإدارة.
       </p>
       <button onClick={onClose} style={{ border: "none", borderRadius: 14, padding: "11px 26px",
         cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 900, color: "#fff",
         background: `linear-gradient(135deg,${GREEN2},${GREEN})` }}>إغلاق</button>
     </div>);
   return (
-    <div>
-      <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))" }}>
-        <label style={label}>الاسم الكامل *
-          <input style={input} value={f.name} onChange={e => set("name", e.target.value)}
-            placeholder="مثال: أبو محمد الحلبي" /></label>
-        <label style={label}>رقم الهاتف *
-          <input style={input} dir="ltr" inputMode="tel" value={f.phone}
-            onChange={e => set("phone", e.target.value)} placeholder="09xxxxxxxx" /></label>
-        <label style={label}>واتساب (إن اختلف)
-          <input style={input} dir="ltr" inputMode="tel" value={f.whatsapp}
-            onChange={e => set("whatsapp", e.target.value)} placeholder="09xxxxxxxx" /></label>
-        <label style={label}>المدينة *
-          {loc.cities.length
-            ? <select style={input} value={f.city_id} onChange={e => {
-                const c = loc.cities.find(x => String(x.id) === e.target.value);
-                setF(x => ({ ...x, city_id: e.target.value, city: c?.name || "",
-                  district_id: "", district: "", village_id: "" })); }}>
-                <option value="">اختر المدينة…</option>
-                {loc.cities.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            : <input style={input} value={f.city} onChange={e => set("city", e.target.value)} />}</label>
-        <label style={label}>المنطقة / الحي
-          {districtsOf.length
-            ? <select style={input} value={f.district_id} onChange={e => {
-                const d = loc.districts.find(x => String(x.id) === e.target.value);
-                setF(x => ({ ...x, district_id: e.target.value, district: d?.name || "", village_id: "" })); }}>
-                <option value="">—</option>
-                {districtsOf.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
-            : <input style={input} value={f.district} onChange={e => set("district", e.target.value)}
-                placeholder="حيك أو منطقتك" />}</label>
-        {villagesOf.length > 0 && (
-          <label style={label}>قرية / حي فرعي
-            <select style={input} value={f.village_id} onChange={e => {
-              const v = loc.villages.find(x => String(x.id) === e.target.value);
-              setF(x => ({ ...x, village_id: e.target.value, district: v?.name || x.district })); }}>
-              <option value="">—</option>
-              {villagesOf.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-            </select></label>)}
-        <label style={label}>سنوات الخبرة
-          <input style={input} type="number" min="0" max="70" inputMode="numeric"
-            value={f.experience_years} onChange={e => set("experience_years", e.target.value)} /></label>
-        <label style={label}>شعار قصير على بطاقتك
-          <input style={input} value={f.tagline} maxLength={80}
-            onChange={e => set("tagline", e.target.value)} placeholder="مثال: خدمة سريعة وضمان سنة" /></label>
+    <div className="diwan-anim">
+      <style>{`
+        @keyframes diwan-stamp-in { 0% { opacity: 0; transform: scale(2.4) rotate(6deg); }
+          55% { opacity: 1; transform: scale(.94) rotate(-2deg); }
+          100% { opacity: 1; transform: scale(1) rotate(0); } }
+        .diwan-stamp { animation: diwan-stamp-in .55s cubic-bezier(.2,1.4,.3,1) both; }
+        @keyframes diwan-step-in { from { opacity: 0; transform: translateX(-18px); }
+          to { opacity: 1; transform: none; } }
+        .diwan-step { animation: diwan-step-in .4s ease both; }`}</style>
+      {/* تقدم النقش */}
+      <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 16 }}>
+        <svg width={64} height={64} viewBox="0 0 100 100" aria-hidden="true" style={{ flexShrink: 0 }}>
+          <defs><clipPath id="diwan-engrave">
+            <rect x="0" y={100 - progress * 100} width="100" height={progress * 100}
+              style={{ transition: "all .7s ease" }} /></clipPath></defs>
+          <polygon points={sealPts.join(" ")} fill="none"
+            stroke={dark ? "rgba(231,198,90,.35)" : "rgba(201,162,39,.4)"} strokeWidth="3" />
+          <polygon points={sealPts.join(" ")} fill={GOLD2} clipPath="url(#diwan-engrave)"
+            style={{ transition: "all .7s ease" }} />
+          <circle cx="50" cy="50" r="26" fill={GREEN} stroke={GOLD} strokeWidth="2" />
+          <text x="50" y="59" textAnchor="middle" fontSize="24" fontWeight="900" fill={GOLD2}>ح</text>
+        </svg>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 17, fontWeight: 900 }}>
+            رحلة نقش الختم — {JOIN_STEPS[step].title}
+            <span style={{ fontSize: 12, opacity: .65, fontWeight: 800 }}> ({step + 1} من 4)</span>
+          </div>
+          <div style={{ fontSize: 12.5, opacity: .8, fontWeight: 700, marginTop: 2 }}>
+            {JOIN_STEPS[step].hint}</div>
+          <div style={{ display: "flex", gap: 5, marginTop: 9 }}>
+            {JOIN_STEPS.map((s, i) => (
+              <button key={s.key} disabled={i > step} onClick={() => i < step && setStep(i)}
+                aria-label={s.title} style={{ flex: 1, height: 7, borderRadius: 99, border: "none",
+                  cursor: i < step ? "pointer" : "default", padding: 0,
+                  background: i <= step ? `linear-gradient(90deg,${GOLD2},${GOLD})`
+                    : (dark ? "rgba(231,198,90,.18)" : "rgba(201,162,39,.22)"),
+                  transition: "all .5s ease" }} />))}
+          </div>
+        </div>
       </div>
-      <div style={{ ...label, marginTop: 14 }}>اختصاصاتك * (اختر واحداً أو أكثر)</div>
-      <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-        {SPECIALTIES.map(s => (
-          <button key={s} onClick={() => toggleSpec(s)} style={{
-            border: `1px solid ${f.specialties.includes(s) ? GOLD : "rgba(201,162,39,.5)"}`,
-            borderRadius: 999, padding: "8px 14px", fontFamily: "inherit", fontSize: 13,
-            fontWeight: 900, cursor: "pointer",
-            background: f.specialties.includes(s) ? `linear-gradient(135deg,${GREEN2},${GREEN})` : (dark ? "#0D1712" : "#FFFDF6"),
-            color: f.specialties.includes(s) ? GOLD2 : (DC?.text || "#17251D") }}>
-            {SPEC_ICON[s]} {s}</button>))}
+
+      <div key={step} className="diwan-step">
+        {step === 0 && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "center",
+            padding: "8px 0 4px" }}>
+            {SPECIALTIES.map(s => {
+              const on = f.specialties.includes(s);
+              return (
+                <button key={s} onClick={() => toggleSpec(s)} aria-pressed={on} style={{
+                  width: on ? 86 : 76, height: on ? 86 : 76, borderRadius: "50%", cursor: "pointer",
+                  border: `2px solid ${on ? GOLD : "rgba(201,162,39,.5)"}`,
+                  background: on ? `linear-gradient(135deg,${GREEN2},${GREEN})`
+                    : (dark ? "#0D1712" : "#FFFDF6"),
+                  color: on ? GOLD2 : (DC?.text || "#17251D"), fontFamily: "inherit",
+                  display: "flex", flexDirection: "column", alignItems: "center",
+                  justifyContent: "center", gap: 2, lineHeight: 1.15, padding: 4,
+                  transition: "all .35s cubic-bezier(.34,1.5,.4,1)",
+                  boxShadow: on ? "0 12px 26px rgba(6,57,43,.4)" : "0 4px 12px rgba(6,57,43,.12)",
+                  animation: on ? "diwan-pulse 2.6s ease-in-out infinite" : undefined }}>
+                  <span style={{ fontSize: on ? 26 : 22 }}>{SPEC_ICON[s]}</span>
+                  <span style={{ fontSize: 10, fontWeight: 900 }}>{s}</span>
+                </button>); })}
+          </div>)}
+        {step === 1 && (
+          <div style={{ display: "grid", gap: 12 }}>
+            <label style={label}>الاسم الكامل *
+              <input style={input} value={f.name} onChange={e => set("name", e.target.value)}
+                placeholder="مثال: أبو محمد الحلبي" /></label>
+            <div style={{ display: "grid", gap: 12, gridTemplateColumns: "1fr 1fr" }}>
+              <label style={label}>رقم الهاتف *
+                <input style={input} dir="ltr" inputMode="tel" value={f.phone}
+                  onChange={e => set("phone", e.target.value)} placeholder="09xxxxxxxx" /></label>
+              <label style={label}>واتساب (إن اختلف)
+                <input style={input} dir="ltr" inputMode="tel" value={f.whatsapp}
+                  onChange={e => set("whatsapp", e.target.value)} placeholder="09xxxxxxxx" /></label>
+            </div>
+            <div style={{ display: "grid", gap: 12, gridTemplateColumns: "1fr 2fr" }}>
+              <label style={label}>سنوات الخبرة
+                <input style={input} type="number" min="0" max="70" inputMode="numeric"
+                  value={f.experience_years} onChange={e => set("experience_years", e.target.value)} /></label>
+              <label style={label}>شعار قصير على بطاقتك
+                <input style={input} value={f.tagline} maxLength={80}
+                  onChange={e => set("tagline", e.target.value)}
+                  placeholder="مثال: خدمة سريعة وضمان سنة" /></label>
+            </div>
+            <label style={label}>نبذة عن عملك
+              <textarea style={{ ...input, resize: "vertical" }} rows={3} maxLength={500}
+                value={f.description} onChange={e => set("description", e.target.value)}
+                placeholder="ماذا تقدم؟ أين تعمل؟ هل يوجد ضمان؟" /></label>
+          </div>)}
+        {step === 2 && (
+          <div style={{ display: "grid", gap: 12 }}>
+            <label style={label}>المدينة *
+              {loc.cities.length
+                ? <select style={input} value={f.city_id} onChange={e => {
+                    const c = loc.cities.find(x => String(x.id) === e.target.value);
+                    setF(x => ({ ...x, city_id: e.target.value, city: c?.name || "",
+                      district_id: "", district: "", village_id: "" })); }}>
+                    <option value="">اختر المدينة…</option>
+                    {loc.cities.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                : <input style={input} value={f.city} onChange={e => set("city", e.target.value)} />}</label>
+            <label style={label}>المنطقة / الحي
+              {districtsOf.length
+                ? <select style={input} value={f.district_id} onChange={e => {
+                    const d = loc.districts.find(x => String(x.id) === e.target.value);
+                    setF(x => ({ ...x, district_id: e.target.value, district: d?.name || "", village_id: "" })); }}>
+                    <option value="">—</option>
+                    {districtsOf.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                  </select>
+                : <input style={input} value={f.district} onChange={e => set("district", e.target.value)}
+                    placeholder="حيك أو منطقتك" />}</label>
+            {villagesOf.length > 0 && (
+              <label style={label}>قرية / حي فرعي
+                <select style={input} value={f.village_id} onChange={e => {
+                  const v = loc.villages.find(x => String(x.id) === e.target.value);
+                  setF(x => ({ ...x, village_id: e.target.value, district: v?.name || x.district })); }}>
+                  <option value="">—</option>
+                  {villagesOf.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+                </select></label>)}
+            <p style={{ fontSize: 12.5, opacity: .8, lineHeight: 1.9, margin: 0 }}>
+              📍 بطاقتك تظهر في قسم «جهّز بيتك» بجانب كل إعلان في منطقتك.
+            </p>
+          </div>)}
+        {step === 3 && (
+          <div>
+            <div style={{ ...label, marginBottom: 8 }}>تصميم بطاقتك</div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              {Object.entries(JOIN_THEMES).map(([k, t]) => (
+                <button key={k} title={t.label} aria-label={t.label}
+                  onClick={() => setF(x => ({ ...x, card_theme: k, card_seed: null }))}
+                  style={{ width: 46, height: 46, borderRadius: "50%", cursor: "pointer",
+                    background: t.bg, padding: 0,
+                    border: f.card_seed == null && f.card_theme === k
+                      ? `3px solid ${GOLD}` : "1px solid rgba(201,162,39,.5)",
+                    transition: "all .3s ease",
+                    transform: f.card_seed == null && f.card_theme === k ? "scale(1.15)" : "none" }} />))}
+              <button onClick={() => set("card_seed", Math.floor(Math.random() * 2147483646) + 1)}
+                style={{ border: `1px solid ${GOLD}`, borderRadius: 999, padding: "10px 18px",
+                  cursor: "pointer", fontFamily: "inherit", fontSize: 13.5, fontWeight: 900,
+                  background: f.card_seed != null ? `linear-gradient(135deg,${GOLD2},${GOLD})` : "transparent",
+                  color: f.card_seed != null ? GREEN : (dark ? GOLD2 : "#8A6D14") }}>
+                🎲 تصميم آخر</button>
+              {f.card_seed != null && (
+                <span style={{ fontSize: 11.5, opacity: .75, fontWeight: 800 }}>
+                  تصميمك الخاص #{f.card_seed}</span>)}
+            </div>
+            <div style={{ ...label, margin: "16px 0 8px" }}>راجع بطاقتك قبل النقش</div>
+            <div style={{ fontSize: 13, lineHeight: 2, fontWeight: 700, marginBottom: 10 }}>
+              {f.specialties.map(s => `${SPEC_ICON[s]} ${s}`).join(" · ")} — {f.name}
+              {" — "}{[f.district, f.city].filter(Boolean).join("، ")} — {phone}
+            </div>
+          </div>)}
       </div>
-      <label style={{ ...label, marginTop: 14 }}>نبذة عن عملك
-        <textarea style={{ ...input, resize: "vertical" }} rows={3} maxLength={500}
-          value={f.description} onChange={e => set("description", e.target.value)}
-          placeholder="ماذا تقدم؟ أين تعمل؟ هل يوجد ضمان؟" /></label>
-      <div style={{ ...label, marginTop: 16 }}>معاينة بطاقتك في الديوان</div>
-      <ProfessionalSealCard DC={DC} p={{ name: f.name || "اسمك هنا", specialties: f.specialties,
-        city: f.city, district: f.district, phone: f.phone, whatsapp: f.whatsapp || f.phone,
-        tagline: f.tagline, description: f.description,
-        experience_years: f.experience_years === "" ? null : Number(f.experience_years) }} />
+
+      <div style={{ ...label, margin: "18px 0 8px" }}>
+        بطاقتك تُنقش… {Math.round(progress * 100)}٪</div>
+      {preview}
       {error && <div style={{ background: "#FEF2F2", border: "1px solid #FECACA", borderRadius: 12,
         padding: 11, marginTop: 14, fontSize: 13.5, fontWeight: 800, color: "#991B1B" }}>❌ {error}</div>}
       <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
-        <button disabled={busy} onClick={submit} style={{ flex: 1, border: "none", borderRadius: 14,
-          padding: "13px", cursor: busy ? "wait" : "pointer", fontFamily: "inherit", fontSize: 15,
-          fontWeight: 900, color: GREEN, background: `linear-gradient(135deg,${GOLD2},${GOLD})`,
-          opacity: busy ? .7 : 1 }}>
-          {busy ? "جارٍ إرسال طلبك…" : "🪪 أرسل طلب الانضمام"}</button>
-        <button onClick={onClose} style={{ border: `1px solid rgba(201,162,39,.6)`, borderRadius: 14,
-          padding: "13px 20px", cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 900,
-          background: "transparent", color: DC?.text || "#17251D" }}>إلغاء</button>
+        {step > 0 && (
+          <button onClick={back} disabled={busy || stamped}
+            style={{ border: `1px solid rgba(201,162,39,.6)`, borderRadius: 14,
+              padding: "13px 20px", cursor: "pointer", fontFamily: "inherit", fontSize: 14,
+              fontWeight: 900, background: "transparent", color: DC?.text || "#17251D" }}>
+            ⟲ رجوع</button>)}
+        {step < 3
+          ? <button onClick={next} style={{ flex: 1, border: "none", borderRadius: 14,
+              padding: "13px", cursor: "pointer", fontFamily: "inherit", fontSize: 15,
+              fontWeight: 900, color: GREEN,
+              background: `linear-gradient(135deg,${GOLD2},${GOLD})` }}>
+              التالي: {JOIN_STEPS[step + 1].title} ‹</button>
+          : <button disabled={busy || stamped} onClick={submit}
+              style={{ flex: 1, border: "none", borderRadius: 14, padding: "13px",
+                cursor: busy ? "wait" : "pointer", fontFamily: "inherit", fontSize: 15,
+                fontWeight: 900, color: "#fff", opacity: busy ? .7 : 1,
+                background: `linear-gradient(135deg,${GREEN2},${GREEN})`,
+                animation: stamped ? undefined : "diwan-pulse 2.6s ease-in-out infinite" }}>
+              {stamped ? "نُقش ختمك ✅" : busy ? "جارٍ نقش ختمك…" : "🪪 انقش ختمي وأرسل الطلب"}</button>}
+        <button onClick={onClose} disabled={busy}
+          style={{ border: "none", borderRadius: 14, padding: "13px 16px", cursor: "pointer",
+            fontFamily: "inherit", fontSize: 14, fontWeight: 800, background: "transparent",
+            color: DC?.text || "#17251D", opacity: .75 }}>إلغاء</button>
       </div>
       <p style={{ fontSize: 12, opacity: .75, lineHeight: 1.8, marginTop: 10 }}>
         يظهر طلبك في الديوان بعد اعتماد الإدارة، ورقمك يظهر للزبائن للاتصال والواتساب.
