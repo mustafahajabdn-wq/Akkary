@@ -9,6 +9,8 @@ import {
 import {
   proGallery, galleryPayload, galleryPayloadLegacy,
 } from "../../shared/services/professionalGallery.js";
+import { resolveProLocation }
+  from "../../shared/services/professionalLocation.js";
 
 // المهنيون — حِرفتي العام (مصطفى 2027-01-01): المعتمد يظهر عاماً
 // في /professionals وبجانب إعلانات منطقته. كرت عمل احترافي
@@ -17,11 +19,11 @@ import {
 const STATUS = { pending: "⏳ بانتظار الاعتماد", approved: "✅ معتمد", hidden: "🙈 مخفي" };
 const SOURCE = { admin: "إدارة", self: "ذاتي", import: "استيراد" };
 const THEMES = {
-  emerald: { label:"زمردي", bg:"linear-gradient(135deg,#064E3B,#0F766E 55%,#14B8A6)", accent:"#F59E0B", chip:"rgba(255,255,255,.16)" },
-  navy:    { label:"كحلي",  bg:"linear-gradient(135deg,#0B1F3A,#1E3A5F 55%,#2563EB)", accent:"#38BDF8", chip:"rgba(255,255,255,.14)" },
-  burgundy:{ label:"عنابي", bg:"linear-gradient(135deg,#3B0A1E,#7F1D3D 55%,#BE3455)", accent:"#FBBF24", chip:"rgba(255,255,255,.15)" },
-  graphite:{ label:"غرافيت",bg:"linear-gradient(135deg,#111827,#374151 55%,#6B7280)", accent:"#F59E0B", chip:"rgba(255,255,255,.14)" },
-  sand:    { label:"رملي",  bg:"linear-gradient(135deg,#78350F,#B45309 55%,#D97706)", accent:"#FEF3C7", chip:"rgba(255,255,255,.18)" },
+  emerald: { label:"زمردي", bg:"linear-gradient(135deg,#064E3B,#0F766E 55%,#14B8A6)", stops:["#064E3B","#14B8A6"], accent:"#F59E0B", chip:"rgba(255,255,255,.16)" },
+  navy:    { label:"كحلي",  bg:"linear-gradient(135deg,#0B1F3A,#1E3A5F 55%,#2563EB)", stops:["#0B1F3A","#2563EB"], accent:"#38BDF8", chip:"rgba(255,255,255,.14)" },
+  burgundy:{ label:"عنابي", bg:"linear-gradient(135deg,#3B0A1E,#7F1D3D 55%,#BE3455)", stops:["#3B0A1E","#BE3455"], accent:"#FBBF24", chip:"rgba(255,255,255,.15)" },
+  graphite:{ label:"غرافيت",bg:"linear-gradient(135deg,#111827,#374151 55%,#6B7280)", stops:["#111827","#6B7280"], accent:"#F59E0B", chip:"rgba(255,255,255,.14)" },
+  sand:    { label:"رملي",  bg:"linear-gradient(135deg,#78350F,#B45309 55%,#D97706)", stops:["#78350F","#D97706"], accent:"#FEF3C7", chip:"rgba(255,255,255,.18)" },
 };
 
 // مولّد تصاميم لا نهائي: بذرة واحدة تولّد تركيبة كاملة (ألوان، زاوية،
@@ -56,8 +58,17 @@ export function cardDesign(seed) {
     decoY: Math.floor(rnd() * 160) - 80,
   };
 }
-const THEME_SEED = { emerald: 101, navy: 202, burgundy: 303, graphite: 404, sand: 505 };
-const designOf = p => cardDesign(p.card_seed ?? THEME_SEED[p.card_theme] ?? 101);
+// بلا بذرة: التصميم هو لون الاختيار نفسه حرفياً، فيطابق إطار
+// اللون المحدد الكرت المعروض. بالبذرة: تركيبة «تصميم آخر»
+// المولّدة، ولا لون محدداً عندها.
+const designOf = p => {
+  if (p.card_seed != null) return cardDesign(p.card_seed);
+  const t = THEMES[p.card_theme] || THEMES.emerald;
+  return { bg:t.bg, stops:t.stops, accent:t.accent, fg:"#fff",
+    chip:t.chip, pattern:"none", radius:18, avatarRadius:"50%",
+    font:"inherit", nameWeight:900, letterSpacing:0,
+    accentBar:false, decoSize:140, decoX:0, decoY:0 };
+};
 const newSeed = () => Math.floor(Math.random() * 2147483646) + 1;
 function Pattern({ d }) {
   const c = d.accent, base = { position:"absolute", inset:0, pointerEvents:"none" };
@@ -183,7 +194,8 @@ export default function AdminProfessionalsPage({ DC }) {
   function pickDistrict(id){ const d=loc.districts.find(x=>String(x.id)===String(id));
     setEditing(f=>({...f,district_id:id,district:d?.name||"",village_id:""})); }
   function pickVillage(id){ const v=loc.villages.find(x=>String(x.id)===String(id));
-    setEditing(f=>({...f,village_id:id,district:v?.name||f.district})); }
+    const d=loc.districts.find(x=>String(x.id)===String(editing?.district_id));
+    setEditing(f=>({...f,village_id:id,district:v?.name||d?.name||f.district})); }
   function pickAccount(id){ const a=accounts.find(x=>String(x.id)===String(id));
     // الاسم نفسه: عند الربط يأخذ اسم الحساب وصورته، لا اسم ثانٍ.
     setEditing(f=>({...f,user_id:id,name:a?a.name:f.name,photo_url:f.photo_url||a?.avatar_url||""})); }
@@ -318,31 +330,34 @@ export default function AdminProfessionalsPage({ DC }) {
             {field("الهاتف 09…",textIn("phone",{inputMode:"tel",dir:"ltr"}))}
             {field("واتساب (إن اختلف)",textIn("whatsapp",{inputMode:"tel",dir:"ltr"}))}
             {field("شعار قصير على الكرت",textIn("tagline",{placeholder:"مثال: خدمة سريعة وضمان سنة"}))}
-            {field("رابط الصورة",textIn("photo_url",{dir:"ltr"}))}
+            {field("صورة شخصية للكرت المصمم (رابط)",textIn("photo_url",{dir:"ltr"}))}
             {field("الحالة",<select value={editing.status} onChange={e=>set("status",e.target.value)} style={{...input,marginTop:4}}>{Object.entries(STATUS).map(([v,t])=><option key={v} value={v}>{t}</option>)}</select>)}
             {field("المصدر",<select value={editing.source} onChange={e=>set("source",e.target.value)} style={{...input,marginTop:4}}>{Object.entries(SOURCE).map(([v,t])=><option key={v} value={v}>{t}</option>)}</select>)}
           </div>
           <div style={{...label,marginTop:12}}>الاختصاصات *</div>
           <div style={{display:"flex",gap:6,flexWrap:"nowrap",overflowX:"auto",paddingBottom:4,scrollbarWidth:"none",marginTop:6}}>{SPECIALTIES.map(s=>
             <button key={s} onClick={()=>toggleSpec(s)} style={{border:`1px solid ${border}`,borderRadius:999,padding:"6px 12px",fontFamily:"inherit",fontSize:12,fontWeight:800,cursor:"pointer",flexShrink:0,whiteSpace:"nowrap",background:editing.specialties.includes(s)?"#0F766E":bg,color:editing.specialties.includes(s)?"#fff":text}}>{SPEC_ICON[s]} {s}</button>)}</div>
-          {editing.specialties.includes(OTHER_SPECIALTY)&&
-            <input value={editing.custom_specialty??""} maxLength={60}
+          {editing.specialties.includes(OTHER_SPECIALTY)&&<>
+            <div style={{...label,marginTop:10}}>اكتب حرفته *</div>
+            <input value={editing.custom_specialty??""} maxLength={60} autoFocus
               onChange={e=>set("custom_specialty",e.target.value)}
               placeholder="اكتب حرفته — مثال: حداد أبواب، عزل أسطح"
-              style={{...input,marginTop:8}}/>}
-          {(editing.gallery||[]).length>0&&<div style={{marginTop:10}}>
-            <div style={label}>📷 صوره ({(editing.gallery||[]).length}) — الأولى الواجهة، و✕ يحذف وتُحفظ مع الكرت</div>
+              style={{...input,marginTop:4}}/></>}
+          <div style={{marginTop:12}}>
+            <div style={label}>📷 صوري ({(editing.gallery||[]).length}/10) — الأولى الواجهة، اضغط صورة لتكون الواجهة، و✕ يحذف وتُحفظ مع الكرت</div>
+            {(editing.gallery||[]).length===0&&<div style={{fontSize:12,color:muted,marginTop:4}}>لا صور بعد — يضيفها المهني من «كرتي».</div>}
             <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:6}}>
               {(editing.gallery||[]).map((x,i)=><div key={x.url+i} style={{position:"relative"}}>
-                <a href={x.url} target="_blank" rel="noreferrer">
-                  <img src={x.url} alt={x.card?"صورة كرته":""} style={{width:64,height:64,objectFit:x.card?"contain":"cover",background:"#F9EEF2",borderRadius:10,border:`1px solid ${border}`}}/></a>
+                <button type="button" title="اجعلها الواجهة" onClick={()=>set("gallery",[x,...(editing.gallery||[]).filter((_,j)=>j!==i)])}
+                  style={{border:"none",background:"none",padding:0,cursor:"pointer",display:"block"}}>
+                  <img src={x.url} alt={x.card?"صورة كرته":""} style={{width:64,height:64,objectFit:x.card?"contain":"cover",background:"#F9EEF2",borderRadius:10,border:`1px solid ${border}`,display:"block"}}/></button>
                 {x.card&&<span style={{position:"absolute",top:3,insetInlineStart:3,background:"#7A1F3D",color:"#fff",borderRadius:999,fontSize:9,fontWeight:900,padding:"1px 6px"}}>🪪 كرت</span>}
                 {i===0&&<span style={{position:"absolute",bottom:0,right:0,left:0,textAlign:"center",background:"#7A1F3D",color:"#fff",fontSize:9,fontWeight:900,padding:"1px 0",borderRadius:"0 0 10px 10px"}}>الواجهة</span>}
                 <button aria-label="حذف الصورة" onClick={()=>set("gallery",(editing.gallery||[]).filter((_,j)=>j!==i))}
                   style={{position:"absolute",top:-6,insetInlineEnd:-6,width:22,height:22,borderRadius:"50%",
                   border:"none",background:"#DC2626",color:"#fff",fontSize:12,fontWeight:900,cursor:"pointer"}}>✕</button>
               </div>)}
-            </div></div>}
+            </div></div>
           <div style={{marginTop:10}}>{field("وصف قصير",<textarea value={editing.description} onChange={e=>set("description",e.target.value)} rows={2} style={{...input,marginTop:4,resize:"vertical"}}/>)}</div>
         </div>
         <div>
@@ -367,7 +382,7 @@ export default function AdminProfessionalsPage({ DC }) {
       <div key={r.id} style={{border:`1px solid ${border}`,borderRadius:12,padding:12,background:bg}}>
         <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}>
           <div style={{flex:"1 1 220px"}}><b>{r.name}</b> <span style={{fontSize:12}}>{STATUS[r.status]||r.status}</span>
-            {r.status==="pending"&&r.source==="self"&&<span style={{fontSize:11,fontWeight:900,background:"#FEF3C7",color:"#92400E",borderRadius:999,padding:"2px 9px",marginInlineStart:6}}>🆕 طلب انضمام جديد</span>}
+            {r.status==="pending"&&r.source==="self"&&<span style={{display:"inline-block",whiteSpace:"nowrap",fontSize:11,fontWeight:900,background:"#FEF3C7",color:"#92400E",borderRadius:999,padding:"2px 9px",marginInlineStart:6}}>🆕 طلب انضمام جديد</span>}
             <div style={{fontSize:12,color:muted,marginTop:3}}>{proSpecialties(r).join(" · ")} — {r.city}{r.district?` / ${r.district}`:""}{r.phone?` — ${r.phone}`:""} — {SOURCE[r.source]||r.source}{r.user_id?" — 👤 مرتبط بحساب":""}</div>
             {r.description&&<div style={{fontSize:12,marginTop:3}}>{r.description}</div>}
             {proGallery(r).length>0&&<div style={{fontSize:12,marginTop:3}}>📷 صوره: {proGallery(r).length}{proGallery(r).some(x=>x.card)?" · 🪪 كرته بينها":""}</div>}
@@ -384,7 +399,7 @@ export default function AdminProfessionalsPage({ DC }) {
           <button style={btn(false)} onClick={()=>downloadCard(r)}>⬇️</button>
           <button style={btn(false)} onClick={()=>{setEditing({...blank(),...r,specialties:specialtiesForForm(r),custom_specialty:customSpecialtyOf(r),district:r.district||"",phone:r.phone||"",whatsapp:r.whatsapp||"",
             description:r.description||"",tagline:r.tagline||"",experience_years:r.experience_years??"",card_theme:r.card_theme||"emerald",card_seed:r.card_seed??null,
-            photo_url:r.photo_url||"",gallery:proGallery(r),user_id:r.user_id||"",city_id:r.city_id??"",district_id:r.district_id??"",village_id:r.village_id??""});setAcctQ("");}}>✏️</button>
+            photo_url:r.photo_url||"",gallery:proGallery(r),user_id:r.user_id||"",...resolveProLocation(r,loc)});setAcctQ("");}}>✏️</button>
           <button style={btn(false)} onClick={()=>remove(r)}>🗑️</button>
         </div>
         {previewId===r.id&&<div style={{maxWidth:520,marginTop:12}}><ProfessionalCard p={r} /></div>}
