@@ -3,8 +3,9 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { C } from "../../shared/constants/colors.js";
 import { DS } from "./DetailPage.styles.js";
 import {
-  PRO, SPEC_ICON, fetchProfessional, intlNumber, waLink,
+  PRO, SPEC_ICON, fetchProfessional, intlNumber, waLink, proPhotos,
 } from "../components/ProfessionalsDiwan.jsx";
+import { ImageGallery } from "../../shared/components/common/ImageGallery.jsx";
 
 // تفاصيل المهني بنفس شكل صفحة تفاصيل الإعلان العادية تماماً:
 // صورة علوية وزر رجوع ومشاركة، تبويبا التفاصيل/الوصف، جدول معلومات،
@@ -63,12 +64,15 @@ export default function ProfessionalDetailPage({ DC }) {
   const pro = DC.isDark ? PRO.darkMain : PRO.main;
   const proSoft = DC.isDark ? PRO.darkSoft : PRO.soft;
   const phoneLabel = p.phone || p.whatsapp || "";
+  const photos = proPhotos(p);
+  const gallery = photos.length ? photos : (p.photo_url ? [p.photo_url] : []);
   const rows = [
     ["الاسم", p.name],
     ["الاختصاصات", specs.map(s => `${SPEC_ICON[s] || "🛠️"} ${s}`).join(" · ") || "حرفة"],
     ["المدينة", p.city],
     ["المنطقة / الحي", p.district],
     ["الشعار", p.tagline],
+    ["صور أعماله", photos.length ? `📷 ${photos.length}` : ""],
     ["الحالة", "🪪 مهني معتمد في حِرفتي"],
   ].filter(([, v]) => v);
 
@@ -94,9 +98,8 @@ export default function ProfessionalDetailPage({ DC }) {
       <div style={DS.scrollContent}>
         {/* الصورة العلوية كما في الإعلان */}
         <div style={DS.heroShell}>
-          {p.photo_url ? (
-            <img src={p.photo_url} alt={p.name}
-              style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          {gallery.length ? (
+            <ImageGallery images={gallery} />
           ) : (
             <div style={{ ...DS.heroFallback,
               background: `linear-gradient(135deg,${PRO.main},#4A1226)`,
