@@ -5,7 +5,7 @@ import {
 } from "../components/ProfessionalsDiwan.jsx";
 import { supabase } from "../../shared/services/supabaseClient.js";
 
-// ديوان الحرفة — صفحة المهنيين العامة بتصميم الموقع الأساسي البسيط:
+// حِرفتي — صفحة المهنيين العامة بتصميم الموقع الأساسي البسيط:
 // ترويسة خضراء كالرئيسية، بحث، شرائح اختصاصات، وبطاقات كبطاقات الإعلانات.
 const norm = v => String(v ?? "").replace(/[ً-ٰٟ]/g, "").replace(/ة/g, "ه")
   .replace(/ى/g, "ي").trim().toLowerCase();
@@ -74,7 +74,7 @@ export default function ProfessionalsPage({ DC, user }) {
         background: dark ? "linear-gradient(160deg,#16241B,#1E3327)" : (DC?.primary || "#0B5C43"),
         padding: "28px 20px 24px", textAlign: "center", color: "#fff" }}>
         <h1 style={{ margin: 0, fontSize: 26, fontWeight: 900 }}>
-          ديوان الحرفة
+          حِرفتي
         </h1>
         <p style={{ margin: "8px 0 0", fontSize: 13.5, lineHeight: 1.9,
           color: "rgba(255,255,255,0.85)" }}>
@@ -167,7 +167,7 @@ export default function ProfessionalsPage({ DC, user }) {
             border: `1px solid ${DC?.border || "#E6EDE8"}`,
             boxShadow: dark ? "none" : "0 2px 10px rgba(0,0,0,0.06)" }}>
             <h2 style={{ margin: "0 0 4px", fontSize: 17, fontWeight: 900 }}>
-              انضم إلى ديوان الحرفة</h2>
+              انضم إلى حِرفتي</h2>
             <div style={{ fontSize: 12.5, color: DC?.text3 || "#6B7A70", marginBottom: 14 }}>
               املأ بياناتك، وتظهر بطاقتك بعد اعتماد الإدارة
             </div>
