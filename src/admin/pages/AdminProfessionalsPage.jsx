@@ -142,7 +142,7 @@ export default function AdminProfessionalsPage({ DC }) {
   const [editing,setEditing]=React.useState(null); const [saving,setSaving]=React.useState(false);
   const [loc,setLoc]=React.useState({cities:[],districts:[],villages:[]});
   const [accounts,setAccounts]=React.useState([]); const [acctQ,setAcctQ]=React.useState("");
-  const [previewId,setPreviewId]=React.useState(null);
+  const [previewId,setPreviewId]=React.useState(null); const [actingId,setActingId]=React.useState(null);
   const border=DC?.border||"#DDE8E1", bg=DC?.white||"#fff", text=DC?.text||"#17251D", muted=DC?.text3||"#64748B";
   const input={width:"100%",boxSizing:"border-box",borderRadius:10,padding:"9px 10px",border:`1px solid ${border}`,background:bg,color:text,fontFamily:"inherit",fontSize:13,outline:"none"};
   const label={display:"block",fontSize:12,fontWeight:800,color:muted};
@@ -199,6 +199,26 @@ export default function AdminProfessionalsPage({ DC }) {
   async function remove(r){if(!window.confirm(`حذف كرت «${r.name}» نهائياً؟`))return;
     try{await adminDelete(`/rest/v1/professionals?id=eq.${r.id}`);setRows(rs=>rs.filter(x=>x.id!==r.id));setNotice(`حُذف «${r.name}»`);}
     catch(e){setError(e?.message||"تعذر الحذف");}}
+  // موافقة/إخفاء مباشرة من القائمة بلا فتح التعديل وتغيير الحالة يدوياً.
+  async function decide(r,next){
+    const q=next==="approved"
+      ? `الموافقة على «${r.name}»؟ تظهر بطاقته فوراً في ديوان الحرفة وبجانب إعلانات منطقته.`
+      : `إخفاء/رفض طلب «${r.name}»؟ لن تظهر بطاقته للعامة.`;
+    if(!window.confirm(q))return;
+    setActingId(r.id);setError("");
+    try{
+      const saved=await adminPatch(`/rest/v1/professionals?id=eq.${r.id}`,
+        {status:next,updated_at:new Date().toISOString()},
+        {prefer:"return=representation",responseType:"json"});
+      const row=Array.isArray(saved)?saved[0]:saved;
+      if(!row?.id) throw new Error("لم يؤكد الخادم التحديث");
+      setRows(rs=>rs.map(x=>x.id===row.id?row:x));
+      setNotice(next==="approved"
+        ? `✅ اعتُمد «${row.name}» — ظاهر الآن في ديوان الحرفة العام`
+        : `🙈 أُخفي طلب «${row.name}» — لا يظهر للعامة`);
+    }catch(e){setError(e?.message||"تعذر تحديث الحالة");}
+    finally{setActingId(null);}
+  }
   const field=(t,n)=><label style={label}>{t}{n}</label>;
   const textIn=(k,p={})=><input value={editing[k]??""} onChange={e=>set(k,e.target.value)} style={{...input,marginTop:4}} {...p}/>;
   const acctMatches = acctQ.trim() ? accounts.filter(a=>norm(a.name).includes(norm(acctQ))||String(a.phone||"").includes(acctQ.trim())).slice(0,8) : [];
@@ -280,6 +300,14 @@ export default function AdminProfessionalsPage({ DC }) {
             {r.status==="pending"&&r.source==="self"&&<span style={{fontSize:11,fontWeight:900,background:"#FEF3C7",color:"#92400E",borderRadius:999,padding:"2px 9px",marginInlineStart:6}}>🆕 طلب انضمام جديد</span>}
             <div style={{fontSize:12,color:muted,marginTop:3}}>{(r.specialties||[]).join(" · ")} — {r.city}{r.district?` / ${r.district}`:""}{r.phone?` — ${r.phone}`:""} — {SOURCE[r.source]||r.source}{r.user_id?" — 👤 مرتبط بحساب":""}</div>
             {r.description&&<div style={{fontSize:12,marginTop:3}}>{r.description}</div>}</div>
+          {r.status==="pending"&&<>
+            <button disabled={actingId===r.id} onClick={()=>decide(r,"approved")}
+              style={{border:"none",borderRadius:10,padding:"9px 16px",fontFamily:"inherit",fontSize:13,fontWeight:900,cursor:"pointer",background:"#16A34A",color:"#fff",opacity:actingId===r.id?.6:1}}>
+              {actingId===r.id?"…":"✅ موافقة"}</button>
+            <button disabled={actingId===r.id} onClick={()=>decide(r,"hidden")}
+              style={{border:`1px solid ${border}`,borderRadius:10,padding:"9px 14px",fontFamily:"inherit",fontSize:13,fontWeight:900,cursor:"pointer",background:bg,color:"#DC2626",opacity:actingId===r.id?.6:1}}>
+              🙈 إخفاء/رفض</button>
+          </>}
           <button style={btn(false)} onClick={()=>setPreviewId(previewId===r.id?null:r.id)}>🪪 الكرت</button>
           <button style={btn(false)} onClick={()=>downloadCard(r)}>⬇️</button>
           <button style={btn(false)} onClick={()=>{setEditing({...blank(),...r,district:r.district||"",phone:r.phone||"",whatsapp:r.whatsapp||"",
