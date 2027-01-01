@@ -202,3 +202,160 @@ export function CraftsmenSection({ item, DC }) {
     </section>
   );
 }
+
+// نموذج انضمام ذاتي: يدخل pending بمصدر self، ويظهر بعد اعتماد الإدارة.
+export function JoinDiwanForm({ DC, onClose }) {
+  const dark = DC?.isDark;
+  const [f, setF] = useState({ name: "", specialties: [], city_id: "", city: "",
+    district_id: "", district: "", village_id: "", phone: "", whatsapp: "",
+    experience_years: "", tagline: "", description: "" });
+  const [loc, setLoc] = useState({ cities: [], districts: [], villages: [] });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState(false);
+  useEffect(() => { let on = true;
+    Promise.all([
+      supabase.from("cities").select("id,name").order("name").limit(100),
+      supabase.from("districts").select("id,name,city_id").order("name").limit(1000),
+      supabase.from("villages").select("id,name,district_id").order("name").limit(5000),
+    ]).then(([c, d, v]) => { if (on) setLoc({
+      cities: c.data || [], districts: d.data || [], villages: v.data || [] }); })
+      .catch(() => {});
+    return () => { on = false; };
+  }, []);
+  const set = (k, v) => setF(x => ({ ...x, [k]: v }));
+  const toggleSpec = s => setF(x => ({ ...x,
+    specialties: x.specialties.includes(s) ? x.specialties.filter(y => y !== s) : [...x.specialties, s] }));
+  const districtsOf = f.city_id ? loc.districts.filter(d => String(d.city_id) === String(f.city_id)) : [];
+  const villagesOf = f.district_id ? loc.villages.filter(v => String(v.district_id) === String(f.district_id)) : [];
+  const input = { width: "100%", boxSizing: "border-box", borderRadius: 12, padding: "11px 13px",
+    border: `1px solid rgba(201,162,39,.55)`, fontFamily: "inherit", fontSize: 14, outline: "none",
+    background: dark ? "#0D1712" : "#FFFDF6", color: DC?.text || "#17251D" };
+  const label = { display: "block", fontSize: 12.5, fontWeight: 900, marginBottom: 5, opacity: .85 };
+  async function submit() {
+    try {
+      const phone = f.phone.replace(/\D/g, "");
+      const whatsapp = f.whatsapp.replace(/\D/g, "") || phone;
+      if (!f.name.trim()) throw new Error("اكتب اسمك");
+      if (!f.specialties.length) throw new Error("اختر اختصاصاً واحداً على الأقل");
+      if (!f.city) throw new Error("اختر المدينة");
+      if (!/^09\d{8}$/.test(phone)) throw new Error("رقم الهاتف بصيغة سورية: 09xxxxxxxx");
+      if (!/^09\d{8}$/.test(whatsapp)) throw new Error("رقم الواتساب بصيغة سورية: 09xxxxxxxx");
+      setBusy(true); setError("");
+      const { data: existing } = await supabase.from("professionals")
+        .select("id").eq("phone", phone).limit(1);
+      if (existing?.length) throw new Error("هذا الرقم مسجل في الديوان أصلاً — إن أردت تعديل بطاقتك تواصل مع الدعم");
+      const { error: err } = await supabase.from("professionals").insert({
+        name: f.name.trim(), specialties: f.specialties, city: f.city,
+        district: f.district || null,
+        city_id: f.city_id ? Number(f.city_id) : null,
+        district_id: f.district_id ? Number(f.district_id) : null,
+        village_id: f.village_id ? Number(f.village_id) : null,
+        phone, whatsapp,
+        experience_years: f.experience_years === "" ? null : Number(f.experience_years),
+        tagline: f.tagline.trim() || null, description: f.description.trim() || null,
+        status: "pending", source: "self",
+      });
+      if (err) throw new Error(/duplicate|unique/i.test(err.message || "")
+        ? "هذا الرقم مسجل في الديوان أصلاً — إن أردت تعديل بطاقتك تواصل مع الدعم"
+        : "تعذر إرسال الطلب، حاول مجدداً");
+      setDone(true);
+    } catch (e) { setError(e.message || "تعذر إرسال الطلب"); }
+    finally { setBusy(false); }
+  }
+  if (done) return (
+    <div style={{ textAlign: "center", padding: "30px 18px" }}>
+      <div style={{ display: "flex", justifyContent: "center" }}><SealStar size={76} /></div>
+      <h3 style={{ fontSize: 21, fontWeight: 900, margin: "12px 0 6px" }}>وصل طلبك إلى الديوان ✅</h3>
+      <p style={{ fontSize: 14, lineHeight: 1.9, opacity: .88 }}>
+        بطاقتك تظهر في ديوان الحرفة وبجانب إعلانات منطقتك بعد اعتماد الإدارة.
+      </p>
+      <button onClick={onClose} style={{ border: "none", borderRadius: 14, padding: "11px 26px",
+        cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 900, color: "#fff",
+        background: `linear-gradient(135deg,${GREEN2},${GREEN})` }}>إغلاق</button>
+    </div>);
+  return (
+    <div>
+      <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))" }}>
+        <label style={label}>الاسم الكامل *
+          <input style={input} value={f.name} onChange={e => set("name", e.target.value)}
+            placeholder="مثال: أبو محمد الحلبي" /></label>
+        <label style={label}>رقم الهاتف *
+          <input style={input} dir="ltr" inputMode="tel" value={f.phone}
+            onChange={e => set("phone", e.target.value)} placeholder="09xxxxxxxx" /></label>
+        <label style={label}>واتساب (إن اختلف)
+          <input style={input} dir="ltr" inputMode="tel" value={f.whatsapp}
+            onChange={e => set("whatsapp", e.target.value)} placeholder="09xxxxxxxx" /></label>
+        <label style={label}>المدينة *
+          {loc.cities.length
+            ? <select style={input} value={f.city_id} onChange={e => {
+                const c = loc.cities.find(x => String(x.id) === e.target.value);
+                setF(x => ({ ...x, city_id: e.target.value, city: c?.name || "",
+                  district_id: "", district: "", village_id: "" })); }}>
+                <option value="">اختر المدينة…</option>
+                {loc.cities.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            : <input style={input} value={f.city} onChange={e => set("city", e.target.value)} />}</label>
+        <label style={label}>المنطقة / الحي
+          {districtsOf.length
+            ? <select style={input} value={f.district_id} onChange={e => {
+                const d = loc.districts.find(x => String(x.id) === e.target.value);
+                setF(x => ({ ...x, district_id: e.target.value, district: d?.name || "", village_id: "" })); }}>
+                <option value="">—</option>
+                {districtsOf.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            : <input style={input} value={f.district} onChange={e => set("district", e.target.value)}
+                placeholder="حيك أو منطقتك" />}</label>
+        {villagesOf.length > 0 && (
+          <label style={label}>قرية / حي فرعي
+            <select style={input} value={f.village_id} onChange={e => {
+              const v = loc.villages.find(x => String(x.id) === e.target.value);
+              setF(x => ({ ...x, village_id: e.target.value, district: v?.name || x.district })); }}>
+              <option value="">—</option>
+              {villagesOf.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+            </select></label>)}
+        <label style={label}>سنوات الخبرة
+          <input style={input} type="number" min="0" max="70" inputMode="numeric"
+            value={f.experience_years} onChange={e => set("experience_years", e.target.value)} /></label>
+        <label style={label}>شعار قصير على بطاقتك
+          <input style={input} value={f.tagline} maxLength={80}
+            onChange={e => set("tagline", e.target.value)} placeholder="مثال: خدمة سريعة وضمان سنة" /></label>
+      </div>
+      <div style={{ ...label, marginTop: 14 }}>اختصاصاتك * (اختر واحداً أو أكثر)</div>
+      <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
+        {SPECIALTIES.map(s => (
+          <button key={s} onClick={() => toggleSpec(s)} style={{
+            border: `1px solid ${f.specialties.includes(s) ? GOLD : "rgba(201,162,39,.5)"}`,
+            borderRadius: 999, padding: "8px 14px", fontFamily: "inherit", fontSize: 13,
+            fontWeight: 900, cursor: "pointer",
+            background: f.specialties.includes(s) ? `linear-gradient(135deg,${GREEN2},${GREEN})` : (dark ? "#0D1712" : "#FFFDF6"),
+            color: f.specialties.includes(s) ? GOLD2 : (DC?.text || "#17251D") }}>
+            {SPEC_ICON[s]} {s}</button>))}
+      </div>
+      <label style={{ ...label, marginTop: 14 }}>نبذة عن عملك
+        <textarea style={{ ...input, resize: "vertical" }} rows={3} maxLength={500}
+          value={f.description} onChange={e => set("description", e.target.value)}
+          placeholder="ماذا تقدم؟ أين تعمل؟ هل يوجد ضمان؟" /></label>
+      <div style={{ ...label, marginTop: 16 }}>معاينة بطاقتك في الديوان</div>
+      <ProfessionalSealCard DC={DC} p={{ name: f.name || "اسمك هنا", specialties: f.specialties,
+        city: f.city, district: f.district, phone: f.phone, whatsapp: f.whatsapp || f.phone,
+        tagline: f.tagline, description: f.description,
+        experience_years: f.experience_years === "" ? null : Number(f.experience_years) }} />
+      {error && <div style={{ background: "#FEF2F2", border: "1px solid #FECACA", borderRadius: 12,
+        padding: 11, marginTop: 14, fontSize: 13.5, fontWeight: 800, color: "#991B1B" }}>❌ {error}</div>}
+      <div style={{ display: "flex", gap: 9, marginTop: 16 }}>
+        <button disabled={busy} onClick={submit} style={{ flex: 1, border: "none", borderRadius: 14,
+          padding: "13px", cursor: busy ? "wait" : "pointer", fontFamily: "inherit", fontSize: 15,
+          fontWeight: 900, color: GREEN, background: `linear-gradient(135deg,${GOLD2},${GOLD})`,
+          opacity: busy ? .7 : 1 }}>
+          {busy ? "جارٍ إرسال طلبك…" : "🪪 أرسل طلب الانضمام"}</button>
+        <button onClick={onClose} style={{ border: `1px solid rgba(201,162,39,.6)`, borderRadius: 14,
+          padding: "13px 20px", cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 900,
+          background: "transparent", color: DC?.text || "#17251D" }}>إلغاء</button>
+      </div>
+      <p style={{ fontSize: 12, opacity: .75, lineHeight: 1.8, marginTop: 10 }}>
+        يظهر طلبك في الديوان بعد اعتماد الإدارة، ورقمك يظهر للزبائن للاتصال والواتساب.
+      </p>
+    </div>
+  );
+}
