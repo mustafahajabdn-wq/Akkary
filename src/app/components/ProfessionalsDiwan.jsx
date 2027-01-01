@@ -8,7 +8,7 @@ import {
   cleanupUploadedImages, runPool,
 } from "../services/listingImageUpload.js";
 import {
-  IMAGE_ACCEPT_ATTR, validateImageSelection, moveItem, fileFingerprint,
+  IMAGE_ACCEPT_ATTR, validateImageSelection, fileFingerprint,
 } from "../services/imageUploadUtils.js";
 import {
   SPECIALTIES, SPEC_ICON, cleanSpecialties,
@@ -160,19 +160,23 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
 }
 
 
-// «📷 صوري» — قائمة صور واحدة مدمجة: صورة الكرت الورقي وصور الشغل
-// شبكة واحدة ترتيباً وحذفاً وحفظاً، الأولى هي الواجهة دائماً. زر
-// «صوّر كرتك» يفتح كاميرا المحاذاة الخضراء كما هي (إطار 85×55،
-// كشف حواف مستمر، ما يلتقط إلا لما يصير أخضر) فتدخل الصورة
-// موسومة «🪪 كرت» وتُعرض كاملة بلا قص؛ و«أضف صور شغل» بنفس آلية
-// صور الإعلانات (ضغط JPEG بلا علامة مائية وبلا EXIF، رفع بالخلفية).
-// تقديم صورة شغل على الكرت يجعلها الواجهة ويبقى الكرت موسوماً.
-function ProPhotosEditor({ DC, userId, initial = [], onChange }) {
+// «📷 صوري» — قائمة صور واحدة مدمجة بأقل أزرار: زر «➕ أضف صورة»
+// وحده يفتح اختيارين (🪪 صوّر كرتك بكاميرا المحاذاة الخضراء كما هي،
+// أو 📷 صورة شغل بآلية صور الإعلانات)، وبديلا كاميرا النظام/اختيار
+// صورة كرت لا يظهران إلا عند تعذر الكاميرا المدمجة. الضغط على أي
+// صورة يجعلها الواجهة، والحذف ✕ عليها نفسها. لمن له كرت الحفظ
+// تلقائي عند كل تغيير (onAutoSave) بمؤشر صغير؛ وفي الانضمام تُحفظ
+// الصور مع إرسال الطلب.
+function ProPhotosEditor({ DC, userId, initial = [], onChange, onAutoSave }) {
   const dark = DC?.isDark;
   const [items, setItems] = useState(() => normalizeGallery(initial)
     .map((x, i) => ({ id: `saved-${i}-${x.url}`, url: x.url, preview: x.url,
       status: "done", progress: 100, card: x.card, fingerprint: x.url })));
   const [stage, setStage] = useState("idle"); // idle|camera|edit
+  const [addOpen, setAddOpen] = useState(false);
+  const [cameraFallback, setCameraFallback] = useState(false);
+  const [saveState, setSaveState] = useState(""); // saving|saved|error
+  const [saveError, setSaveError] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [imgSrc, setImgSrc] = useState("");
@@ -194,12 +198,64 @@ function ProPhotosEditor({ DC, userId, initial = [], onChange }) {
   const previewRef = useRef(null);
   const editBoxRef = useRef(null);
   const dragRef = useRef(null);
+  const savedKeyRef = useRef(JSON.stringify(normalizeGallery(initial)));
+  const failedKeyRef = useRef("");
+  const savingRef = useRef(false);
+  const removedUrlsRef = useRef([]);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
 
   useEffect(() => {
     onChange?.(items.filter(x => x.status === "done" && x.url)
       .map(x => ({ url: x.url, card: Boolean(x.card) })),
       busy || stage !== "idle"
         || items.some(x => x.status === "uploading"));
+  }, [items, busy, stage]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const galleryOf = list => list.filter(x => x.status === "done" && x.url)
+    .map(x => ({ url: x.url, card: Boolean(x.card) }));
+  async function autoSaveNow() {
+    if (!onAutoSave || savingRef.current) return;
+    const next = galleryOf(itemsRef.current);
+    const key = JSON.stringify(next);
+    if (key === savedKeyRef.current) return;
+    savingRef.current = true;
+    setSaveState("saving"); setSaveError("");
+    try {
+      await onAutoSave(next);
+      savedKeyRef.current = key; failedKeyRef.current = "";
+      // حذف الملفات المزالة بعد نجاح الحفظ فقط، فلا يشير الكرت
+      // لملف محذوف إن فشل الحفظ.
+      const marker = "/listing-images/";
+      const gone = removedUrlsRef.current
+        .filter(u => u.includes(marker) && !next.some(x => x.url === u))
+        .map(u => u.split(marker)[1]);
+      removedUrlsRef.current = [];
+      if (gone.length) cleanupUploadedImages(gone);
+      setSaveState("saved");
+    } catch (e) {
+      failedKeyRef.current = key;
+      setSaveState("error");
+      setSaveError(e?.message || "تعذر حفظ الصور");
+    } finally {
+      savingRef.current = false;
+      // تغيير وقع أثناء الحفظ: احفظ الأحدث بعده مباشرة.
+      if (JSON.stringify(galleryOf(itemsRef.current))
+        !== savedKeyRef.current
+        && JSON.stringify(galleryOf(itemsRef.current))
+        !== failedKeyRef.current)
+        setTimeout(autoSaveNow, 60);
+    }
+  }
+  // حفظ تلقائي عند كل تغيير مستقر: إضافة اكتمل رفعها، حذف، أو
+  // تغيير الواجهة. الفشل لا يعاد تلقائياً بلا تغيير جديد.
+  useEffect(() => {
+    if (!onAutoSave || busy || stage !== "idle"
+      || items.some(x => x.status === "uploading")) return;
+    const key = JSON.stringify(galleryOf(items));
+    if (key === savedKeyRef.current || key === failedKeyRef.current) return;
+    const t = setTimeout(autoSaveNow, 350);
+    return () => clearTimeout(t);
   }, [items, busy, stage]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function addFiles(fileList) {
@@ -232,8 +288,14 @@ function ProPhotosEditor({ DC, userId, initial = [], onChange }) {
   function remove(item) {
     setItems(x => x.filter(y => y.id !== item.id));
     const marker = "/listing-images/";
-    if (item.url?.includes(marker))
-      cleanupUploadedImages([item.url.split(marker)[1]]);
+    if (!item.url?.includes(marker)) return;
+    if (onAutoSave) removedUrlsRef.current.push(item.url);
+    else cleanupUploadedImages([item.url.split(marker)[1]]);
+  }
+  function makeCover(item, i) {
+    if (i === 0 || item.status !== "done") return;
+    setItems(x => [item, ...x.filter(y => y.id !== item.id)]);
+    setMsg("✅ صارت هذه الصورة واجهة بطاقتك");
   }
   // كرت جديد بلا موضع: القائمة ممتلئة ولا كرت سابق يستبدله.
   const cardFull = items.length >= MAX_PRO_PHOTOS
@@ -296,6 +358,7 @@ function ProPhotosEditor({ DC, userId, initial = [], onChange }) {
   async function startCamera() {
     setMsg("");
     if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraFallback(true);
       setMsg("متصفحك لا يدعم الكاميرا الحية — اختر صورة كرتك أو صوّرها بكاميرا النظام.");
       return;
     }
@@ -307,9 +370,11 @@ function ProPhotosEditor({ DC, userId, initial = [], onChange }) {
         audio: false,
       });
       streamRef.current = stream;
+      setCameraFallback(false); setAddOpen(false);
       setStage("camera"); setAligned(false); setNear(false);
       setEdgeOk([false, false, false, false]); setLiveCorners(null);
     } catch {
+      setCameraFallback(true);
       setMsg("تعذر فتح الكاميرا الحية (رفض أو غير متاحة) — اختر صورة كرتك أو صوّرها بكاميرا النظام، وأزامن حوافها بعدها.");
     }
   }
@@ -460,8 +525,10 @@ function ProPhotosEditor({ DC, userId, initial = [], onChange }) {
         if (at >= 0) return x.map((y, i) => i === at ? fresh : y);
         return [fresh, ...x];
       });
-      setStage("idle");
-      setMsg("✅ صورة كرتك دخلت صورك موسومة «🪪 كرت» — اضغط حفظ بالأسفل لتثبيتها.");
+      setStage("idle"); setAddOpen(false); setCameraFallback(false);
+      setMsg(onAutoSave
+        ? "✅ صورة كرتك دخلت صورك موسومة «🪪 كرت» وتُحفظ تلقائياً."
+        : "✅ صورة كرتك دخلت صورك موسومة «🪪 كرت» — تُحفظ مع إرسال طلبك.");
     } catch (e) {
       setMsg(e?.message || "تعذر حفظ صورة الكرت");
     } finally { setBusy(false); }
@@ -473,10 +540,6 @@ function ProPhotosEditor({ DC, userId, initial = [], onChange }) {
     fontFamily: "inherit", fontSize: 13.5, fontWeight: 800, background: bg, color });
   const ghostBtn = { ...btn(dark ? "rgba(255,255,255,.08)" : "#EEF3F0",
     DC?.text || "#17251D"), border: `1px solid ${DC?.border || "#DCE6DF"}` };
-  const smallBtn = { border: `1px solid ${DC?.border || "#DCE6DF"}`, borderRadius: 8,
-    padding: "3px 8px", fontFamily: "inherit", fontSize: 12, fontWeight: 800,
-    cursor: "pointer", background: DC?.white || (dark ? "#16241B" : "#fff"),
-    color: DC?.text || "#17251D" };
   const frame = targetFrameCorners(videoSize.w, videoSize.h);
   const frameColor = aligned ? "#16A34A" : "#DC2626";
   const pct = c => `${c.x * 100},${c.y * 100}`;
@@ -484,89 +547,124 @@ function ProPhotosEditor({ DC, userId, initial = [], onChange }) {
   return (
     <div style={{ display: "grid", gap: 8 }}>
       <div style={{ fontSize: 12, color: DC?.text3 || "#6B7A70", lineHeight: 1.8 }}>
-        حتى {MAX_PRO_PHOTOS} صور في قائمة واحدة — الأولى واجهة بطاقتك،
-        رتّبها بالأسهم. صوّر كرتك الورقي داخل الإطار بأبعاد الكرت
-        (85×55) — ما يلتقط إلا لما يصير الإطار أخضر عند محاذاة
-        الحواف، وتدخل موسومة «🪪 كرت». تُرفع فور اختيارها، بلا علامة مائية.
+        حتى {MAX_PRO_PHOTOS} صور — اضغط أي صورة لجعلها واجهة بطاقتك،
+        و✕ لحذفها. صورة كرتك الورقي تُصوَّر داخل الإطار وما تلتقط إلا
+        لما يصير أخضر، وتدخل موسومة «🪪 كرت». بلا علامة مائية،
+        {onAutoSave ? " وتُحفظ تلقائياً." : " وتُحفظ مع إرسال طلبك."}
       </div>
 
       {stage === "idle" && (<>
         {items.length > 0 && (
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
             {items.map((item, i) => (
-              <div key={item.id} style={{ width: 86 }}>
-                <div style={{ position: "relative", width: 86, height: 86, borderRadius: 12,
-                  overflow: "hidden", border: `1px solid ${DC?.border || "#DCE6DF"}`,
-                  background: dark ? PRO.darkSoft : PRO.soft }}>
-                  {item.status === "error" ? (
-                    <div style={{ width: "100%", height: "100%", display: "flex",
-                      alignItems: "center", justifyContent: "center", fontSize: 26,
-                      background: dark ? "rgba(179,38,30,.14)" : "#FDECEA" }}>⚠️</div>
-                  ) : (
-                    <img src={item.preview} alt={item.card ? "صورة كرتك" : ""}
-                      style={{ width: "100%", height: "100%",
-                        objectFit: item.card ? "contain" : "cover",
-                        opacity: item.status === "done" ? 1 : .55 }} />)}
-                  {item.card && <span style={{ position: "absolute", top: 4, right: 4,
-                    background: PRO.main, color: "#fff", borderRadius: 999,
-                    fontSize: 10, fontWeight: 900, padding: "2px 8px" }}>🪪 كرت</span>}
-                  {i === 0 && <span style={{ position: "absolute", bottom: 0, right: 0, left: 0,
-                    textAlign: "center", background: PRO.main, color: "#fff",
-                    fontSize: 10, fontWeight: 900, padding: "2px 0" }}>الواجهة</span>}
-                  {item.status === "uploading" && (
-                    <span style={{ position: "absolute", top: 4, left: 4, background: "rgba(0,0,0,.65)",
-                      color: "#fff", borderRadius: 999, fontSize: 11, fontWeight: 900,
-                      padding: "2px 8px" }}>{item.progress}٪</span>)}
-                </div>
-                <div style={{ display: "flex", gap: 4, marginTop: 4, justifyContent: "center" }}>
-                  <button type="button" aria-label="تقديم الصورة" style={smallBtn}
-                    disabled={i === 0} onClick={() => setItems(x => moveItem(x, i, -1))}>›</button>
-                  <button type="button" aria-label="تأخير الصورة" style={smallBtn}
-                    disabled={i === items.length - 1}
-                    onClick={() => setItems(x => moveItem(x, i, 1))}>‹</button>
-                  <button type="button" aria-label="حذف الصورة"
-                    style={{ ...smallBtn, color: "#B3261E" }}
-                    onClick={() => remove(item)}>✕</button>
-                </div>
+              <div key={item.id} style={{ position: "relative", width: 86, height: 86,
+                borderRadius: 12, overflow: "hidden",
+                border: `1px solid ${DC?.border || "#DCE6DF"}`,
+                background: dark ? PRO.darkSoft : PRO.soft,
+                cursor: i > 0 && item.status === "done" ? "pointer" : "default" }}
+                role={i > 0 && item.status === "done" ? "button" : undefined}
+                title={i === 0 ? "واجهة بطاقتك" : "اضغط لجعلها الواجهة"}
+                onClick={() => makeCover(item, i)}>
+                {item.status === "error" ? (
+                  <div style={{ width: "100%", height: "100%", display: "flex",
+                    alignItems: "center", justifyContent: "center", fontSize: 26,
+                    background: dark ? "rgba(179,38,30,.14)" : "#FDECEA" }}>⚠️</div>
+                ) : (
+                  <img src={item.preview} alt={item.card ? "صورة كرتك" : ""}
+                    style={{ width: "100%", height: "100%",
+                      objectFit: item.card ? "contain" : "cover",
+                      opacity: item.status === "done" ? 1 : .55 }} />)}
+                {item.card && <span style={{ position: "absolute", top: 4, right: 4,
+                  background: PRO.main, color: "#fff", borderRadius: 999,
+                  fontSize: 10, fontWeight: 900, padding: "2px 8px" }}>🪪 كرت</span>}
+                {i === 0 && <span style={{ position: "absolute", bottom: 0, right: 0, left: 0,
+                  textAlign: "center", background: PRO.main, color: "#fff",
+                  fontSize: 10, fontWeight: 900, padding: "2px 0" }}>الواجهة</span>}
+                {item.status === "uploading" && (
+                  <span style={{ position: "absolute", bottom: 4, left: 4,
+                    background: "rgba(0,0,0,.65)", color: "#fff", borderRadius: 999,
+                    fontSize: 11, fontWeight: 900, padding: "2px 8px" }}>
+                    {item.progress}٪</span>)}
+                <button type="button" aria-label="حذف الصورة" title="حذف الصورة"
+                  onClick={e => { e.stopPropagation(); remove(item); }}
+                  style={{ position: "absolute", top: 4, left: 4, width: 24, height: 24,
+                    border: "none", borderRadius: 999, cursor: "pointer",
+                    background: "rgba(0,0,0,.55)", color: "#fff", fontSize: 12,
+                    fontWeight: 900, lineHeight: 1, padding: 0 }}>✕</button>
               </div>))}
           </div>)}
-        <div style={{ display: "flex", gap: 8 }}>
-          <button type="button" style={{ ...btn(PRO.main), flex: 1 }}
-            onClick={() => { if (!guardCard()) startCamera(); }}>
-            📷 صوّر كرتك{items.some(x => x.card) ? " من جديد" : ""}
+        {!addOpen ? (
+          <button type="button" style={{ ...btn(PRO.main), width: "100%",
+            opacity: items.length >= MAX_PRO_PHOTOS
+              && !items.some(x => x.card) ? .55 : 1 }}
+            disabled={items.length >= MAX_PRO_PHOTOS
+              && !items.some(x => x.card)}
+            onClick={() => { setMsg(""); setAddOpen(true); }}>
+            {items.length >= MAX_PRO_PHOTOS
+              ? `صورك كاملة (${items.length}/${MAX_PRO_PHOTOS})`
+              : `➕ أضف صورة (${items.length}/${MAX_PRO_PHOTOS})`}
           </button>
-          {items.length < MAX_PRO_PHOTOS ? (
-            <label style={{ flex: 1, textAlign: "center", borderRadius: 9,
-              border: `1.5px dashed ${PRO.main}`, color: dark ? PRO.darkMain : PRO.main,
-              padding: "11px 14px", fontSize: 13.5, fontWeight: 900, cursor: "pointer",
-              background: dark ? PRO.darkSoft : PRO.soft }}>
-              📷 أضف صور شغل ({items.length}/{MAX_PRO_PHOTOS})
-              <input type="file" accept={IMAGE_ACCEPT_ATTR} multiple hidden
-                onChange={e => { addFiles(e.target.files); e.target.value = ""; }} />
-            </label>) : (
-            <div style={{ flex: 1, textAlign: "center", borderRadius: 9,
-              padding: "11px 14px", fontSize: 13.5, fontWeight: 900,
-              color: DC?.text3 || "#6B7A70",
-              border: `1px solid ${DC?.border || "#DCE6DF"}` }}>
-              صورك كاملة ({items.length}/{MAX_PRO_PHOTOS})
-            </div>)}
-        </div>
-        <div style={{ display: "flex", gap: 8 }}>
-          <label style={{ ...ghostBtn, flex: 1, textAlign: "center",
-            padding: "8px 10px", fontSize: 12.5 }}>
-            📸 كاميرا النظام للكرت
-            <input type="file" accept={IMAGE_ACCEPT_ATTR} capture="environment"
-              hidden onChange={e => { if (!guardCard()) pickFile(e.target.files?.[0]);
-                e.target.value = ""; }} />
-          </label>
-          <label style={{ ...ghostBtn, flex: 1, textAlign: "center",
-            padding: "8px 10px", fontSize: 12.5 }}>
-            🖼 اختر صورة كرت
-            <input type="file" accept={IMAGE_ACCEPT_ATTR} hidden
-              onChange={e => { if (!guardCard()) pickFile(e.target.files?.[0]);
-                e.target.value = ""; }} />
-          </label>
-        </div>
+        ) : (
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" style={{ ...btn(PRO.main), flex: 1 }}
+              onClick={() => { if (!guardCard()) startCamera(); }}>
+              🪪 صوّر كرتك{items.some(x => x.card) ? " من جديد" : ""}
+            </button>
+            {items.length < MAX_PRO_PHOTOS ? (
+              <label style={{ flex: 1, textAlign: "center", borderRadius: 9,
+                border: `1.5px dashed ${PRO.main}`,
+                color: dark ? PRO.darkMain : PRO.main,
+                padding: "11px 14px", fontSize: 13.5, fontWeight: 900,
+                cursor: "pointer", background: dark ? PRO.darkSoft : PRO.soft }}>
+                📷 صورة شغل
+                <input type="file" accept={IMAGE_ACCEPT_ATTR} multiple hidden
+                  onChange={e => { setAddOpen(false);
+                    addFiles(e.target.files); e.target.value = ""; }} />
+              </label>) : (
+              <div style={{ flex: 1, textAlign: "center", borderRadius: 9,
+                padding: "11px 14px", fontSize: 13.5, fontWeight: 900,
+                color: DC?.text3 || "#6B7A70",
+                border: `1px solid ${DC?.border || "#DCE6DF"}` }}>
+                📷 صورة شغل — كاملة
+              </div>)}
+            <button type="button" aria-label="إلغاء الإضافة"
+              style={{ ...ghostBtn, padding: "11px 12px" }}
+              onClick={() => setAddOpen(false)}>✕</button>
+          </div>)}
+        {cameraFallback && (
+          <div style={{ display: "flex", gap: 8 }}>
+            <label style={{ ...ghostBtn, flex: 1, textAlign: "center",
+              padding: "8px 10px", fontSize: 12.5 }}>
+              📸 كاميرا النظام للكرت
+              <input type="file" accept={IMAGE_ACCEPT_ATTR} capture="environment"
+                hidden onChange={e => { if (!guardCard()) pickFile(e.target.files?.[0]);
+                  e.target.value = ""; }} />
+            </label>
+            <label style={{ ...ghostBtn, flex: 1, textAlign: "center",
+              padding: "8px 10px", fontSize: 12.5 }}>
+              🖼 اختر صورة كرت
+              <input type="file" accept={IMAGE_ACCEPT_ATTR} hidden
+                onChange={e => { if (!guardCard()) pickFile(e.target.files?.[0]);
+                  e.target.value = ""; }} />
+            </label>
+          </div>)}
+        {onAutoSave && (items.some(x => x.status === "uploading")
+          || saveState) && (
+          <div style={{ fontSize: 12, fontWeight: 800,
+            color: saveState === "error" ? "#B3261E"
+              : DC?.text3 || "#6B7A70" }}>
+            {items.some(x => x.status === "uploading")
+              ? "جارٍ رفع الصور…"
+              : saveState === "saving" ? "جارٍ الحفظ…"
+              : saveState === "saved" ? "✓ حُفظ تلقائياً"
+              : <>⚠️ {saveError || "تعذر حفظ الصور"}{" "}
+                  <button type="button" onClick={() => {
+                    failedKeyRef.current = ""; autoSaveNow(); }}
+                    style={{ border: "none", background: "none", cursor: "pointer",
+                      fontFamily: "inherit", fontSize: 12, fontWeight: 900,
+                      color: "#B3261E", textDecoration: "underline", padding: 0 }}>
+                    أعد الحفظ</button></>}
+          </div>)}
       </>)}
 
       {stage === "camera" && (
@@ -811,9 +909,6 @@ export function JoinDiwanForm({ DC, user }) {
   const [galleryBusy, setGalleryBusy] = useState(false);
   const [photosWarn, setPhotosWarn] = useState("");
   const [myGallery, setMyGallery] = useState(null);
-  const [myGalleryBusy, setMyGalleryBusy] = useState(false);
-  const [savingPhotos, setSavingPhotos] = useState(false);
-  const [photosMsg, setPhotosMsg] = useState("");
   const [editing, setEditing] = useState(false);
   const [editBusy, setEditBusy] = useState(false);
   const [editMsg, setEditMsg] = useState("");
@@ -989,30 +1084,23 @@ export function JoinDiwanForm({ DC, user }) {
     finally { setDeleteBusy(false); }
   }
 
-  async function saveMyPhotos() {
-    if (myGalleryBusy)
-      return setPhotosMsg("انتظر انتهاء رفع الصور أو اعتماد صورة الكرت");
-    try {
-      setSavingPhotos(true); setPhotosMsg("");
-      const next = myGallery ?? proGallery(mine);
-      const payload = galleryPayload(next);
-      let { data, error: err } = await supabase.from("professionals")
-        .update({ ...payload, updated_at: new Date().toISOString() })
-        .eq("user_id", authUser.id).select("id");
-      if (err && missingPhotosColumn(err)) {
-        // عمود gallery غير مفعّل بعد: القائمة نفسها على العمودين
-        // القديمين (photos بترتيبها + card_photo_url للموسومة).
-        ({ data, error: err } = await supabase.from("professionals")
-          .update({ ...galleryPayloadLegacy(next),
-            updated_at: new Date().toISOString() })
-          .eq("user_id", authUser.id).select("id"));
-      }
-      if (err || !data?.length) throw new Error(
-        "حفظ الصور يحتاج تفعيلاً من الإدارة أولاً — صورك مرفوعة، عاود الحفظ بعد التفعيل.");
-      setMine(m => ({ ...m, ...payload }));
-      setPhotosMsg("✅ حُفظت صورك");
-    } catch (e) { setPhotosMsg(e.message || "تعذر حفظ الصور"); }
-    finally { setSavingPhotos(false); }
+  // حفظ تلقائي لصور «كرتي» عند كل تغيير في المحرر، بلا زر حفظ.
+  async function saveMyGallery(next) {
+    const payload = galleryPayload(next);
+    let { data, error: err } = await supabase.from("professionals")
+      .update({ ...payload, updated_at: new Date().toISOString() })
+      .eq("user_id", authUser.id).select("id");
+    if (err && missingPhotosColumn(err)) {
+      // عمود gallery غير مفعّل بعد: القائمة نفسها على العمودين
+      // القديمين (photos بترتيبها + card_photo_url للموسومة).
+      ({ data, error: err } = await supabase.from("professionals")
+        .update({ ...galleryPayloadLegacy(next),
+          updated_at: new Date().toISOString() })
+        .eq("user_id", authUser.id).select("id"));
+    }
+    if (err || !data?.length) throw new Error(
+      "تعذر حفظ صورك — تحقق من اتصالك ثم أعد الحفظ");
+    setMine(m => ({ ...m, ...payload }));
   }
 
   const cardFields = (<>
@@ -1127,32 +1215,23 @@ export function JoinDiwanForm({ DC, user }) {
                 background: DC?.white || (dark ? "#16241B" : "#fff") }}>
               إلغاء</button>
           </div>
+          <button onClick={deleteMine} disabled={deleteBusy || editBusy}
+            style={{ width: "100%", borderRadius: 9, padding: "11px",
+              marginTop: 6, cursor: deleteBusy ? "default" : "pointer",
+              fontFamily: "inherit", fontSize: 13.5, fontWeight: 800,
+              color: "#B3261E", border: "1px solid #B3261E",
+              opacity: deleteBusy || editBusy ? .6 : 1,
+              background: dark ? "rgba(179,38,30,.10)" : "#FDECEA" }}>
+            {deleteBusy ? "جارٍ الحذف…" : "🗑 احذف كرتي"}</button>
         </div>)}
       {editMsg && <div style={{ fontSize: 12.5, fontWeight: 800,
         color: editMsg.startsWith("✅") ? "#0B5C43" : "#B3261E" }}>{editMsg}</div>}
       <div>
         <label style={label}>📷 صوري</label>
         <ProPhotosEditor DC={DC} userId={authUser.id} initial={proGallery(mine)}
-          onChange={(items, busy) => { setMyGallery(items); setMyGalleryBusy(busy); }} />
-        <button onClick={saveMyPhotos}
-          disabled={savingPhotos || myGalleryBusy}
-          style={{ width: "100%", border: "none", borderRadius: 9, padding: "11px",
-            marginTop: 10, cursor: "pointer", fontFamily: "inherit", fontSize: 13.5,
-            fontWeight: 800, color: "#fff",
-            opacity: savingPhotos || myGalleryBusy ? .6 : 1,
-            background: DC?.primaryStrong || "#0B5C43" }}>
-          {myGalleryBusy ? "جارٍ رفع الصور…"
-            : savingPhotos ? "جارٍ الحفظ…" : "حفظ صوري"}
-        </button>
-        {photosMsg && <div style={{ fontSize: 12.5, fontWeight: 800, marginTop: 8,
-          color: photosMsg.startsWith("✅") ? "#0B5C43" : "#B3261E" }}>{photosMsg}</div>}
+          onChange={items => setMyGallery(items)}
+          onAutoSave={saveMyGallery} />
       </div>
-      <button onClick={deleteMine} disabled={deleteBusy} style={{ width: "100%",
-        borderRadius: 9, padding: "11px", cursor: deleteBusy ? "default" : "pointer",
-        fontFamily: "inherit", fontSize: 13.5, fontWeight: 800, color: "#B3261E",
-        border: "1px solid #B3261E", opacity: deleteBusy ? .6 : 1,
-        background: dark ? "rgba(179,38,30,.10)" : "#FDECEA" }}>
-        {deleteBusy ? "جارٍ الحذف…" : "🗑 احذف كرتي"}</button>
     </div>);
 
   if (done) return (
