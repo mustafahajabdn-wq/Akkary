@@ -6,15 +6,12 @@ import {
 import { supabase } from "../../shared/services/supabaseClient.js";
 
 // حِرفتي — صفحة المهنيين العامة بتصميم الموقع الأساسي البسيط:
-// ترويسة خضراء كالرئيسية، بحث، شرائح اختصاصات، وبطاقات كبطاقات الإعلانات.
-const norm = v => String(v ?? "").replace(/[ً-ٰٟ]/g, "").replace(/ة/g, "ه")
-  .replace(/ى/g, "ي").trim().toLowerCase();
+// ترويسة خضراء كالرئيسية، شرائح اختصاصات ومدن، وبطاقات كبطاقات الإعلانات. لا بحث نصي.
 
 export default function ProfessionalsPage({ DC, user }) {
   const [params, setParams] = useSearchParams();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [query, setQuery] = useState("");
   // التبويب حالة محلية مستقرة: اختيار المستخدم لا يرجع وحده أبداً.
   const [tab, setTabState] = useState(() => params.get("tab") === "card" ? "card" : "search");
   const tabTouched = useRef(Boolean(params.get("tab")));
@@ -51,9 +48,7 @@ export default function ProfessionalsPage({ DC, user }) {
     [...new Set(rows.map(r => r.city).filter(Boolean))].sort(), [rows]);
   const visible = rows.filter(r =>
     (spec === "all" || (r.specialties || []).includes(spec)) &&
-    (city === "all" || r.city === city) &&
-    (!query.trim() || norm(`${r.name} ${r.city} ${r.district || ""} ${(r.specialties || []).join(" ")} ${r.tagline || ""}`)
-      .includes(norm(query))));
+    (city === "all" || r.city === city));
   const setParam = (k, v) => {
     const next = new URLSearchParams(params);
     if (v === "all") next.delete(k); else next.set(k, v);
@@ -101,18 +96,6 @@ export default function ProfessionalsPage({ DC, user }) {
 
         <div style={{ display: tab === "search" ? "block" : "none" }}>
         <>
-        {/* بحث */}
-        <div style={{ background: DC?.white || (dark ? "#16241B" : "#fff"),
-          border: dark ? `1px solid ${DC?.border || "#26382D"}` : "none",
-          borderRadius: 12, padding: "11px 14px", display: "flex", alignItems: "center",
-          gap: 8, boxShadow: dark ? "none" : "0 2px 10px rgba(0,0,0,0.08)" }}>
-          <span style={{ fontSize: 16, color: DC?.text3 || "#6B7A70" }}>🔎</span>
-          <input value={query} onChange={e => setQuery(e.target.value)}
-            placeholder="ابحث: اسم، حي، اختصاص…"
-            style={{ flex: 1, border: "none", outline: "none", background: "none",
-              fontFamily: "inherit", fontSize: 13.5, color: DC?.text || "#17251D" }} />
-        </div>
-
         {/* شرائح الاختصاصات */}
         <div style={{ display: "flex", gap: 7, overflowX: "auto", padding: "12px 2px 4px",
           scrollbarWidth: "none" }}>
@@ -140,7 +123,7 @@ export default function ProfessionalsPage({ DC, user }) {
           <div style={{ textAlign: "center", padding: "40px 20px" }}>
             <div style={{ fontSize: 40 }}>🛠️</div>
             <div style={{ fontSize: 15, fontWeight: 700, marginTop: 10 }}>
-              {rows.length ? "لا مهني يطابق بحثك" : "لا مهنيين معتمدين بعد"}
+              {rows.length ? "لا مهني يطابق اختيارك" : "لا مهنيين معتمدين بعد"}
             </div>
             {rows.length > 0 && (
               <p style={{ fontSize: 12.5, color: DC?.text3 || "#6B7A70", marginTop: 6,
