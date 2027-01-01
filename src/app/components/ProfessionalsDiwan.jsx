@@ -65,7 +65,8 @@ export const waLink = (p, quote = false) => {
 };
 const initials = n => String(n || "؟").trim().split(/\s+/).slice(0, 2).map(w => w[0]).join("");
 
-// كرت المهني مثل كرت إعلان العقار ببنيته تماماً (شريط علوي، مربع صورة،
+// كرت المهني مثل كرت إعلان العقار تماماً: معلومات فقط بلا أزرار اتصال،
+// والضغط يفتح التفاصيل حيث الاتصال/واتساب/عرض السعر. (شريط علوي، مربع صورة،
 // عنوان، سطر مميز، شرائح، موقع) لكن بلون عنابي لا يستعمله أي نوع إعلان:
 // البيع أخضر، الإيجار أزرق، مطلوب الشراء ذهبي، مطلوب الإيجار بني.
 export const PRO = { main: "#7A1F3D", soft: "#F9EEF2", darkMain: "#E0A3B8",
@@ -82,11 +83,6 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
   const size = compact ? 104 : 130;
   const pro = DC.isDark ? PRO.darkMain : PRO.main;
   const proSoft = DC.isDark ? PRO.darkSoft : PRO.soft;
-  const btn = (bg, color) => ({
-    flex: 1, textAlign: "center", textDecoration: "none", borderRadius: 9,
-    padding: "8px 4px", fontSize: 12.5, fontWeight: 800,
-    background: bg, color, fontFamily: "inherit", transition: "all 0.2s",
-  });
   return (
     <article dir="rtl" onClick={open} role={canOpen ? "link" : undefined}
       tabIndex={canOpen ? 0 : undefined} aria-label={canOpen ? `فتح بطاقة ${p.name}` : undefined}
@@ -130,16 +126,6 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
             </div>)}
         </div>
       </div>
-      {(p.phone || p.whatsapp) && (
-        <div style={{ display: "flex", gap: 8, padding: "0 10px 10px" }}>
-          {p.phone && (
-            <a href={`tel:+${intlNumber(p.phone)}`} onClick={e => e.stopPropagation()} style={btn(PRO.main, "#fff")}>
-              📞 اتصال</a>)}
-          <a href={waLink(p)} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}
-            style={btn(proSoft, pro)}>💬 واتساب</a>
-          <a href={waLink(p, true)} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}
-            style={btn(proSoft, pro)}>🧾 عرض سعر</a>
-        </div>)}
     </article>
   );
 }
@@ -172,6 +158,8 @@ export function WorkPhotosEditor({ DC, userId, initial = [], onChange }) {
     await runPool(fresh, 3, async item => {
       try {
         const processed = await processImageFile(item.file);
+        // المعاينة من JPEG المعالجة: معاينة HEIC الأصلية مكسورة في كروم.
+        patch(item.id, { preview: URL.createObjectURL(processed) });
         const path = listingImagePath(userId, "hirfti", item.file);
         const url = await uploadListingImageReliable(path, processed, {
           getToken: async () =>
@@ -206,8 +194,13 @@ export function WorkPhotosEditor({ DC, userId, initial = [], onChange }) {
             <div key={item.id} style={{ width: 86 }}>
               <div style={{ position: "relative", width: 86, height: 86, borderRadius: 12,
                 overflow: "hidden", border: `1px solid ${DC?.border || "#DCE6DF"}` }}>
-                <img src={item.preview} alt="" style={{ width: "100%", height: "100%",
-                  objectFit: "cover", opacity: item.status === "done" ? 1 : .55 }} />
+                {item.status === "error" ? (
+                  <div style={{ width: "100%", height: "100%", display: "flex",
+                    alignItems: "center", justifyContent: "center", fontSize: 26,
+                    background: dark ? "rgba(179,38,30,.14)" : "#FDECEA" }}>⚠️</div>
+                ) : (
+                  <img src={item.preview} alt="" style={{ width: "100%", height: "100%",
+                    objectFit: "cover", opacity: item.status === "done" ? 1 : .55 }} />)}
                 {i === 0 && <span style={{ position: "absolute", bottom: 0, right: 0, left: 0,
                   textAlign: "center", background: PRO.main, color: "#fff",
                   fontSize: 10, fontWeight: 900, padding: "2px 0" }}>الغلاف</span>}
@@ -216,9 +209,6 @@ export function WorkPhotosEditor({ DC, userId, initial = [], onChange }) {
                     color: "#fff", borderRadius: 999, fontSize: 11, fontWeight: 900,
                     padding: "2px 8px" }}>{item.progress}٪</span>)}
               </div>
-              {item.status === "error"
-                ? <div style={{ fontSize: 11, color: "#B3261E", marginTop: 4 }}>{item.error}</div>
-                : null}
               <div style={{ display: "flex", gap: 4, marginTop: 4, justifyContent: "center" }}>
                 <button type="button" aria-label="تقديم الصورة" style={smallBtn}
                   disabled={i === 0} onClick={() => setItems(x => moveItem(x, i, -1))}>›</button>
@@ -240,7 +230,9 @@ export function WorkPhotosEditor({ DC, userId, initial = [], onChange }) {
           <input type="file" accept={IMAGE_ACCEPT_ATTR} multiple hidden
             onChange={e => { addFiles(e.target.files); e.target.value = ""; }} />
         </label>)}
-      {msg && <div style={{ fontSize: 12.5, fontWeight: 800, color: "#B3261E" }}>{msg}</div>}
+      {[...new Set([msg, ...items.filter(x => x.status === "error")
+        .map(x => x.error)].filter(Boolean))].map(m => (
+        <div key={m} style={{ fontSize: 12.5, fontWeight: 800, color: "#B3261E" }}>{m}</div>))}
     </div>
   );
 }
