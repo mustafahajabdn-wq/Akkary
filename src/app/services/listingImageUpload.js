@@ -77,18 +77,50 @@ function makeCanvas(width, height) {
   return canvas;
 }
 
+// HEIC/HEIF (آيفون): سفاري يفكّها أصلاً، وكروم لا. عند فشل الفكّ الأصلي
+// نحوّلها في المتصفح بمكتبة heic-to المحمّلة عند الحاجة فقط (حزمة
+// منفصلة لا تُحمَّل ولا تُخزَّن مسبقاً عند بقية الزوار)، ثم تكمل
+// كأي صورة: JPEG مضغوطة بلا EXIF/GPS وبلا علامة مائية.
+const HEIC_BRANDS = ["heic", "heix", "hevc", "hevx", "heim", "heis",
+  "hevm", "hevs", "mif1", "mif2", "msf1", "avif"];
+async function isHeicFile(file) {
+  const type = String(file?.type || "").toLowerCase();
+  if (type === "image/heic" || type === "image/heif") return true;
+  if (/\.(heic|heif)$/i.test(file?.name || "")) return true;
+  try {
+    const head = new Uint8Array(await file.slice(0, 32).arrayBuffer());
+    const brand = String.fromCharCode(...head.slice(8, 12)).toLowerCase();
+    return String.fromCharCode(...head.slice(4, 8)) === "ftyp" &&
+      HEIC_BRANDS.includes(brand);
+  } catch { return false; }
+}
+// تحويل واحد في كل مرة: فكّ HEIC ثقيل على ذاكرة الهاتف.
+let heicQueue = Promise.resolve();
+function convertHeic(file) {
+  const run = async () => {
+    const { heicTo } = await import("heic-to");
+    return heicTo({ blob: file, type: "bitmap" });
+  };
+  const result = heicQueue.then(run, run);
+  heicQueue = result.catch(() => {});
+  return result;
+}
+
 /**
  * تحويل أي صورة مقبولة إلى JPEG مضغوطة بلا علامة مائية وبلا EXIF/GPS.
- * إن تعذّر فكّ الصيغة في هذا المتصفح (HEIC على كروم غالباً) نرمي خطأ
- * واضحاً بدل رفع الأصلية ببيانات موقع صاحبها.
+ * HEIC تُحوَّل في المتصفح عند الحاجة؛ وإن تعذّر كل شيء خطأ قصير واحد
+ * بدل رفع الأصلية ببيانات موقع صاحبها.
  */
 export async function processImageFile(file) {
   let bitmap = null;
   try {
     bitmap = await decodeImage(file);
   } catch {
-    throw new Error(
-      "تعذر قراءة هذه الصورة في متصفحك (صيغة HEIC غالباً). حوّلها إلى JPG أو خذ لقطة شاشة لها ثم أضفها."
+    if (await isHeicFile(file)) {
+      try { bitmap = await convertHeic(file); } catch { /* للرسالة أدناه */ }
+    }
+    if (!bitmap) throw new Error(
+      "تعذّرت قراءة صورة — جرّب JPG أو لقطة شاشة لها."
     );
   }
   try {
