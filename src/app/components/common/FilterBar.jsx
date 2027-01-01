@@ -465,6 +465,32 @@ function NewSquare({ filters = {}, setFilters, DC = C }) {
   );
 }
 
+// مربع «حِرفتي» — آخر مربعات الأنواع في الرئيسية، بلون بطاقة المهني العنابي
+// ليميّزه عن أنواع العقارات، ويفتح تبويب «ابحث عن حرفي».
+function HirftiSquare({ DC = C }) {
+  return (
+    <button
+      type="button"
+      title="حِرفتي — ابحث عن حرفي"
+      aria-label="حِرفتي — ابحث عن حرفي"
+      onClick={() => window.location.assign("/professionals?tab=search")}
+      style={{
+        ...squareButtonStyle(DC, false),
+        width: "auto",
+        padding: "0 9px",
+        gap: 5,
+        border: "1px solid #7A1F3D",
+        background: "rgba(122,31,61,0.08)",
+        color: "#7A1F3D",
+        whiteSpace: "nowrap"
+      }}
+    >
+      <span aria-hidden="true">🪪</span>
+      <span style={{ fontSize: 12, fontWeight: 700, lineHeight: 1 }}>حِرفتي</span>
+    </button>
+  );
+}
+
 function CategorySquares({ activeType, setActiveType, filters = {}, setFilters, homeTypes = [], DC = C }) {
   const fromDb = mergeCategoryOptions(homeTypes || [])
     .map(t => ({ name: normalizeCategoryKey(t.name), icon: (t.icon || "").trim() }))
@@ -543,7 +569,7 @@ function FilterBar({
   cityOptions = [], hasFilters = false,
   saveSearch = null, clearFilters = () => {},
   activeSearchId = null, setActiveSearchId = () => {},
-  extraRight = null, showQuickFilters = false
+  extraRight = null, showQuickFilters = false, showHirftiSquare = false
 }) {
   const sx = filterBarStyles;
   if (!DC) DC = C;
@@ -1642,6 +1668,8 @@ function FilterBar({
               DC={DC}
             />
           )}
+
+          {showQuickFilters && showHirftiSquare && <HirftiSquare DC={DC} />}
 
           {extraRight}
 
