@@ -1,7 +1,7 @@
 import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import { Navigate } from "react-router-dom";
 import React, { useState, useEffect } from "react";
-import { fetchAppSettings, updateAppSetting } from "../services/adminService.js";
+import { fetchAppSettings, updateAppSetting, fetchPendingAlertDeliveries, markAlertDeliverySent } from "../services/adminService.js";
 import { C } from "../../shared/constants/colors.js";
 import { IslamicPattern, Wave } from "../../shared/components/icons.jsx";
 import { S } from "../../shared/styles/primitives.js";
@@ -12,6 +12,7 @@ import { requestLocalCacheRefresh } from "../../shared/services/cacheVersionServ
 const GROUPS = {
   "📢 الإعلانات المدفوعة": ["ads_enabled", "ads_interval", "featured_count"],
   "🏠 نشر الإعلانات": ["max_listings_individual", "max_listings_office", "want_auto_approve", "want_match_section_enabled", "supply_match_section_enabled", "neighborhood_map_enabled", "hotel_map_enabled", "max_images", "max_video_size_mb"],
+  "🔔 التنبيهات الذكية": ["smart_alerts_enabled", "smart_alerts_duration_days", "smart_alerts_max_per_user", "smart_alerts_daily_limit", "smart_alerts_whatsapp_enabled"],
   "⏳ مدة الإعلانات (يوم)": ["listing_duration_sell", "listing_duration_rent", "listing_duration_want_buy", "listing_duration_want_rent"],
   "🚩 الإشراف": ["reports_limit_to_hide_listing", "maintenance"],
   "👁️ الزوار والإحصائيات": ["visitor_presence_enabled"],
@@ -55,6 +56,11 @@ const SETTING_LABELS = {
   app_name_en: "📱 اسم التطبيق — إنجليزي",
   tagline_ar: "🏷️ الشعار — عربي",
   tagline_en: "🏷️ الشعار — إنجليزي",
+  smart_alerts_enabled: "🔔 إظهار التنبيهات الذكية للعامة",
+  smart_alerts_duration_days: "⏳ مدة التنبيه (يوم) قبل انتهائه",
+  smart_alerts_max_per_user: "👤 الحد الأقصى للتنبيهات لكل حساب",
+  smart_alerts_daily_limit: "📨 الحد اليومي للرسائل لكل تنبيه",
+  smart_alerts_whatsapp_enabled: "💬 إرسال التنبيه واتساب أيضاً",
   listing_duration_sell: "🏷️ مدة إعلان البيع",
   listing_duration_rent: "🔑 مدة إعلان التأجير",
   listing_duration_want_buy: "🔍 مدة طلب الشراء",
@@ -86,6 +92,11 @@ const SETTING_OPTIONS = {
   card_show_seller_name: ["true", "false"],
   card_show_price_on_contact: ["true", "false"],
   card_show_time_ago: ["true", "false"],
+  smart_alerts_enabled: ["true", "false"],
+  smart_alerts_duration_days: ["7", "14", "30", "60", "90", "180"],
+  smart_alerts_max_per_user: ["1", "3", "5", "10", "20"],
+  smart_alerts_daily_limit: ["1", "2", "3", "5", "10"],
+  smart_alerts_whatsapp_enabled: ["true", "false"],
   listing_duration_sell: ["30", "60", "90", "120", "180", "365"],
   listing_duration_rent: ["30", "60", "90", "120", "180", "365"],
   listing_duration_want_buy: ["7", "14", "30", "60", "90"],
@@ -106,7 +117,12 @@ function mergeDefaultSettings(rows = []) {
     want_match_section_enabled: "true",
     supply_match_section_enabled: "true",
     neighborhood_map_enabled: "true",
-    hotel_map_enabled: "true"
+    hotel_map_enabled: "true",
+    smart_alerts_enabled: "true",
+    smart_alerts_duration_days: "30",
+    smart_alerts_max_per_user: "5",
+    smart_alerts_daily_limit: "3",
+    smart_alerts_whatsapp_enabled: "true"
   }).forEach(([key, value]) => {
     if (!map.has(key)) {
       map.set(key, {
@@ -143,6 +159,7 @@ export default function AdminSettings({
   const [saved, setSaved] = useState(null);
   const [forcingRefresh, setForcingRefresh] = useState(false);
   const [forceMessage, setForceMessage] = useState("");
+  const [alertDeliveries, setAlertDeliveries] = useState([]);
 
   useEffect(() => {
     load();
@@ -153,6 +170,7 @@ export default function AdminSettings({
     const data = await fetchAppSettings();
     setSettings(mergeDefaultSettings(data));
     setLoading(false);
+    fetchPendingAlertDeliveries().then(setAlertDeliveries).catch(() => {});
   }
 
   async function save(key, value) {
@@ -459,6 +477,42 @@ export default function AdminSettings({
                 </div>
               );
             })}
+
+            {alertDeliveries.length > 0 && (
+              <div style={{ marginBottom: 16 }}>
+                <div style={{ fontSize: 12, fontWeight: 800, color: DC?.text3 || "#8A9E90", marginBottom: 8 }}>
+                  💬 تنبيهات واتساب بانتظار الإرسال ({alertDeliveries.length})
+                </div>
+                <div style={{ background: DC?.white || "#fff", borderRadius: 12, border: "1.5px solid " + (DC?.border || "#DDE8E1"), overflow: "hidden" }}>
+                  {alertDeliveries.map(d => {
+                    const links = ["more", "stop", "delete"].map(a =>
+                      `https://www.blabladar.com/api/match-action?d=${d.id}&a=alert_${a}&t=${d.token}`);
+                    const text = d.message + "\n\nخياراتك:\nالمزيد: " + links[0] +
+                      "\nإيقاف: " + links[1] + "\nاحذف رقمي: " + links[2];
+                    return (
+                      <div key={d.id} style={{ padding: "12px 16px", borderBottom: "1px solid " + (DC?.border || "#DDE8E1") }}>
+                        <div style={{ fontSize: 12, whiteSpace: "pre-wrap", color: DC?.text || "#1A2E20", marginBottom: 8 }}>{d.message}</div>
+                        <div style={{ display: "flex", gap: 8 }}>
+                          <a href={`https://wa.me/${d.phone}?text=${encodeURIComponent(text)}`}
+                            target="_blank" rel="noopener noreferrer"
+                            style={{ padding: "7px 14px", borderRadius: 9, background: "#128C4B", color: "#fff", fontSize: 11, fontWeight: 800, textDecoration: "none" }}>
+                            💬 إرسال واتساب
+                          </a>
+                          <button type="button"
+                            onClick={async () => {
+                              await markAlertDeliverySent(d.id);
+                              setAlertDeliveries(p => p.filter(x => x.id !== d.id));
+                            }}
+                            style={{ padding: "7px 14px", borderRadius: 9, border: "1.5px solid " + (DC?.border || "#DDE8E1"), background: "transparent", color: DC?.text2 || "#64748B", fontSize: 11, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>
+                            ✓ تم الإرسال
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </>
         )}
       </div>
