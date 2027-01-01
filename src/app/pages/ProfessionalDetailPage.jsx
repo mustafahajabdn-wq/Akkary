@@ -3,7 +3,7 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { C } from "../../shared/constants/colors.js";
 import { DS } from "./DetailPage.styles.js";
 import {
-  PRO, fetchProfessional, intlNumber, waLink, proPhotos, proCardPhoto,
+  PRO, fetchProfessional, intlNumber, waLink, proGallery,
 } from "../components/ProfessionalsDiwan.jsx";
 import {
   SPEC_ICON, cleanSpecialties,
@@ -67,21 +67,20 @@ export default function ProfessionalDetailPage({ DC }) {
   const pro = DC.isDark ? PRO.darkMain : PRO.main;
   const proSoft = DC.isDark ? PRO.darkSoft : PRO.soft;
   const phoneLabel = p.phone || p.whatsapp || "";
-  const photos = proPhotos(p);
-  const cardPhoto = proCardPhoto(p);
-  // صورة الكرت الورقي واجهة التفاصيل أولاً وتُعرض كاملة contain
-  // بلا قص كما في البطاقة، وصور الشغل معرض بعدها cover.
-  const gallery = [...new Set([cardPhoto, ...photos].filter(Boolean))];
-  const galleryImages = gallery.length ? gallery
+  // قائمة الصور الموحدة بترتيبها: الأولى الواجهة، والموسومة كرتاً
+  // تُعرض كاملة contain بلا قص أينما وقعت، وبقية الصور cover.
+  const gallery = proGallery(p);
+  const galleryImages = gallery.length ? gallery.map(x => x.url)
     : (p.photo_url ? [p.photo_url] : []);
+  const cardImages = gallery.filter(x => x.card).map(x => x.url);
   const rows = [
     ["الاسم", p.name],
     ["الاختصاصات", specs.map(s => `${SPEC_ICON[s] || "🛠️"} ${s}`).join(" · ") || "حرفة"],
     ["المدينة", p.city],
     ["المنطقة / الحي", p.district],
     ["الشعار", p.tagline],
-    ["صورة كرته", cardPhoto ? "🪪 موجودة" : ""],
-    ["صور أعماله", photos.length ? `📷 ${photos.length}` : ""],
+    ["صوره", gallery.length
+      ? `📷 ${gallery.length}${cardImages.length ? " · 🪪 كرته بينها" : ""}` : ""],
     ["الحالة", "🪪 مهني معتمد في حِرفتي"],
   ].filter(([, v]) => v);
 
@@ -109,7 +108,7 @@ export default function ProfessionalDetailPage({ DC }) {
         <div style={DS.heroShell}>
           {galleryImages.length ? (
             <ImageGallery images={galleryImages}
-              containImages={cardPhoto ? [cardPhoto] : []}
+              containImages={cardImages}
               containBackground={proSoft} />
           ) : (
             <div style={{ ...DS.heroFallback,
