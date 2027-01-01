@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../shared/services/supabaseClient.js";
 import { CC } from "../../shared/styles/componentStyles.js";
@@ -10,6 +10,9 @@ import {
 import {
   IMAGE_ACCEPT_ATTR, validateImageSelection, moveItem, fileFingerprint,
 } from "../services/imageUploadUtils.js";
+import {
+  CARD_RATIO, alignment, detectCardCorners, targetFrameCorners, warpCard,
+} from "../services/cardPhotoScan.js";
 
 // حِرفتي — مهنيون معتمدون، بتصميم بسيط متوافق مع نقش الموقع الأساسي:
 // أخضر الموقع وبطاقاته البيضاء وزواياه الدائرية وأزراره، بلا حركات زائدة.
@@ -19,13 +22,19 @@ const COLUMNS = "id,name,specialties,city,district,phone,whatsapp,description,ta
 // صور الأعمال (حتى 10): عمود photos قد لا يكون منفذاً بعد، فكل جلب
 // يجرّبه أولاً ويرجع للأعمدة القديمة عند غيابه بلا كسر الصفحة.
 const COLUMNS_PHOTOS = COLUMNS + ",photos";
+// صورة الكرت الورقي المصوّرة: عمود card_photo_url قد لا يكون منفذاً
+// بعد، فكل جلب يجرّبه ثم يرجع للأعمدة الأقدم بلا كسر الصفحة.
+const COLUMNS_CARD = COLUMNS_PHOTOS + ",card_photo_url";
 export const proPhotos = p => (Array.isArray(p?.photos) ? p.photos.filter(Boolean) : []);
+export const proCardPhoto = p => p?.card_photo_url || "";
 const missingPhotosColumn = e =>
-  /photos|schema cache|column/i.test(String(e?.message || e || ""));
+  /photos|card_photo_url|schema cache|column/i.test(String(e?.message || e || ""));
 
 export async function fetchProfessional(id) {
   if (!id) return null;
-  let r = await supabase.from("professionals").select(COLUMNS_PHOTOS)
+  let r = await supabase.from("professionals").select(COLUMNS_CARD)
+    .eq("id", id).eq("status", "approved").maybeSingle();
+  if (r.error) r = await supabase.from("professionals").select(COLUMNS_PHOTOS)
     .eq("id", id).eq("status", "approved").maybeSingle();
   if (r.error) r = await supabase.from("professionals").select(COLUMNS)
     .eq("id", id).eq("status", "approved").maybeSingle();
@@ -39,7 +48,8 @@ export async function fetchProfessionals({ city, district, limit = 200 } = {}) {
     if (city) q = q.eq("city", city);
     return q;
   };
-  let { data, error } = await build(COLUMNS_PHOTOS);
+  let { data, error } = await build(COLUMNS_CARD);
+  if (error) ({ data, error } = await build(COLUMNS_PHOTOS));
   if (error) ({ data, error } = await build(COLUMNS));
   if (error || !Array.isArray(data)) return [];
   if (!district) return data;
@@ -79,7 +89,8 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
   const place = [p.district, p.city].filter(Boolean).join(" — ");
   const specs = [...new Set(p.specialties || [])];
   const photos = proPhotos(p);
-  const cover = photos[0] || p.photo_url;
+  const cardPhoto = proCardPhoto(p);
+  const cover = cardPhoto || photos[0] || p.photo_url;
   const size = compact ? 104 : 130;
   const pro = DC.isDark ? PRO.darkMain : PRO.main;
   const proSoft = DC.isDark ? PRO.darkSoft : PRO.soft;
@@ -95,7 +106,8 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
           position: "relative", overflow: "hidden" }}>
           {cover ? (
             <img src={cover} alt={p.name} style={{ width: "100%", height: "100%",
-              objectFit: "cover", position: "absolute", inset: 0 }} />
+              objectFit: cardPhoto ? "contain" : "cover",
+              position: "absolute", inset: 0 }} />
           ) : (
             <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column",
               alignItems: "center", justifyContent: "center", gap: 2, position: "absolute", inset: 0 }}>
@@ -237,6 +249,443 @@ export function WorkPhotosEditor({ DC, userId, initial = [], onChange }) {
   );
 }
 
+
+// «📷 صوّر كرتك»: كاميرا حية داخل الصفحة بإطار بأبعاد الكرت
+// (85×55) فوق البث، وكشف حواف مستمر — الإطار رمادي/أحمر ما دام
+// الكرت غير محاذٍ، ويخضرّ عند المحاذاة وعندها فقط يُفعَّل الالتقاط
+// (ويُلتقط تلقائياً بعد ثبات قصير). بعد الالتقاط/الاختيار: مزامنة
+// حواف تلقائية + نقاط زوايا تُسحب يدوياً + تصحيح منظور ومعاينة.
+// إن رُفضت الكاميرا الحية أو لم تُدعم: اختيار صورة/كاميرا النظام
+// مع نفس مزامنة الحواف بعدها. HEIC عبر processImageFile الحالي.
+export function CardPhotoEditor({ DC, userId, initial = "", onChange }) {
+  const dark = DC?.isDark;
+  const [savedUrl, setSavedUrl] = useState(initial || "");
+  const [stage, setStage] = useState("idle"); // idle|camera|edit
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [imgSrc, setImgSrc] = useState("");
+  const [imgSize, setImgSize] = useState({ w: 4, h: 3 });
+  const [corners, setCorners] = useState(null);
+  const [detected, setDetected] = useState(false);
+  const [zoom, setZoom] = useState(100);
+  const [aligned, setAligned] = useState(false);
+  const [liveCorners, setLiveCorners] = useState(null);
+  const [videoSize, setVideoSize] = useState({ w: 16, h: 9 });
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const stableSinceRef = useRef(null);
+  const capturedRef = useRef(false);
+  const lastCornersRef = useRef(null);
+  const sourceDataRef = useRef(null);
+  const previewRef = useRef(null);
+  const editBoxRef = useRef(null);
+  const dragRef = useRef(null);
+
+  useEffect(() => { onChange?.(savedUrl, busy || stage === "edit"); },
+    [savedUrl, busy, stage]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const stopCamera = () => {
+    streamRef.current?.getTracks?.().forEach(t => t.stop());
+    streamRef.current = null;
+    stableSinceRef.current = null;
+  };
+  useEffect(() => () => { stopCamera(); }, []); // eslint-disable-line
+
+  async function setupEdit(blob, presetCorners) {
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+      img.onload = resolve; img.onerror = reject; img.src = url;
+    });
+    const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(2, Math.round(img.naturalWidth * scale));
+    const h = Math.max(2, Math.round(img.naturalHeight * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+    sourceDataRef.current =
+      canvas.getContext("2d").getImageData(0, 0, w, h);
+    // الكشف على نسخة مصغرة أسرع على الهاتف.
+    const dScale = Math.min(1, 480 / w);
+    const dCanvas = document.createElement("canvas");
+    dCanvas.width = Math.max(2, Math.round(w * dScale));
+    dCanvas.height = Math.max(2, Math.round(h * dScale));
+    dCanvas.getContext("2d").drawImage(canvas, 0, 0, dCanvas.width, dCanvas.height);
+    const found = presetCorners || detectCardCorners(
+      dCanvas.getContext("2d").getImageData(0, 0, dCanvas.width, dCanvas.height));
+    setImgSrc(url); setImgSize({ w, h });
+    setCorners(found || targetFrameCorners(w, h));
+    setDetected(Boolean(found)); setZoom(100);
+    setMsg(found
+      ? "✅ زامنت الحواف تلقائياً — اسحب أي نقطة لضبطها إن لزم."
+      : "لم ألتقط الحواف بوضوح — حرّك نقاط الإطار إلى زوايا كرتك.");
+    setStage("edit");
+  }
+
+  async function pickFile(file) {
+    if (!file) return;
+    try {
+      setBusy(true); setMsg("جارٍ تجهيز الصورة ومزامنة حوافها…");
+      const processed = await processImageFile(file);
+      await setupEdit(processed, null);
+    } catch (e) {
+      setMsg(e?.message || "تعذر قراءة الصورة");
+    } finally { setBusy(false); }
+  }
+
+  async function startCamera() {
+    setMsg("");
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setMsg("متصفحك لا يدعم الكاميرا الحية — اختر صورة كرتك أو صوّرها بكاميرا النظام.");
+      return;
+    }
+    try {
+      capturedRef.current = false;
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" },
+          width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setStage("camera"); setAligned(false); setLiveCorners(null);
+    } catch {
+      setMsg("تعذر فتح الكاميرا الحية (رفض أو غير متاحة) — اختر صورة كرتك أو صوّرها بكاميرا النظام، وأزامن حوافها بعدها.");
+    }
+  }
+
+  // ربط البث وكشف الحواف المستمر أثناء مرحلة الكاميرا.
+  useEffect(() => {
+    if (stage !== "camera") return;
+    const video = videoRef.current;
+    if (video && streamRef.current) {
+      video.srcObject = streamRef.current;
+      video.play?.().catch(() => {});
+    }
+    const canvas = document.createElement("canvas");
+    const timer = setInterval(() => {
+      const v = videoRef.current;
+      if (!v || v.readyState < 2 || !v.videoWidth || capturedRef.current) return;
+      setVideoSize(s => (s.w === v.videoWidth && s.h === v.videoHeight)
+        ? s : { w: v.videoWidth, h: v.videoHeight });
+      const scale = 320 / v.videoWidth;
+      canvas.width = 320;
+      canvas.height = Math.max(2, Math.round(v.videoHeight * scale));
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+      let found = null;
+      try {
+        found = detectCardCorners(
+          ctx.getImageData(0, 0, canvas.width, canvas.height));
+      } catch { found = null; }
+      lastCornersRef.current = found;
+      setLiveCorners(found);
+      const target = targetFrameCorners(v.videoWidth, v.videoHeight);
+      const result = alignment(found, target);
+      setAligned(result.aligned);
+      if (result.aligned) {
+        if (!stableSinceRef.current) stableSinceRef.current = Date.now();
+        // التقاط تلقائي بعد ثبات المحاذاة ~0.9 ثانية.
+        if (Date.now() - stableSinceRef.current >= 900) capture();
+      } else {
+        stableSinceRef.current = null;
+      }
+    }, 160);
+    return () => clearInterval(timer);
+  }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function capture() {
+    const v = videoRef.current;
+    if (!v?.videoWidth || capturedRef.current) return;
+    capturedRef.current = true;
+    const canvas = document.createElement("canvas");
+    canvas.width = v.videoWidth; canvas.height = v.videoHeight;
+    canvas.getContext("2d").drawImage(v, 0, 0);
+    const preset = lastCornersRef.current;
+    stopCamera();
+    try {
+      setBusy(true);
+      const blob = await new Promise(r => canvas.toBlob(r, "image/jpeg", 0.95));
+      const processed = await processImageFile(
+        new File([blob], "card.jpg", { type: "image/jpeg" }));
+      await setupEdit(processed, preset);
+    } catch (e) {
+      setMsg(e?.message || "تعذر الالتقاط");
+      setStage("idle");
+    } finally { setBusy(false); }
+  }
+
+  // معاينة تصحيح المنظور عند تحريك النقاط.
+  useEffect(() => {
+    if (stage !== "edit" || !corners || !sourceDataRef.current) return;
+    const timer = setTimeout(() => {
+      const out = warpCard(sourceDataRef.current, corners, 510,
+        Math.round(510 / CARD_RATIO));
+      const canvas = previewRef.current;
+      if (!out || !canvas) return;
+      canvas.width = out.width; canvas.height = out.height;
+      canvas.getContext("2d").putImageData(
+        new ImageData(out.data, out.width, out.height), 0, 0);
+    }, 90);
+    return () => clearTimeout(timer);
+  }, [stage, corners]);
+
+  function pointerPos(e) {
+    const rect = editBoxRef.current?.getBoundingClientRect();
+    if (!rect) return null;
+    return {
+      x: Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)),
+      y: Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height)),
+    };
+  }
+  function onPointerMove(e) {
+    const drag = dragRef.current;
+    if (!drag || !corners) return;
+    const pos = pointerPos(e);
+    if (!pos) return;
+    if (drag.index >= 0) {
+      setCorners(corners.map((c, i) => i === drag.index ? pos : c));
+    } else {
+      const dx = pos.x - drag.start.x, dy = pos.y - drag.start.y;
+      setCorners(drag.orig.map(c => ({
+        x: Math.min(1, Math.max(0, c.x + dx)),
+        y: Math.min(1, Math.max(0, c.y + dy)),
+      })));
+    }
+  }
+  function applyZoom(value) {
+    const factor = value / zoom;
+    setZoom(value);
+    if (!corners || factor === 1) return;
+    const cx = corners.reduce((a, c) => a + c.x, 0) / 4;
+    const cy = corners.reduce((a, c) => a + c.y, 0) / 4;
+    setCorners(corners.map(c => ({
+      x: Math.min(1, Math.max(0, cx + (c.x - cx) * factor)),
+      y: Math.min(1, Math.max(0, cy + (c.y - cy) * factor)),
+    })));
+  }
+
+  async function saveCard() {
+    if (!corners || !sourceDataRef.current || busy) return;
+    try {
+      setBusy(true); setMsg("جارٍ حفظ صورة كرتك…");
+      const out = warpCard(sourceDataRef.current, corners);
+      if (!out) throw new Error("تعذر تصحيح منظور الكرت");
+      const canvas = document.createElement("canvas");
+      canvas.width = out.width; canvas.height = out.height;
+      canvas.getContext("2d").putImageData(
+        new ImageData(out.data, out.width, out.height), 0, 0);
+      const blob = await new Promise(r => canvas.toBlob(r, "image/jpeg", 0.9));
+      const file = new File([blob], `card-${Date.now()}.jpg`,
+        { type: "image/jpeg" });
+      const url = await uploadListingImageReliable(
+        listingImagePath(userId, "hirfti-card", file), file, {
+          getToken: async () =>
+            (await supabase.auth.getSession()).data?.session?.access_token || null,
+        });
+      setSavedUrl(url); setStage("idle");
+      setMsg("✅ صورة كرتك جاهزة — اضغط حفظ بالأسفل لتثبيتها على بطاقتك.");
+    } catch (e) {
+      setMsg(e?.message || "تعذر حفظ صورة الكرت");
+    } finally { setBusy(false); }
+  }
+
+  const btn = (bg, color = "#fff") => ({
+    border: "none", borderRadius: 9, padding: "11px 14px", cursor: "pointer",
+    fontFamily: "inherit", fontSize: 13.5, fontWeight: 800, background: bg, color });
+  const ghostBtn = { ...btn(dark ? "rgba(255,255,255,.08)" : "#EEF3F0",
+    DC?.text || "#17251D"), border: `1px solid ${DC?.border || "#DCE6DF"}` };
+  const frame = targetFrameCorners(videoSize.w, videoSize.h);
+  const frameColor = aligned ? "#16A34A" : "#DC2626";
+  const pct = c => `${c.x * 100},${c.y * 100}`;
+
+  return (
+    <div style={{ display: "grid", gap: 8 }}>
+      <div style={{ fontSize: 12, color: DC?.text3 || "#6B7A70", lineHeight: 1.8 }}>
+        عندك كرت ورقي؟ صوّره داخل الإطار بأبعاد الكرت (85×55) —
+        ما يلتقط إلا لما يصير الإطار أخضر عند محاذاة الحواف،
+        وتصير صورة كرتك واجهة بطاقتك.
+      </div>
+
+      {stage === "idle" && savedUrl && (
+        <div>
+          <img src={savedUrl} alt="صورة كرتك" style={{ width: "100%",
+            aspectRatio: "85 / 55", objectFit: "cover", borderRadius: 12,
+            border: `1px solid ${DC?.border || "#DCE6DF"}` }} />
+          <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+            <button type="button" style={{ ...btn(PRO.main), flex: 1 }}
+              onClick={startCamera}>📷 صوّر كرتك من جديد</button>
+            <button type="button" style={{ ...ghostBtn, color: "#B3261E" }}
+              onClick={() => { setSavedUrl("");
+                setMsg("حُذفت صورة الكرت — ترجع بطاقتك للكرت المصمم بعد الحفظ بالأسفل."); }}>
+              🗑 حذف صورة الكرت</button>
+          </div>
+        </div>)}
+
+      {stage === "idle" && !savedUrl && (
+        <div style={{ display: "grid", gap: 8 }}>
+          {/* إطار إرشادي بأبعاد الكرت قبل فتح الكاميرا */}
+          <div style={{ aspectRatio: "85 / 55", borderRadius: 12,
+            border: `2px dashed ${dark ? PRO.darkMain : PRO.main}`,
+            background: dark ? PRO.darkSoft : PRO.soft, display: "flex",
+            alignItems: "center", justifyContent: "center", fontSize: 30 }}>🪪</div>
+          <button type="button" style={btn(PRO.main)} onClick={startCamera}>
+            📷 صوّر كرتك
+          </button>
+          <div style={{ display: "flex", gap: 8 }}>
+            <label style={{ ...ghostBtn, flex: 1, textAlign: "center" }}>
+              📸 كاميرا النظام
+              <input type="file" accept={IMAGE_ACCEPT_ATTR} capture="environment"
+                hidden onChange={e => { pickFile(e.target.files?.[0]);
+                  e.target.value = ""; }} />
+            </label>
+            <label style={{ ...ghostBtn, flex: 1, textAlign: "center" }}>
+              🖼 اختر صورة كرت
+              <input type="file" accept={IMAGE_ACCEPT_ATTR} hidden
+                onChange={e => { pickFile(e.target.files?.[0]);
+                  e.target.value = ""; }} />
+            </label>
+          </div>
+        </div>)}
+
+      {stage === "camera" && (
+        <div style={{ display: "grid", gap: 8 }}>
+          <div style={{ position: "relative", borderRadius: 14, overflow: "hidden",
+            background: "#000", aspectRatio: `${videoSize.w} / ${videoSize.h}` }}>
+            <video ref={videoRef} autoPlay playsInline muted
+              style={{ width: "100%", height: "100%", objectFit: "fill",
+                display: "block" }} />
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none"
+              style={{ position: "absolute", inset: 0, width: "100%", height: "100%",
+                pointerEvents: "none" }}>
+              {liveCorners && (
+                <polygon points={liveCorners.map(pct).join(" ")}
+                  fill="rgba(255,255,255,0.08)" stroke="#FACC15"
+                  strokeWidth="0.7" vectorEffect="non-scaling-stroke" />)}
+              <polygon points={frame.map(pct).join(" ")} fill="none"
+                stroke={frameColor} strokeWidth="1.1"
+                strokeDasharray={aligned ? "0" : "3 2"}
+                vectorEffect="non-scaling-stroke" />
+            </svg>
+            {frame.map((c, i) => (
+              <span key={i} style={{ position: "absolute",
+                left: `${c.x * 100}%`, top: `${c.y * 100}%`,
+                transform: "translate(-50%,-50%)", width: 22, height: 22,
+                borderRadius: "50%", border: `3px solid ${frameColor}`,
+                background: aligned ? "#16A34A" : "transparent",
+                pointerEvents: "none" }} />))}
+            <div style={{ position: "absolute", bottom: 8, right: 0, left: 0,
+              textAlign: "center", pointerEvents: "none" }}>
+              <span style={{ background: aligned ? "#16A34A" : "rgba(0,0,0,.65)",
+                color: "#fff", borderRadius: 999, padding: "5px 14px",
+                fontSize: 13, fontWeight: 900 }}>
+                {aligned ? "✅ محاذٍ — جارٍ الالتقاط…"
+                  : "حرّك الكرت حتى تحاذي حوافه الإطار"}
+              </span>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" disabled={!aligned || busy}
+              onClick={capture}
+              style={{ ...btn(aligned ? "#16A34A" : "#9CA3AF"), flex: 1,
+                opacity: aligned ? 1 : .65,
+                cursor: aligned ? "pointer" : "not-allowed" }}>
+              📸 التقط {aligned ? "" : "(ينتظر الإطار الأخضر)"}
+            </button>
+            <button type="button" style={ghostBtn}
+              onClick={() => { stopCamera(); setStage("idle"); }}>إلغاء</button>
+          </div>
+        </div>)}
+
+      {stage === "edit" && corners && (
+        <div style={{ display: "grid", gap: 8 }}>
+          <div ref={editBoxRef}
+            onPointerMove={onPointerMove}
+            onPointerUp={() => { dragRef.current = null; }}
+            onPointerCancel={() => { dragRef.current = null; }}
+            style={{ position: "relative", margin: "0 auto", width: "100%",
+              maxWidth: imgSize.w >= imgSize.h ? "100%" : 340,
+              aspectRatio: `${imgSize.w} / ${imgSize.h}`,
+              borderRadius: 12, overflow: "hidden", touchAction: "none",
+              background: "#000" }}>
+            <img src={imgSrc} alt="صورة كرتك" draggable={false}
+              style={{ width: "100%", height: "100%", objectFit: "fill",
+                display: "block", userSelect: "none" }} />
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none"
+              style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
+              <polygon points={corners.map(pct).join(" ")}
+                fill="rgba(22,163,74,0.10)"
+                stroke={detected ? "#16A34A" : PRO.main} strokeWidth="1"
+                vectorEffect="non-scaling-stroke"
+                style={{ cursor: "move" }}
+                onPointerDown={e => { const pos = pointerPos(e);
+                  if (pos) dragRef.current =
+                    { index: -1, start: pos, orig: corners }; }} />
+            </svg>
+            {corners.map((c, i) => (
+              <button key={i} type="button" aria-label={`زاوية الكرت ${i + 1}`}
+                onPointerDown={e => { e.preventDefault();
+                  e.currentTarget.setPointerCapture?.(e.pointerId);
+                  dragRef.current = { index: i }; }}
+                style={{ position: "absolute", left: `${c.x * 100}%`,
+                  top: `${c.y * 100}%`, transform: "translate(-50%,-50%)",
+                  width: 30, height: 30, borderRadius: "50%",
+                  border: "3px solid #16A34A", background: "rgba(255,255,255,.9)",
+                  cursor: "grab", touchAction: "none", padding: 0 }} />))}
+          </div>
+          <label style={{ fontSize: 12.5, fontWeight: 800,
+            color: DC?.text || "#17251D" }}>
+            تكبير الإطار
+            <input type="range" min="70" max="115" value={zoom}
+              onChange={e => applyZoom(Number(e.target.value))}
+              style={{ width: "100%" }} />
+          </label>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" style={{ ...ghostBtn, flex: 1 }}
+              onClick={() => {
+                const d = sourceDataRef.current;
+                if (!d) return;
+                const scale = Math.min(1, 480 / d.width);
+                const c = document.createElement("canvas");
+                c.width = Math.round(d.width * scale);
+                c.height = Math.round(d.height * scale);
+                const full = document.createElement("canvas");
+                full.width = d.width; full.height = d.height;
+                full.getContext("2d").putImageData(
+                  new ImageData(d.data, d.width, d.height), 0, 0);
+                c.getContext("2d").drawImage(full, 0, 0, c.width, c.height);
+                const found = detectCardCorners(c.getContext("2d")
+                  .getImageData(0, 0, c.width, c.height));
+                if (found) { setCorners(found); setDetected(true); setZoom(100);
+                  setMsg("✅ زامنت الحواف تلقائياً."); }
+                else setMsg("لم ألتقط الحواف بوضوح — اضبط النقاط يدوياً.");
+              }}>🎯 مزامنة الحواف</button>
+            <button type="button" style={{ ...ghostBtn, flex: 1 }}
+              onClick={() => { setCorners(targetFrameCorners(imgSize.w, imgSize.h));
+                setDetected(false); setZoom(100); }}>
+              ▭ إطار قص يدوي</button>
+          </div>
+          <div>
+            <div style={{ fontSize: 12.5, fontWeight: 800, marginBottom: 5,
+              color: DC?.text || "#17251D" }}>معاينة كرتك بعد تصحيح المنظور</div>
+            <canvas ref={previewRef} style={{ width: "100%",
+              aspectRatio: "85 / 55", borderRadius: 12, display: "block",
+              border: `1px solid ${DC?.border || "#DCE6DF"}` }} />
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" disabled={busy} onClick={saveCard}
+              style={{ ...btn("#16A34A"), flex: 1, opacity: busy ? .6 : 1 }}>
+              {busy ? "جارٍ الحفظ…" : "✅ اعتماد صورة الكرت"}</button>
+            <button type="button" style={ghostBtn}
+              onClick={() => setStage("idle")}>إلغاء</button>
+          </div>
+        </div>)}
+
+      {msg && <div style={{ fontSize: 12.5, fontWeight: 800, lineHeight: 1.8,
+        color: msg.startsWith("✅") ? "#0B5C43" : "#B3261E" }}>{msg}</div>}
+    </div>
+  );
+}
+
 // «جهّز بيتك» داخل الإعلان: حرفيو منطقته، ويختفي بلا مهنيين.
 export function CraftsmenSection({ item, DC }) {
   const navigate = useNavigate();
@@ -306,7 +755,9 @@ export function JoinDiwanForm({ DC, user, onClose }) {
       .then(({ data }) => { if (on) setProfile(data || null); })
       .catch(() => {});
     (async () => {
-      let r = await supabase.from("professionals").select(COLUMNS_PHOTOS + ",status")
+      let r = await supabase.from("professionals").select(COLUMNS_CARD + ",status")
+        .eq("user_id", authUser.id).limit(1);
+      if (r.error) r = await supabase.from("professionals").select(COLUMNS_PHOTOS + ",status")
         .eq("user_id", authUser.id).limit(1);
       if (r.error) r = await supabase.from("professionals").select(COLUMNS + ",status")
         .eq("user_id", authUser.id).limit(1);
@@ -333,6 +784,10 @@ export function JoinDiwanForm({ DC, user, onClose }) {
   const [myPhotosBusy, setMyPhotosBusy] = useState(false);
   const [savingPhotos, setSavingPhotos] = useState(false);
   const [photosMsg, setPhotosMsg] = useState("");
+  const [cardPhoto, setCardPhoto] = useState("");
+  const [cardBusy, setCardBusy] = useState(false);
+  const [myCardPhoto, setMyCardPhoto] = useState(null);
+  const [myCardBusy, setMyCardBusy] = useState(false);
   useEffect(() => { let on = true;
     Promise.all([
       supabase.from("cities").select("id,name").order("name").limit(100),
@@ -391,7 +846,8 @@ export function JoinDiwanForm({ DC, user, onClose }) {
     if (!accountName) return setError("حسابك بلا اسم — أضف اسمك من حسابي ثم عاود");
     if (!f.specialties.length) return setError("اختر حرفة واحدة على الأقل");
     if (!f.city) return setError("اختر مدينتك");
-    if (photosBusy) return setError("انتظر انتهاء رفع الصور ثم أرسل");
+    if (photosBusy || cardBusy)
+      return setError("انتظر انتهاء رفع الصور أو اعتماد صورة الكرت ثم أرسل");
     if (digits.length < 7 || digits.length > 15)
       return setError("أدخل رقم هاتف صحيحاً بصيغة دولية، مثال: +9639xxxxxxxx أو +49xxxxxxxxx");
     try {
@@ -415,15 +871,16 @@ export function JoinDiwanForm({ DC, user, onClose }) {
         tagline: f.tagline.trim() || null, description: f.description.trim() || null,
         status: "pending", source: "self",
         ...(photos.length ? { photos } : {}),
+        ...(cardPhoto ? { card_photo_url: cardPhoto } : {}),
       };
       let { error: err } = await supabase.from("professionals").insert(payload);
-      if (err && photos.length && missingPhotosColumn(err)) {
-        // عمود الصور غير مفعّل بعد: يُرسل الطلب بلا صور مع تنبيه واضح،
-        // ولا يضيع الطلب كله بسبب الصور.
-        const { photos: _drop, ...rest } = payload;
+      if (err && (photos.length || cardPhoto) && missingPhotosColumn(err)) {
+        // عمود الصور/صورة الكرت غير مفعّل بعد: يُرسل الطلب بدونهما مع
+        // تنبيه واضح، ولا يضيع الطلب كله بسبب الصور.
+        const { photos: _drop, card_photo_url: _dropCard, ...rest } = payload;
         ({ error: err } = await supabase.from("professionals").insert(rest));
         if (!err) setPhotosWarn(
-          "وصل طلبك، لكن صور شغلك لم تُحفظ بعد — حفظ الصور يحتاج تفعيلاً من الإدارة، أضفها من «كرتي» بعد التفعيل.");
+          "وصل طلبك، لكن صورك لم تُحفظ بعد — حفظ الصور يحتاج تفعيلاً من الإدارة، أضفها من «كرتي» بعد التفعيل.");
       }
       if (err) throw new Error(/duplicate|unique/i.test(err.message || "")
         ? "لديك بطاقة أو طلب أصلاً — لتعديلها تواصل مع الدعم"
@@ -434,17 +891,31 @@ export function JoinDiwanForm({ DC, user, onClose }) {
   }
 
   async function saveMyPhotos() {
-    if (myPhotosBusy) return setPhotosMsg("انتظر انتهاء رفع الصور");
+    if (myPhotosBusy || myCardBusy)
+      return setPhotosMsg("انتظر انتهاء رفع الصور أو اعتماد صورة الكرت");
     try {
       setSavingPhotos(true); setPhotosMsg("");
-      const { data, error: err } = await supabase.from("professionals")
-        .update({ photos: myPhotos ?? proPhotos(mine),
+      const nextPhotos = myPhotos ?? proPhotos(mine);
+      const nextCard = myCardPhoto ?? proCardPhoto(mine);
+      let { data, error: err } = await supabase.from("professionals")
+        .update({ photos: nextPhotos, card_photo_url: nextCard || null,
           updated_at: new Date().toISOString() })
         .eq("user_id", authUser.id).select("id");
+      if (err && missingPhotosColumn(err)) {
+        // عمود صورة الكرت غير مفعّل بعد: احفظ صور الشغل وحدها ونبّه.
+        ({ data, error: err } = await supabase.from("professionals")
+          .update({ photos: nextPhotos, updated_at: new Date().toISOString() })
+          .eq("user_id", authUser.id).select("id"));
+        if (!err && data?.length) {
+          setMine(m => ({ ...m, photos: nextPhotos }));
+          setPhotosMsg("✅ حُفظت صور شغلك — صورة الكرت تحتاج تفعيلاً من الإدارة أولاً.");
+          return;
+        }
+      }
       if (err || !data?.length) throw new Error(
         "حفظ الصور يحتاج تفعيلاً من الإدارة أولاً — صورك مرفوعة، عاود الحفظ بعد التفعيل.");
-      setMine(m => ({ ...m, photos: myPhotos ?? proPhotos(m) }));
-      setPhotosMsg("✅ حُفظت صور شغلك");
+      setMine(m => ({ ...m, photos: nextPhotos, card_photo_url: nextCard }));
+      setPhotosMsg("✅ حُفظت صور شغلك وصورة كرتك");
     } catch (e) { setPhotosMsg(e.message || "تعذر حفظ الصور"); }
     finally { setSavingPhotos(false); }
   }
@@ -458,18 +929,27 @@ export function JoinDiwanForm({ DC, user, onClose }) {
             ? "🙈 مخفية — تواصل مع الدعم"
             : "⏳ بانتظار الاعتماد — هكذا ستظهر بطاقتك للزبائن بعد اعتماد الإدارة.")}
       <ProfessionalCard DC={DC} p={{ ...mine,
+        card_photo_url: myCardPhoto ?? proCardPhoto(mine),
         photos: myPhotos ?? proPhotos(mine) }} clickable={false} />
+      <div>
+        <label style={label}>🪪 صورة كرتك الورقي</label>
+        <CardPhotoEditor DC={DC} userId={authUser.id}
+          initial={proCardPhoto(mine)}
+          onChange={(url, busy) => { setMyCardPhoto(url); setMyCardBusy(busy); }} />
+      </div>
       <div>
         <label style={label}>📷 صور شغلك</label>
         <WorkPhotosEditor DC={DC} userId={authUser.id} initial={proPhotos(mine)}
           onChange={(urls, busy) => { setMyPhotos(urls); setMyPhotosBusy(busy); }} />
-        <button onClick={saveMyPhotos} disabled={savingPhotos || myPhotosBusy}
+        <button onClick={saveMyPhotos}
+          disabled={savingPhotos || myPhotosBusy || myCardBusy}
           style={{ width: "100%", border: "none", borderRadius: 9, padding: "11px",
             marginTop: 10, cursor: "pointer", fontFamily: "inherit", fontSize: 13.5,
             fontWeight: 800, color: "#fff",
-            opacity: savingPhotos || myPhotosBusy ? .6 : 1,
+            opacity: savingPhotos || myPhotosBusy || myCardBusy ? .6 : 1,
             background: DC?.primaryStrong || "#0B5C43" }}>
-          {myPhotosBusy ? "جارٍ رفع الصور…" : savingPhotos ? "جارٍ الحفظ…" : "حفظ الصور"}
+          {myPhotosBusy || myCardBusy ? "جارٍ رفع الصور…"
+            : savingPhotos ? "جارٍ الحفظ…" : "حفظ الصور وصورة الكرت"}
         </button>
         {photosMsg && <div style={{ fontSize: 12.5, fontWeight: 800, marginTop: 8,
           color: photosMsg.startsWith("✅") ? "#0B5C43" : "#B3261E" }}>{photosMsg}</div>}
@@ -560,6 +1040,11 @@ export function JoinDiwanForm({ DC, user, onClose }) {
           onChange={e => set("description", e.target.value)}
           placeholder="ماذا تعمل، وأين، وما يميزك؟" />)}
       <div>
+        <label style={label}>🪪 صورة كرتك الورقي</label>
+        <CardPhotoEditor DC={DC} userId={authUser.id}
+          onChange={(url, busy) => { setCardPhoto(url); setCardBusy(busy); }} />
+      </div>
+      <div>
         <label style={label}>📷 صور شغلك</label>
         <WorkPhotosEditor DC={DC} userId={authUser.id}
           onChange={(urls, busy) => { setPhotos(urls); setPhotosBusy(busy); }} />
@@ -569,7 +1054,7 @@ export function JoinDiwanForm({ DC, user, onClose }) {
         <ProfessionalCard DC={DC} clickable={false} p={{ name: accountName || "اسمك هنا",
           specialties: f.specialties, city: f.city, district: f.district,
           phone, whatsapp: phone, tagline: f.tagline, description: f.description,
-          photos }} />
+          card_photo_url: cardPhoto, photos }} />
       </div>
       {error && <div style={{ fontSize: 13, fontWeight: 800, color: "#B3261E",
         background: dark ? "rgba(179,38,30,.14)" : "#FDECEA", borderRadius: 12,
@@ -580,7 +1065,8 @@ export function JoinDiwanForm({ DC, user, onClose }) {
           fontFamily: "inherit", fontSize: 14, fontWeight: 800, color: "#fff",
           opacity: busy ? .6 : 1, background: DC?.primaryStrong || "#0B5C43",
           transition: "all 0.2s" }}>
-          {busy ? "جارٍ الإرسال…" : photosBusy ? "جارٍ رفع الصور…" : "أرسل طلب الانضمام"}
+          {busy ? "جارٍ الإرسال…" : photosBusy || cardBusy
+            ? "جارٍ رفع الصور…" : "أرسل طلب الانضمام"}
         </button>
         {onClose && <button onClick={onClose} style={{ border: `1px solid ${DC?.border || "#DCE6DF"}`,
           borderRadius: 9, padding: "12px 20px", cursor: "pointer", fontFamily: "inherit",
