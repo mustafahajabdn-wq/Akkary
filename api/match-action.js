@@ -2,6 +2,7 @@ import { buildAdminHeaders, buildSupabaseUrl } from "./_lib/adminUtils.js";
 import { isValidDemandToken } from "./_lib/matchToken.js";
 import { applyMatchOptout, normalizePhone, readMatchOptouts } from "./_lib/matchOptouts.js";
 import { matchScore, matchCounterpartTypes, isWantListingType, isShowWantMatchesEnabled, isGlobalMatchEnabled } from "../src/shared/utils/wantMatching.js";
+import { SMART_ALERT_SETTING_KEYS, parseSmartAlertSettings } from "../src/shared/services/smartAlerts.js";
 
 // روابط خيارات رسالة التطابقات: المزيد / إيقاف / احذف رقمي.
 // GET يعرض صفحة تأكيد فقط ولا ينفّذ شيئاً، حتى لا تُفعّل معاينة واتساب
@@ -200,6 +201,33 @@ async function listingMatches(res, listingId, expectedWant) {
 }
 
 
+// إعدادات التنبيهات الذكية للواجهة العامة تُقرأ خادمياً بمفتاح
+// service_role لا من العميل: سياسة RLS على app_settings قائمة بيضاء
+// لا تشمل مفاتيح smart_alerts_*، فكانت القراءة العامة تعود بلا صفوف
+// ويُفسَّر الغياب إظهاراً رغم ضبط الإدارة false. هنا تصل القيمة
+// المخزنة كما هي، والغياب/العطل = enabled:false (إغلاق آمن).
+async function smartAlertSettings(res) {
+  const send = payload => {
+    res.statusCode = 200;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    res.end(JSON.stringify(payload));
+  };
+  try {
+    const r = await fetch(
+      buildSupabaseUrl(`/rest/v1/app_settings?select=key,value&key=in.(${SMART_ALERT_SETTING_KEYS.map(k => `"${k}"`).join(",")})`),
+      { headers: buildAdminHeaders() }
+    );
+    const rows = r.ok ? await r.json().catch(() => []) : [];
+    const map = Object.fromEntries(
+      (Array.isArray(rows) ? rows : []).map(row => [row.key, row.value])
+    );
+    return send(parseSmartAlertSettings(map));
+  } catch {
+    return send(parseSmartAlertSettings({}));
+  }
+}
+
 // روابط رسالة التنبيه الذكي: d = معرّف التسليم، t = رمزه السرّي.
 // نفس نمط التأكيد: GET عرض فقط، والتنفيذ عند POST.
 async function alertAction(req, res, params) {
@@ -254,6 +282,9 @@ async function alertAction(req, res, params) {
 export default async function handler(req, res) {
   try {
     const params = await readParams(req);
+    if (String(params.a ?? "") === "smart_alert_settings") {
+      return smartAlertSettings(res);
+    }
     if (["supply_matches", "want_matches"].includes(String(params.a ?? ""))) {
       const listingId = String(params.d ?? "").trim();
       if (!/^\d+$/.test(listingId)) {
