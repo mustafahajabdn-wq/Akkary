@@ -17,6 +17,10 @@ import {
 import { invalidateAppSettingsCache } from "../../shared/services/appConfigService.js";
 import { isMissingNotificationDataColumnError, safeInternalPath } from "../../shared/utils/notificationUtils.js";
 import { assertListingAreaAllowedAsync } from "../../shared/services/restrictedAreaRulesService.js";
+import {
+  SMART_ALERT_SETTING_KEYS, parseSmartAlertSettings, alertMatchesListing,
+  alertLabel, buildAlertWhatsappMessage, normalizeWhatsappPhone,
+} from "../../shared/services/smartAlerts.js";
 
 const LISTING_IMAGES_BUCKET = "listing-images";
 const SAFE_STORAGE_PATH = /^[\w./-]+$/;
@@ -605,52 +609,160 @@ async function insertListingMatchNotifications(rows) {
   }
 }
 
+// التنبيهات الذكية: عند اعتماد إعلان نظيف (active+approved فقط، فالمعلّق
+// والمشبوه area_review لا يُنبَّه عنهما) تُفحص التنبيهات المفعّلة غير
+// المنتهية، ضمن الحد اليومي من الإعدادات العامة، فيصل إشعار داخل الموقع
+// وPush، وتُحجز رسالة واتساب في alert_deliveries للإرسال من الإعدادات
+// العامة (نفس قناة واتساب اليدوية الحالية؛ لا API إرسال آلي عندنا).
+// إخفاء الميزة من الإعدادات يوقف كل شيء. قبل تنفيذ SQL يعود المحرك
+// إلى البحوث المحفوظة القديمة كما كان.
+async function fetchSmartAlertSettingsAdmin() {
+  try {
+    const rows = await adminGet(
+      `/rest/v1/app_settings?select=key,value&key=in.(${SMART_ALERT_SETTING_KEYS.map(k => `"${k}"`).join(",")})`,
+      []
+    );
+    return parseSmartAlertSettings(
+      Object.fromEntries((Array.isArray(rows) ? rows : []).map(r => [r.key, r.value]))
+    );
+  } catch {
+    return parseSmartAlertSettings({});
+  }
+}
+
+export async function fetchPendingAlertDeliveries() {
+  try {
+    const rows = await adminGet(
+      "/rest/v1/alert_deliveries?status=eq.pending&select=id,phone,message,token,listing_id,created_at&order=created_at.asc&limit=100",
+      []
+    );
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function markAlertDeliverySent(id) {
+  return adminPatch(`/rest/v1/alert_deliveries?id=eq.${encodeURIComponent(id)}`, {
+    status: "sent",
+    sent_at: new Date().toISOString(),
+  });
+}
+
 async function notifySavedSearchMatchesForListing(listing) {
   if (!listing?.id) return { matched: 0, inserted: 0 };
 
   const status = listing.status || "active";
   const adminStatus = listing.admin_status || "approved";
   if (status !== "active" || adminStatus !== "approved") return { matched: 0, inserted: 0 };
+  if (!["sell", "rent"].includes(listing.type)) return { matched: 0, inserted: 0 };
 
-  const savedSearches = await adminGetAll("/rest/v1/saved_searches?notif=eq.true&select=*&order=id.asc");
-  const matches = (Array.isArray(savedSearches) ? savedSearches : [])
-    .filter(search => savedSearchMatchesListing(search, listing));
+  const settings = await fetchSmartAlertSettingsAdmin();
+  if (!settings.enabled) return { matched: 0, inserted: 0, disabled: true };
 
-  if (!matches.length) return { matched: 0, inserted: 0 };
-
-  let existingRows = [];
+  let alerts = null;
   try {
-    existingRows = await adminGetAll(
-      `/rest/v1/notifications?type=eq.listing_match&data->>listing_id=eq.${encodeURIComponent(String(listing.id))}&select=id,user_id,data&order=id.asc`
+    alerts = await adminGetAll(
+      "/rest/v1/alerts?status=eq.active&select=*&order=created_at.asc"
     );
-  } catch (error) {
-    // فحص التكرار اختياري؛ لا نوقف الإشعار إذا كان عمود data غير موجود في قاعدة قديمة.
-    console.warn("saved search duplicate check skipped", error);
+  } catch {
+    alerts = null; // جدول alerts غير موجود بعد
   }
 
-  const seen = new Set(
-    (Array.isArray(existingRows) ? existingRows : [])
-      .map(n => {
-        const data = safeJsonObject(n.data);
-        const listingId = data.listing_id || data.listingId;
-        const searchId = data.saved_search_id || data.savedSearchId || "";
-        return listingId ? `${n.user_id}:${listingId}:${searchId}` : null;
-      })
-      .filter(Boolean)
-  );
+  if (!Array.isArray(alerts)) {
+    const savedSearches = await adminGetAll("/rest/v1/saved_searches?notif=eq.true&select=*&order=id.asc");
+    alerts = (Array.isArray(savedSearches) ? savedSearches : [])
+      .filter(search => savedSearchMatchesListing(search, listing))
+      .map(search => ({ ...search, operation_type: search.type, legacy: true }));
+  } else {
+    alerts = alerts.filter(alert => alertMatchesListing(alert, listing));
+  }
+  if (!alerts.length) return { matched: 0, inserted: 0 };
 
-  const rows = matches
-    .map(search => buildListingMatchNotification(search, listing))
-    .filter(row => !seen.has(`${row.user_id}:${row.data.listing_id}:${row.data.saved_search_id || ""}`));
+  // الحد اليومي لكل تنبيه + منع تكرار نفس الإعلان لنفس التنبيه
+  const realAlerts = alerts.filter(a => !a.legacy);
+  if (realAlerts.length) {
+    const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
+    let today = [];
+    try {
+      today = await adminGetAll(
+        `/rest/v1/alert_deliveries?created_at=gte.${encodeURIComponent(dayStart.toISOString())}` +
+        `&alert_id=in.(${realAlerts.map(a => a.id).join(",")})&select=alert_id,listing_id&order=created_at.asc`
+      );
+    } catch { today = []; }
+    const countByAlert = {};
+    const seenPair = new Set();
+    (Array.isArray(today) ? today : []).forEach(d => {
+      countByAlert[d.alert_id] = (countByAlert[d.alert_id] || 0) + 1;
+      if (String(d.listing_id) === String(listing.id)) seenPair.add(d.alert_id);
+    });
+    alerts = alerts.filter(a => a.legacy ||
+      (!seenPair.has(a.id) && (countByAlert[a.id] || 0) < settings.dailyLimit));
+    if (!alerts.length) return { matched: 0, inserted: 0, dailyLimit: true };
+  }
 
-  if (!rows.length) return { matched: matches.length, inserted: 0 };
-
+  const rows = alerts.map(alert => ({
+    user_id: alert.user_id,
+    type: "listing_match",
+    text: `🔔 إعلان جديد يطابق تنبيهك: ${listing.title || alertLabel(alert)}`.slice(0, 280),
+    is_read: false,
+    data: {
+      listing_id: listing.id,
+      alert_id: alert.legacy ? null : alert.id,
+      saved_search_id: alert.legacy ? alert.id : null,
+      url: `/listing/${listing.id}`
+    }
+  }));
   const insertResult = await insertListingMatchNotifications(rows);
+
+  // حجز رسائل واتساب (رقم الحساب، مع احترام «احذف رقمي»)
+  let whatsappQueued = 0;
+  const waAlerts = alerts.filter(a => !a.legacy);
+  if (settings.whatsappEnabled && waAlerts.length) {
+    try {
+      const userIds = [...new Set(waAlerts.map(a => a.user_id))];
+      const profiles = await adminGetAll(
+        `/rest/v1/profiles?id=in.(${userIds.join(",")})&select=id,phone,whatsapp&order=id.asc`
+      );
+      const phoneByUser = Object.fromEntries((profiles || []).map(pr => [
+        pr.id, normalizeWhatsappPhone(pr.whatsapp) || normalizeWhatsappPhone(pr.phone),
+      ]));
+      let blocked = new Set();
+      try {
+        const optouts = await adminGetAll(
+          "/rest/v1/match_optouts?action=eq.block_phone&status=eq.active&select=phone&order=created_at.asc"
+        );
+        blocked = new Set((optouts || []).map(o => normalizeWhatsappPhone(o.phone)).filter(Boolean));
+      } catch { /* جدول الإيقافات غير جاهز */ }
+      const deliveries = waAlerts
+        .map(alert => ({ alert, phone: phoneByUser[alert.user_id] || "" }))
+        .filter(({ phone }) => phone && !blocked.has(phone))
+        .map(({ alert, phone }) => ({
+          alert_id: alert.id,
+          user_id: alert.user_id,
+          listing_id: listing.id,
+          phone,
+          message: buildAlertWhatsappMessage(alert, listing),
+          status: "pending",
+        }));
+      if (deliveries.length) {
+        await adminPost("/rest/v1/alert_deliveries", deliveries, { prefer: "return=minimal" });
+        whatsappQueued = deliveries.length;
+      }
+      await Promise.allSettled(waAlerts.map(alert =>
+        adminPatch(`/rest/v1/alerts?id=eq.${alert.id}`, {
+          last_notified_at: new Date().toISOString(),
+        })
+      ));
+    } catch (error) {
+      console.warn("alert whatsapp queue skipped", error);
+    }
+  }
 
   const pushResults = await Promise.allSettled(
     rows.map(row => invokeSendPush({
       user_id: row.user_id,
-      title: "عقار جديد يطابق بحثك",
+      title: "عقار جديد يطابق تنبيهك",
       body: row.text.replace(/^🔔\s*/, ""),
       url: row.data?.url || "/notifications",
       type: "listing_match",
@@ -658,9 +770,14 @@ async function notifySavedSearchMatchesForListing(listing) {
     }))
   );
   const pushFailed = pushResults.filter(result => result.status === "rejected").length;
-  if (pushFailed) console.error("[admin] saved-search push failures", pushFailed);
+  if (pushFailed) console.error("[admin] alert push failures", pushFailed);
 
-  return { matched: rows.length, inserted: insertResult.inserted || rows.length, pushFailed };
+  return {
+    matched: rows.length,
+    inserted: insertResult.inserted || rows.length,
+    whatsappQueued,
+    pushFailed,
+  };
 }
 
 async function fetchListingForSavedSearchNotification(listingId) {
