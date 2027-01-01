@@ -21,6 +21,7 @@ import { markListingViewed } from "../../shared/utils/viewedListings.js";
 import { DS, getDetailStyles } from "./DetailPage.styles.js";
 import DetailInfoTab from "./DetailInfoTab.jsx";
 import WantMatchSection from "../components/WantMatchSection.jsx";
+import SmartAlertButton from "../components/SmartAlertButton.jsx";
 import PriceAnalysisSection from "../components/PriceAnalysisSection.jsx";
 import { CraftsmenSection } from "../components/ProfessionalsDiwan.jsx";
 import { formatPricePerMeterBadge } from "../../shared/utils/priceAnalysis.js";
@@ -1293,6 +1294,19 @@ function DetailPage({
 
         {/* تحليل السعر والمطابقات ظاهران دائماً تحت التبويبات، لا داخل تبويب الأسئلة فقط */}
         <div style={DS.descWrap}>
+          {["sell", "rent"].includes(item.type) && (
+            <div style={{ display: "flex", justifyContent: "center", marginBottom: 12 }}>
+              <SmartAlertButton DC={DC}
+                onNeedLogin={() => setPage && setPage("login")}
+                criteria={{
+                  city: item.city, district: item.district, village: item.village,
+                  operation_type: item.type, category: item.category,
+                  max_price: Number(item.price) > 0 ? Number(item.price) : null,
+                  currency: item.currency,
+                  rooms: item.rooms ? Number(item.rooms) : null,
+                }} />
+            </div>
+          )}
           <PriceAnalysisSection item={item} DC={DC} />
           <CraftsmenSection item={item} DC={DC} />
           <WantMatchSection item={item} DC={DC} enabled={wantMatchEnabled} supplyEnabled={supplyMatchEnabled} />
