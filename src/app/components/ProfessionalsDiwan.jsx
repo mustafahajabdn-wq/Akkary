@@ -18,6 +18,8 @@ import {
 import {
   CARD_RATIO, alignment, detectCardCorners, targetFrameCorners, warpCard,
 } from "../services/cardPhotoScan.js";
+import { resolveProLocation }
+  from "../../shared/services/professionalLocation.js";
 import {
   MAX_PRO_PHOTOS, normalizeGallery, proGallery, proCover, proCardPhoto,
   galleryPayload, galleryPayloadLegacy,
@@ -26,7 +28,7 @@ export { proGallery, proCover, proCardPhoto };
 
 // حِرفتي — مهنيون معتمدون، بتصميم بسيط متوافق مع نقش الموقع الأساسي:
 // أخضر الموقع وبطاقاته البيضاء وزواياه الدائرية وأزراره، بلا حركات زائدة.
-const COLUMNS = "id,name,specialties,city,district,phone,whatsapp,description,tagline,photo_url";
+const COLUMNS = "id,name,specialties,city,district,city_id,district_id,village_id,phone,whatsapp,description,tagline,photo_url";
 // الصور موحدة: gallery (jsonb بعلم كرت) أصلاً، وقبل SQL الدمج
 // photos + card_photo_url توافقاً. كل جلب يجرّب الأحدث ويرجع
 // للأقدم عند غياب عمود بلا كسر الصفحة، والقراءة تدمج أي جيل.
@@ -1119,14 +1121,14 @@ export function JoinDiwanForm({ DC, user }) {
   }
 
   function openEdit() {
-    const city = loc.cities.find(c => c.name === mine.city);
-    const district = loc.districts.find(d => d.name === mine.district
-      && (!city || String(d.city_id) === String(city.id)));
+    // مصدر واحد مع الإدارة: القرية المحفوظة أو المكتوبة في district
+    // تُحلّ لمعرّفاتها، فلا يظهر «—» مكان قرية تعرضها الإدارة.
+    const place = resolveProLocation(mine, loc);
     setF({ specialties: specialtiesForForm(mine),
       custom_specialty: customSpecialtyOf(mine),
-      city_id: city ? String(city.id) : "", city: mine.city || "",
-      district_id: district ? String(district.id) : "",
-      district: mine.district || "", village_id: "",
+      city_id: place.city_id, city: place.city,
+      district_id: place.district_id,
+      district: place.district, village_id: place.village_id,
       phone: mine.whatsapp || mine.phone || accountPhone || "",
       tagline: mine.tagline || "", description: mine.description || "" });
     setEditMsg(""); setEditing(true);
@@ -1247,7 +1249,7 @@ export function JoinDiwanForm({ DC, user }) {
             placeholder="اكتب حرفتك — مثال: حداد أبواب، عزل أسطح" />)}
       </div>
       {/* فراغ واضح بين سطر الحرف وحقل المدينة */}
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 10, marginTop: 10 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 10, marginTop: 26 }}>
         {field("المدينة *",
           <select style={input} value={f.city_id} onChange={e => {
             const c = loc.cities.find(x => String(x.id) === e.target.value);
@@ -1268,7 +1270,12 @@ export function JoinDiwanForm({ DC, user }) {
       </div>
       {villagesOf.length > 0 && field("القرية / الحي الفرعي",
         <select style={input} value={f.village_id}
-          onChange={e => set("village_id", e.target.value)}>
+          onChange={e => { const v = villagesOf.find(
+              x => String(x.id) === e.target.value);
+            const d = districtsOf.find(
+              x => String(x.id) === String(f.district_id));
+            setF(x => ({ ...x, village_id: e.target.value,
+              district: v?.name || d?.name || x.district })); }}>
           <option value="">—</option>
           {villagesOf.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
         </select>)}
@@ -1318,15 +1325,6 @@ export function JoinDiwanForm({ DC, user }) {
       {editing && (
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12,
       minWidth: 0, maxWidth: "100%", boxSizing: "border-box" }}>
-          <div style={{ fontSize: 13, lineHeight: 1.9,
-            color: DC?.text3 || "#6B7A70",
-            background: dark ? "rgba(255,255,255,0.06)" : "#F4F8F5",
-            borderRadius: 12, padding: "10px 12px" }}>
-            👤 <b style={{ color: DC?.text || "#17251D" }}>{accountName || mine.name}</b>
-            <div style={{ fontSize: 12 }}>
-              اسمك من حسابك. عدّل حرفتك ومدينتك وحيّك ورقمك وشعارك ونبذتك،
-              وبطاقتك أعلاه تتحدث أثناء تعديلك، وحالة كرتك تبقى كما هي.</div>
-          </div>
           {cardFields}
           <div style={{ display: "flex", gap: 10 }}>
             <button onClick={saveEdit} disabled={editBusy} style={{ flex: 1, minWidth: 0,
