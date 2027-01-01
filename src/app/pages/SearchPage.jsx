@@ -431,12 +431,16 @@ function fuzzyPlace(text, names) {
     const key = placeKey(name);
     if (key.length < 4) continue;
     for (const gram of grams) {
-      const g = placeKey(gram);
+      const raw = placeKey(gram);
+      const variants = [raw];
+      if (raw.length > 4 && /^[بل]/.test(raw)) variants.push(raw.slice(1));
+      for (const g of variants) {
       if (Math.abs(g.length - key.length) > 2) continue;
       const d = editDistance(g, key);
-      const allowed = key.length >= 8 ? 2 : 1;
+      const allowed = key.length >= 6 ? 2 : 1;
       if (d <= allowed && (!best || d < best.d || (d === best.d && key.length > best.keyLength))) {
         best = { name, d, keyLength: key.length };
+      }
       }
     }
   }
@@ -527,7 +531,7 @@ function featureMatches(item, feat) {
     case "pool":
     case "solar":
     case "compound":
-      return !!item[feat];
+      return !!item[feat] || has(blob, FEATURES[feat]);
     case "balcony":
       return has(blob, FEATURES.balcony);
     case "terrace":
@@ -852,7 +856,13 @@ function rankSearchRows(rows, pq) {
       Number(b._exact) - Number(a._exact) ||
       b._matchedCount - a._matchedCount ||
       b._score - a._score ||
-      new Date(b.created_at) - new Date(a.created_at));
+      new Date(b.created_at) - new Date(a.created_at))
+    .filter((item, index, arr) => {
+      const sig = [norm(item.title || ""), item.price || "", listingAreaValue(item) || "", norm(item.district || "")].join("|");
+      if (!item.title || !item.price) return true;
+      return arr.findIndex(x =>
+        [norm(x.title || ""), x.price || "", listingAreaValue(x) || "", norm(x.district || "")].join("|") === sig) === index;
+    });
 }
 function mergeUniqueResults(current = [], next = []) {
   const seen = new Set(current.map(item => item?.id).filter(Boolean));
@@ -1226,13 +1236,28 @@ export default function SearchPage({
       // دفعتان معاً: صارمة تجلب المطابق تماماً ولو كان قديماً، وواسعة
       // تجلب الأقرب من نفس الفئة/المدينة/النوع. الترتيب على العميل:
       // مطابق أولاً ثم الأقرب، فلا صفر نتائج لغياب شرط واحد.
-      const [strictData, broadData] = await Promise.all([
+      const emptyRange = { min: null, max: null, exact: null, minExclusive: false, maxExclusive: false };
+      const districtPool = pq.district
+        ? searchListings(
+            { ...pq, area: emptyRange, rooms: emptyRange, price: emptyRange, baths: null, floor: null, features: {} },
+            { limit: SERVER_PAGE_SIZE, offset: 0, advertiserType: advType, strict: true })
+        : Promise.resolve([]);
+      const pricePool = (pq.price.min != null || pq.price.max != null || pq.price.exact != null)
+        ? searchListings(
+            { ...pq, district: null, area: emptyRange, rooms: emptyRange, baths: null, floor: null, features: {} },
+            { limit: SERVER_PAGE_SIZE, offset: 0, advertiserType: advType, strict: true })
+        : Promise.resolve([]);
+      const [strictData, broadData, districtData, priceData] = await Promise.all([
         searchListings(pq, { limit: SERVER_PAGE_SIZE, offset: 0, advertiserType: advType, strict: true }),
-        searchListings(pq, { limit: SERVER_PAGE_SIZE, offset: 0, advertiserType: advType, strict: false })
+        searchListings(pq, { limit: SERVER_PAGE_SIZE, offset: 0, advertiserType: advType, strict: false }),
+        districtPool,
+        pricePool
       ]);
       if (seq !== searchSeqRef.current) return;
 
-      let candidates = mergeUniqueResults(strictData, broadData);
+      let candidates = mergeUniqueResults(
+        mergeUniqueResults(mergeUniqueResults(strictData, districtData), priceData),
+        broadData);
       let ranked = rankSearchRows(candidates, pq);
       let nextBroadOffset = SERVER_PAGE_SIZE;
       let nextBroadHasMore = broadData.length === SERVER_PAGE_SIZE;
@@ -1461,7 +1486,7 @@ export default function SearchPage({
           <div style={sx.s17}>
             <div>
               <AdvertiserTypeFilter DC={DC} value={advertiserType} onChange={key => { setAdvertiserType(key); if (query) doSearch(query, { track: false, advertiserType: key }); }} />
-              {tags.length > 0 && <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 6 }}>{tags.slice(0, 8).map(t => <span key={t} style={{ background: DC.primarySoft, color: DC.primary, borderRadius: 12, padding: "3px 8px", fontSize: 10, fontWeight: 700 }}>{t}</span>)}</div>}
+              {tags.length > 0 && <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 6 }}>{tags.slice(0, 14).map(t => <span key={t} style={{ background: DC.primarySoft, color: DC.primary, borderRadius: 12, padding: "3px 8px", fontSize: 10, fontWeight: 700 }}>{t}</span>)}</div>}
             </div>
             {query && <button onClick={handleSaveSearch} disabled={savingSearch} style={sx.s19(DC)}>{savingSearch ? "..." : "🔔 حفظ"}</button>}
           </div>
@@ -1469,7 +1494,7 @@ export default function SearchPage({
           {results.length > 0 && hasCriteria && (
             <div style={{ fontSize: 12, fontWeight: 700, color: DC.text2, marginBottom: 10 }}>
               {exactCount > 0
-                ? `✓ ${exactCount} مطابق تماماً لطلبك أولاً، وبعده الأقرب إليه`
+                ? "✓ المطابق تماماً لطلبك أولاً، وبعده الأقرب إليه"
                 : "لا يوجد مطابق تماماً؛ هذه أقرب النتائج لطلبك، وكل بطاقة مكتوب ما ينقصها"}
             </div>
           )}

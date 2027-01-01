@@ -201,14 +201,26 @@ export function createVoiceSearch({ onPartial, onStatus, onProgress } = {}) {
     }
   }
 
-  async function openMic(onChunk) {
+  async function getMicStream() {
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error("هذا المتصفح لا يتيح الميكروفون هنا. افتح الموقع في Chrome.");
     }
     // صوت خام بلا معالجة متصفح: النموذج مدرَّب عليه.
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
-    });
+    // يُطلب فوراً عند ضغطة المستخدم قبل تحميل النموذج، حتى لا تضيع
+    // إيماءة المستخدم فيرفض المتصفح الإذن.
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      });
+    } catch (err) {
+      if (err?.name === "NotAllowedError" || err?.name === "SecurityError") {
+        throw new Error("الميكروفون مرفوض أو محجوب. اسمح به من إعدادات الموقع، أو افتح الموقع في Chrome خارج فيسبوك.");
+      }
+      throw err;
+    }
+  }
+
+  async function attachMic(stream, onChunk) {
     const ctx = new AudioContext();
     const proc = `class P extends AudioWorkletProcessor{constructor(){super();this.r=sampleRate/16000;this.t=0;this.p=0;this.q=0;this.o=[]}
 process(i){const c=i[0][0];if(!c)return true;const r=this.r,n=c.length,x=new Float32Array(n);
@@ -229,7 +241,13 @@ registerProcessor("p",P)`;
 
   return {
     async prepareAndRecord({ contextTitle = "", contextDescription = "" } = {}) {
-      await ensureEngine();
+      const stream = await getMicStream();
+      try {
+        await ensureEngine();
+      } catch (err) {
+        stream.getTracks().forEach(t => t.stop());
+        throw err;
+      }
       committed = []; openWords = []; tailWords = [];
       worker.postMessage({
         type: "start",
@@ -239,14 +257,12 @@ registerProcessor("p",P)`;
         contextDescription
       });
       try {
-        recording = await openMic(chunk => {
+        recording = await attachMic(stream, chunk => {
           worker.postMessage({ type: "audio", x: chunk }, [chunk.buffer]);
         });
       } catch (err) {
+        stream.getTracks().forEach(t => t.stop());
         worker.postMessage({ type: "stop" });
-        if (err?.name === "NotAllowedError" || err?.name === "SecurityError") {
-          throw new Error("الميكروفون مرفوض أو محجوب. اسمح به من إعدادات الموقع، أو افتح الموقع في Chrome خارج فيسبوك.");
-        }
         throw err;
       }
       onStatus?.("🔴 يسمعك الآن… تكلم بالشامية ثم اضغط إيقاف.");
