@@ -1204,6 +1204,7 @@ function HomePage({
         activeSearchId={activeSearchId}
         setActiveSearchId={setActiveSearchId}
         showQuickFilters={true}
+        showHirftiSquare={true}
       />
 
       <div style={sx.s19}>
