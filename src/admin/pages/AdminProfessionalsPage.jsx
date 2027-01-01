@@ -205,7 +205,11 @@ export default function AdminProfessionalsPage({ DC }) {
   const textIn=(k,p={})=><input value={editing[k]??""} onChange={e=>set(k,e.target.value)} style={{...input,marginTop:4}} {...p}/>;
   const acctMatches = acctQ.trim() ? accounts.filter(a=>norm(a.name).includes(norm(acctQ))||String(a.phone||"").includes(acctQ.trim())).slice(0,8) : [];
   return <div style={{maxWidth:980,margin:"0 auto",padding:12,color:text}}>
-    <h2 style={{margin:"4px 0"}}>🪪 المهنيون — ديوان الحرفة</h2>
+    <h2 style={{margin:"4px 0"}}>🪪 المهنيون — ديوان الحرفة
+      {rows.filter(r=>r.status==="pending").length>0&&<button onClick={()=>setStatus("pending")}
+        style={{marginInlineStart:10,border:"none",borderRadius:999,padding:"4px 14px",cursor:"pointer",
+        fontFamily:"inherit",fontSize:13,fontWeight:900,background:"#FEF3C7",color:"#92400E"}}>
+        ⏳ {rows.filter(r=>r.status==="pending").length} بانتظار الاعتماد</button>}</h2>
     <p style={{fontSize:13,color:muted,lineHeight:1.8}}>املأ الحقول فيتولد <b>كرت عمل احترافي</b> مباشرة. الاسم = اسم الحساب عند الربط، والمدينة والمنطقة والحي من جداول المواقع. <b>المعتمد يظهر عاماً</b> في ديوان الحرفة وبجانب إعلانات منطقته، وبانتظار الاعتماد والمخفي لا يظهران.</p>
     {notice&&<div style={{background:"#ECFDF5",border:"1px solid #A7F3D0",borderRadius:10,padding:10,marginBottom:10,fontSize:13}}>{notice}</div>}
     {error&&<div style={{background:"#FEF2F2",border:"1px solid #FECACA",borderRadius:10,padding:10,marginBottom:10,fontSize:13}}>❌ {error}</div>}
@@ -276,6 +280,7 @@ export default function AdminProfessionalsPage({ DC }) {
       <div key={r.id} style={{border:`1px solid ${border}`,borderRadius:12,padding:12,background:bg}}>
         <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}>
           <div style={{flex:"1 1 220px"}}><b>{r.name}</b> <span style={{fontSize:12}}>{STATUS[r.status]||r.status}</span>
+            {r.status==="pending"&&r.source==="self"&&<span style={{fontSize:11,fontWeight:900,background:"#FEF3C7",color:"#92400E",borderRadius:999,padding:"2px 9px",marginInlineStart:6}}>🆕 طلب انضمام جديد</span>}
             <div style={{fontSize:12,color:muted,marginTop:3}}>{(r.specialties||[]).join(" · ")} — {r.city}{r.district?` / ${r.district}`:""}{r.phone?` — ${r.phone}`:""} — {SOURCE[r.source]||r.source}{r.user_id?" — 👤 مرتبط بحساب":""}</div>
             {r.description&&<div style={{fontSize:12,marginTop:3}}>{r.description}</div>}</div>
           <button style={btn(false)} onClick={()=>setPreviewId(previewId===r.id?null:r.id)}>🪪 الكرت</button>
