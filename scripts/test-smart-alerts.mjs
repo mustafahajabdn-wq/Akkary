@@ -18,8 +18,11 @@ for (const v of ["false", false, "0", 0, '"false"', " False "]) {
 for (const v of ["true", true, "1", 1]) {
   assert.equal(parseSmartAlertSettings({ smart_alerts_enabled: v }).enabled, true, String(v));
 }
+// غياب المفتاح (RLS تحجب الصف عن القراءة العامة) = إخفاء، لا إظهار:
+// هذا هو الخلل الحي الذي جعل false في الإدارة لا تُخفي شيئاً.
 assert.deepEqual(parseSmartAlertSettings({}),
-  { enabled: true, durationDays: 30, maxPerUser: 5, dailyLimit: 3, whatsappEnabled: true });
+  { enabled: false, durationDays: 30, maxPerUser: 5, dailyLimit: 3, whatsappEnabled: true });
+assert.equal(parseSmartAlertSettings({ smart_alerts_enabled: undefined }).enabled, false);
 
 const alert = {
   user_id: "u1", status: "active", city: "حلب", district: "الجميلية",
