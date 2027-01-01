@@ -2,7 +2,8 @@ import React from "react";
 import { adminDelete, adminGet, adminPatch, adminPost } from "../services/adminApi.js";
 import { fetchLocationsAdminData } from "../services/locationsAdminService.js";
 
-// المهنيون — إدارة فقط للاختبار (مصطفى 2026-12-31): كرت عمل احترافي
+// المهنيون — ديوان الحرفة العام (مصطفى 2027-01-01): المعتمد يظهر عاماً
+// في /professionals وبجانب إعلانات منطقته. كرت عمل احترافي
 // يتولد من الحقول مباشرة. الاسم = اسم الحساب عند الربط (لا اسم ثانٍ)،
 // والمدينة/المنطقة/الحي من جداول المواقع بقاعدة البيانات لا كتابة حرة.
 const SPECIALTIES = ["صحية","كهرباء","تركيب طاقة شمسية","مهندس","دهان","بلاط","نجارة","حدادة وألمنيوم","تكييف","بناء وإكساء","عزل","نقل عفش","حدائق"];
@@ -195,7 +196,7 @@ export default function AdminProfessionalsPage({ DC }) {
       :await adminPost("/rest/v1/professionals",payload,{prefer:"return=representation"});
     const row=Array.isArray(saved)?saved[0]:saved; if(!row?.id) throw new Error("لم يؤكد الخادم الحفظ");
     setRows(rs=>f.id?rs.map(r=>r.id===row.id?row:r):[row,...rs]); setEditing(null);
-    setNotice(`✅ حُفظ كرت «${row.name}» — بالإدارة فقط، لا يظهر للعامة بعد`);
+    setNotice(row.status==="approved" ? `✅ حُفظ كرت «${row.name}» — ظاهر الآن في ديوان الحرفة العام` : `✅ حُفظ كرت «${row.name}» — لا يظهر للعامة حتى يُعتمد`);
   }catch(e){setError(e?.message||"تعذر الحفظ");}finally{setSaving(false);}}
   async function remove(r){if(!window.confirm(`حذف كرت «${r.name}» نهائياً؟`))return;
     try{await adminDelete(`/rest/v1/professionals?id=eq.${r.id}`);setRows(rs=>rs.filter(x=>x.id!==r.id));setNotice(`حُذف «${r.name}»`);}
@@ -204,8 +205,8 @@ export default function AdminProfessionalsPage({ DC }) {
   const textIn=(k,p={})=><input value={editing[k]??""} onChange={e=>set(k,e.target.value)} style={{...input,marginTop:4}} {...p}/>;
   const acctMatches = acctQ.trim() ? accounts.filter(a=>norm(a.name).includes(norm(acctQ))||String(a.phone||"").includes(acctQ.trim())).slice(0,8) : [];
   return <div style={{maxWidth:980,margin:"0 auto",padding:12,color:text}}>
-    <h2 style={{margin:"4px 0"}}>🔧 المهنيون — إدارة فقط للاختبار</h2>
-    <p style={{fontSize:13,color:muted,lineHeight:1.8}}>املأ الحقول فيتولد <b>كرت عمل احترافي</b> مباشرة. الاسم = اسم الحساب عند الربط، والمدينة والمنطقة والحي من جداول المواقع. لا يظهر للعامة بعد.</p>
+    <h2 style={{margin:"4px 0"}}>🪪 المهنيون — ديوان الحرفة</h2>
+    <p style={{fontSize:13,color:muted,lineHeight:1.8}}>املأ الحقول فيتولد <b>كرت عمل احترافي</b> مباشرة. الاسم = اسم الحساب عند الربط، والمدينة والمنطقة والحي من جداول المواقع. <b>المعتمد يظهر عاماً</b> في ديوان الحرفة وبجانب إعلانات منطقته، وبانتظار الاعتماد والمخفي لا يظهران.</p>
     {notice&&<div style={{background:"#ECFDF5",border:"1px solid #A7F3D0",borderRadius:10,padding:10,marginBottom:10,fontSize:13}}>{notice}</div>}
     {error&&<div style={{background:"#FEF2F2",border:"1px solid #FECACA",borderRadius:10,padding:10,marginBottom:10,fontSize:13}}>❌ {error}</div>}
     <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:10}}>
@@ -213,6 +214,7 @@ export default function AdminProfessionalsPage({ DC }) {
       <select value={spec} onChange={e=>setSpec(e.target.value)} style={{...input,flex:"1 1 130px",width:"auto"}}><option value="all">كل الاختصاصات</option>{SPECIALTIES.map(s=><option key={s}>{s}</option>)}</select>
       <select value={cityF} onChange={e=>setCityF(e.target.value)} style={{...input,flex:"1 1 120px",width:"auto"}}><option value="all">كل المدن</option>{cityNames.map(c=><option key={c}>{c}</option>)}</select>
       <select value={status} onChange={e=>setStatus(e.target.value)} style={{...input,flex:"1 1 140px",width:"auto"}}><option value="all">كل الحالات</option>{Object.entries(STATUS).map(([v,t])=><option key={v} value={v}>{t}</option>)}</select>
+      <a href="/professionals" target="_blank" rel="noreferrer" style={{...btn(false),textDecoration:"none",display:"inline-flex",alignItems:"center"}}>👁️ معاينة الديوان</a>
       <button style={btn(true)} onClick={()=>{setEditing(blank());setAcctQ("");}}>+ مهني جديد</button>
     </div>
     <div style={{fontSize:12,color:muted,marginBottom:8}}>يعرض {visible.length} من {rows.length}</div>
