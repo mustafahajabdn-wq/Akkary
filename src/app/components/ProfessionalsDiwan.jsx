@@ -1246,7 +1246,8 @@ export function JoinDiwanForm({ DC, user }) {
             onChange={e => set("custom_specialty", e.target.value)}
             placeholder="اكتب حرفتك — مثال: حداد أبواب، عزل أسطح" />)}
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 10 }}>
+      {/* فراغ واضح بين سطر الحرف وحقل المدينة */}
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 10, marginTop: 10 }}>
         {field("المدينة *",
           <select style={input} value={f.city_id} onChange={e => {
             const c = loc.cities.find(x => String(x.id) === e.target.value);
@@ -1386,13 +1387,6 @@ export function JoinDiwanForm({ DC, user }) {
         <label style={label}>📷 صوري</label>
         <ProPhotosEditor DC={DC} userId={authUser.id}
           onChange={(items, busy) => { setGallery(items); setGalleryBusy(busy); }} />
-      </div>
-      <div style={{ fontSize: 13, lineHeight: 1.9, color: DC?.text3 || "#6B7A70",
-        background: dark ? "rgba(255,255,255,0.06)" : "#F4F8F5", borderRadius: 12,
-        padding: "10px 12px" }}>
-        👤 <b style={{ color: DC?.text || "#17251D" }}>{accountName || "حسابك"}</b>
-        {accountPhone && <> · <span dir="ltr">{accountPhone}</span></>}
-        <div style={{ fontSize: 12 }}>اسمك ورقمك من حسابك، كما يراهما الزبائن، وبطاقتك أعلاه تتحدث أثناء ملئك.</div>
       </div>
       {cardFields}
       {error && <div style={{ fontSize: 13, fontWeight: 800, color: "#B3261E",
