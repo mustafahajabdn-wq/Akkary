@@ -241,6 +241,7 @@ function HomePage({
   const [toastMsg, setToastMsg] = useState("");
   const [ads, setAds] = useState([]);
   const [homeProfessionals, setHomeProfessionals] = useState([]);
+  const [homeProfessionalsLoaded, setHomeProfessionalsLoaded] = useState(false);
   const [adsInterval, setAdsInterval] = useState(10);
   const [adsSize, setAdsSize] = useState("normal");
   const [homeTypes, setHomeTypes] = useState([]);
@@ -811,14 +812,20 @@ function HomePage({
     return items.sort((a, b) => dateValue(b) - dateValue(a));
   }, [filtered, listingSort]);
 
-  // بطاقات «حِرفتي» تتخلل أحدث الإعلانات كبطاقات الإعلانات العادية
-  // بتمييزها العنابي: بطاقة معتمدة كل ٦ إعلانات، بلا تكرار البطاقة نفسها.
+  // «حِرفتي» فئة في الرئيسية: بطاقات المهنيين المعتمدين تظهر فقط عند
+  // الضغط على مربعها، في القائمة نفسها، ولا تُخلط بالإعلانات أبداً.
+  // فلاتر المدينة والحي الموجودة تصفّيها بمدينة/منطقة المهني؛ فلاتر
+  // العقار (سعر/غرف/قرية لا اسم لها ببيانات المهني) لا تنطبق فتُتجاهل
+  // ولا تفرغ القائمة عبثاً.
+  const hirftiMode = !!filters._hirftiOnly;
   useEffect(() => { let on = true;
-    fetchProfessionals({ limit: 200 })
+    if (!hirftiMode || homeProfessionalsLoaded) return;
+    fetchProfessionals({ limit: 500 })
       .then(d => { if (on) setHomeProfessionals(d); })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => { if (on) setHomeProfessionalsLoaded(true); });
     return () => { on = false; };
-  }, []);
+  }, [hirftiMode, homeProfessionalsLoaded]);
   const homeProfessionalsVisible = useMemo(() => homeProfessionals.filter(p =>
     (activeCity === "الكل" || p.city === activeCity) &&
     (activeDistrict === "الكل" || p.district === activeDistrict)),
@@ -1190,7 +1197,7 @@ function HomePage({
         DC={DC}
         user={user}
         activeType={activeType}
-        setActiveType={setActiveType}
+        setActiveType={v => { if (filters._hirftiOnly) setFilters(f => ({ ...f, _hirftiOnly: undefined })); setActiveType(v); }}
         activeCity={activeCity}
         setActiveCity={setActiveCity}
         activeDistrict={activeDistrict}
@@ -1215,7 +1222,7 @@ function HomePage({
         hasFilters={hasFilters}
         saveSearch={saveSearch}
         clearFilters={clearFilters}
-        resultCount={filtered.length}
+        resultCount={hirftiMode ? homeProfessionalsVisible.length : filtered.length}
         activeSearchId={activeSearchId}
         setActiveSearchId={setActiveSearchId}
         showQuickFilters={true}
@@ -1338,9 +1345,10 @@ function HomePage({
         <div style={sx.s20}>
           <div style={sx.s21}>
             <Star size={16} color={C.gold} />
-            <span style={sx.s22(DC)}>أحدث الإعلانات</span>
+            <span style={sx.s22(DC)}>{hirftiMode ? "حِرفتي — مهنيون معتمدون" : "أحدث الإعلانات"}</span>
           </div>
 
+          {!hirftiMode && (
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
             <AdvertiserTypeFilter DC={DC} value={filters.advertiserType || "all"} onChange={key => setFilters(f => ({ ...f, advertiserType: key === "all" ? undefined : key }))} />
             <span style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
@@ -1382,7 +1390,7 @@ function HomePage({
                 pointerEvents: "none"
               }} />
             </span>
-          </div>
+          </div>)}
         </div>
 
         <InstallCard
@@ -1392,7 +1400,27 @@ function HomePage({
           onDismiss={onDismissInstall}
         />
 
-        {sortedFiltered.slice(0, visibleCount).map((item, index) => (
+        {hirftiMode ? (
+          !homeProfessionalsLoaded ? (
+            <div style={sx.s24(DC)}>
+              <div style={S.font40}>⏳</div>
+              <div style={sx.s27(DC)}>جارٍ تحميل المهنيين...</div>
+            </div>
+          ) : homeProfessionalsVisible.length === 0 ? (
+            <div style={sx.s24(DC)}>
+              <div style={S.font40}>🪪</div>
+              <div style={sx.s28}>
+                {homeProfessionals.length
+                  ? "لا مهنيين معتمدين في هذه المنطقة بعد"
+                  : "لا مهنيين معتمدين بعد"}
+              </div>
+            </div>
+          ) : homeProfessionalsVisible.map(p => (
+            <div key={p.id} style={{ marginBottom: 12 }}>
+              <ProfessionalCard DC={DC} p={p} />
+            </div>
+          ))
+        ) : sortedFiltered.slice(0, visibleCount).map((item, index) => (
           <React.Fragment key={item.id}>
             <ListingCard
               item={{
@@ -1415,14 +1443,6 @@ function HomePage({
               }}
             />
 
-            {(index + 1) % 6 === 0 &&
-              homeProfessionalsVisible[Math.floor((index + 1) / 6) - 1] && (
-              <div style={{ marginBottom: 12 }}>
-                <ProfessionalCard DC={DC}
-                  p={homeProfessionalsVisible[Math.floor((index + 1) / 6) - 1]} />
-              </div>
-            )}
-
             {ads.length > 0 && (index + 1) % adsInterval === 0 && (() => {
               const currentAd = ads[Math.floor((index + 1) / adsInterval - 1) % ads.length];
 
@@ -1443,19 +1463,20 @@ function HomePage({
           </React.Fragment>
         ))}
 
+        {!hirftiMode && (
         <LoadMoreButton
           hasMore={canLoadMoreHome}
           loading={loadingMore || internalLoadingMore}
           onPress={handleLoadMorePress}
-        />
+        />)}
 
-        {filtered.length > 0 && !canLoadMoreHome && (
+        {!hirftiMode && filtered.length > 0 && !canLoadMoreHome && (
           <div style={{ textAlign: "center", padding: "16px 0", color: DC.text3, fontSize: 13, fontWeight: 700 }}>
             انتهت النتائج
           </div>
         )}
 
-        {filtered.length === 0 && (
+        {!hirftiMode && filtered.length === 0 && (
           <div style={sx.s24(DC)}>
             {sbListings.length === 0 ? (
               isOffline ? (
