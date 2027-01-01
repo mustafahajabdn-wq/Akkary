@@ -102,9 +102,12 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
       style={{ ...CC.listingCard(DC, true), border: `1px solid ${pro}`, marginBottom: 0,
         cursor: canOpen ? "pointer" : "default" }}>
       <div style={CC.listingTopBar(pro)} />
-      <div style={{ display: "flex", height: size, overflow: "hidden" }}>
-        <div style={{ width: size, height: size, background: proSoft, flexShrink: 0,
-          position: "relative", overflow: "hidden" }}>
+      {/* الارتفاع أدنى لا ثابت: كثرة الحرف (حتى 8) كانت تنضغط داخل
+          الارتفاع الثابت فتتداخل مع الاسم وتُقص. البطاقة تتمدد عند
+          الحاجة فقط، وسطر الحرف مقصوص لسطرين بعلامة … */}
+      <div style={{ display: "flex", minHeight: size, overflow: "hidden" }}>
+        <div style={{ width: size, minHeight: size, alignSelf: "stretch",
+          background: proSoft, flexShrink: 0, position: "relative", overflow: "hidden" }}>
           {cover ? (
             <img src={cover} alt={p.name} style={{ width: "100%", height: "100%",
               objectFit: cardPhoto ? "contain" : "cover",
@@ -120,21 +123,28 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
             🪪 مهني{photos.length > 1 ? ` · 📷 ${photos.length}` : ""}
           </div>
         </div>
-        <div style={CC.listingBody}>
-          <div style={{ ...CC.listingTitle(DC), fontSize: 14 }}>{p.name}</div>
-          <div style={{ ...CC.listingPrice(DC), color: pro, whiteSpace: "normal", lineHeight: 1.5 }}>
+        <div style={{ ...CC.listingBody, justifyContent: "flex-start", gap: 3 }}>
+          <div style={{ ...CC.listingTitle(DC), fontSize: 14, flexShrink: 0 }}>{p.name}</div>
+          <div title={specs.join("، ")}
+            style={{ ...CC.listingPrice(DC), color: pro, fontSize: 12.5,
+              whiteSpace: "normal", lineHeight: 1.5, flexShrink: 0, minWidth: 0,
+              overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2,
+              WebkitBoxOrient: "vertical", textOverflow: "ellipsis" }}>
             {specs.map(s => `${SPEC_ICON[s] || "🛠️"} ${s}`).join(" · ") || "حرفة"}
           </div>
           {p.tagline && (
-            <div style={{ display: "flex" }}>
-              <span style={{ ...CC.ownershipPill(DC), background: proSoft, color: pro }}>✦ {p.tagline}</span>
+            <div style={{ display: "flex", minWidth: 0, flexShrink: 0 }}>
+              <span style={{ ...CC.ownershipPill(DC), background: proSoft, color: pro,
+                maxWidth: "100%", boxSizing: "border-box", whiteSpace: "nowrap",
+                overflow: "hidden", textOverflow: "ellipsis" }}>✦ {p.tagline}</span>
             </div>)}
-          <div style={CC.listingMetaRow}>
-            <span style={CC.listingLocation(DC)}>📍{place || "—"}</span>
+          <div style={{ ...CC.listingMetaRow, marginTop: "auto", flexShrink: 0, minWidth: 0 }}>
+            <span style={{ ...CC.listingLocation(DC), minWidth: 0 }}>📍{place || "—"}</span>
           </div>
           {!compact && p.description && (
             <div style={{ fontSize: 11, lineHeight: 1.6, color: DC.text3, overflow: "hidden",
-              display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
+              flexShrink: 0, display: "-webkit-box", WebkitLineClamp: 2,
+              WebkitBoxOrient: "vertical", textOverflow: "ellipsis" }}>
               {p.description}
             </div>)}
         </div>
