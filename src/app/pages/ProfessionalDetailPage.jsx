@@ -69,7 +69,8 @@ export default function ProfessionalDetailPage({ DC }) {
   const phoneLabel = p.phone || p.whatsapp || "";
   const photos = proPhotos(p);
   const cardPhoto = proCardPhoto(p);
-  // صورة الكرت الورقي واجهة التفاصيل أولاً، وصور الشغل معرض بعدها.
+  // صورة الكرت الورقي واجهة التفاصيل أولاً وتُعرض كاملة contain
+  // بلا قص كما في البطاقة، وصور الشغل معرض بعدها cover.
   const gallery = [...new Set([cardPhoto, ...photos].filter(Boolean))];
   const galleryImages = gallery.length ? gallery
     : (p.photo_url ? [p.photo_url] : []);
@@ -107,7 +108,9 @@ export default function ProfessionalDetailPage({ DC }) {
         {/* الصورة العلوية كما في الإعلان */}
         <div style={DS.heroShell}>
           {galleryImages.length ? (
-            <ImageGallery images={galleryImages} />
+            <ImageGallery images={galleryImages}
+              containImages={cardPhoto ? [cardPhoto] : []}
+              containBackground={proSoft} />
           ) : (
             <div style={{ ...DS.heroFallback,
               background: `linear-gradient(135deg,${PRO.main},#4A1226)`,
