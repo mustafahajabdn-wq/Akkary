@@ -149,24 +149,51 @@ export function CraftsmenSection({ item, DC }) {
 export function JoinDiwanForm({ DC, user, onClose }) {
   const navigate = useNavigate();
   const dark = DC?.isDark;
-  const accountName = String(user?.name || "").trim();
-  const accountPhone = String(user?.advertiserPhone || user?.phone || "").trim();
   const [f, setF] = useState({ specialties: [], city_id: "", city: "",
     district_id: "", district: "", village_id: "", phone: "",
     tagline: "", description: "" });
   const [loc, setLoc] = useState({ cities: [], districts: [], villages: [] });
   const [busy, setBusy] = useState(false);
-  // الحسم بجلسة حقيقية لا بشكل user: لقطة محلية/ضيف قد تحمل اسماً
-  // ورقماً نائبين («طابو أخضر · 0000») وid شكلياً بلا تسجيل دخول.
-  const [sessionState, setSessionState] = useState("checking");
+  // الحسم بجلسة Supabase الحقيقية وحدها: كل طرق دخول الموقع
+  // (Google/بريد/هاتف/واتساب المعلن المرقّى) تنتهي بجلسة Supabase،
+  // فصاحبها مسجل مهما اختلف user اللقطة عنه أو كان اسم حسابه
+  // «طابو أخضر» أو رقمه أصفاراً نائبة. الضيف وحده بلا جلسة.
+  // الهوية والإدخال بمعرّف الجلسة نفسه (auth.uid) لا بمعرّف اللقطة،
+  // فتطابق سياسة RLS دائماً.
+  const [authUser, setAuthUser] = useState(undefined); // undefined=فحص
+  const [profile, setProfile] = useState(null);
+  const [mine, setMine] = useState(undefined);
   useEffect(() => { let on = true;
+    const apply = session => { if (on) setAuthUser(session?.user || null); };
     supabase.auth.getSession()
-      .then(({ data }) => { if (on) setSessionState(
-        data?.session?.user?.id && data.session.user.id === user?.id
-          ? "in" : "out"); })
-      .catch(() => { if (on) setSessionState("out"); });
+      .then(({ data }) => apply(data?.session))
+      .catch(() => apply(null));
+    const { data: sub } = supabase.auth.onAuthStateChange(
+      (_event, session) => apply(session));
+    return () => { on = false; sub?.subscription?.unsubscribe?.(); };
+  }, []);
+  useEffect(() => { let on = true;
+    if (!authUser?.id) { setProfile(null); setMine(undefined); return; }
+    supabase.from("profiles").select("name,phone").eq("id", authUser.id)
+      .maybeSingle()
+      .then(({ data }) => { if (on) setProfile(data || null); })
+      .catch(() => {});
+    supabase.from("professionals").select("id,status")
+      .eq("user_id", authUser.id).limit(1)
+      .then(({ data }) => { if (on) setMine(data?.[0] || null); })
+      .catch(() => { if (on) setMine(null); });
     return () => { on = false; };
-  }, [user?.id]);
+  }, [authUser?.id]);
+  const sameAccount = user?.id && authUser?.id && user.id === authUser.id;
+  const accountName = String(
+    profile?.name || (sameAccount ? user?.name : "") ||
+    authUser?.user_metadata?.name || authUser?.user_metadata?.full_name ||
+    authUser?.email?.split("@")[0] || "").trim();
+  const rawPhone = String(
+    profile?.phone || (sameAccount ? (user?.advertiserPhone || user?.phone) : "") ||
+    authUser?.app_metadata?.advertiser_whatsapp_phone || authUser?.phone || "").trim();
+  // رقم أصفار نائب = لا رقم، فيُطلب رقم واحد بدل رفض المسجل كله.
+  const accountPhone = /^0+$/.test(rawPhone.replace(/\D/g, "")) ? "" : rawPhone;
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
   useEffect(() => { let on = true;
@@ -197,13 +224,10 @@ export function JoinDiwanForm({ DC, user, onClose }) {
   const field = (text, node) => (
     <div><label style={label}>{text}</label>{node}</div>);
 
-  const placeholderIdentity =
-    !user?.id || accountName === "طابو أخضر" ||
-    /^0+$/.test(accountPhone.replace(/\D/g, ""));
-  if (sessionState === "checking" && !placeholderIdentity) return (
+  if (authUser === undefined) return (
     <p style={{ textAlign: "center", padding: 24, fontSize: 13.5,
       color: DC?.text3 || "#6B7A70" }}>جارٍ التحقق من حسابك…</p>);
-  if (placeholderIdentity || sessionState !== "in") return (
+  if (!authUser?.id) return (
     <div style={{ textAlign: "center", padding: "20px 14px" }}>
       <div style={{ fontSize: 36 }}>🪪</div>
       <p style={{ fontSize: 13.5, lineHeight: 1.9, color: DC?.text3 || "#6B7A70" }}>
@@ -225,7 +249,7 @@ export function JoinDiwanForm({ DC, user, onClose }) {
     try {
       setBusy(true); setError("");
       const { data: mine } = await supabase.from("professionals")
-        .select("id,status").eq("user_id", user.id).limit(1);
+        .select("id,status").eq("user_id", authUser.id).limit(1);
       if (mine?.length)
         throw new Error("لديك بطاقة أو طلب أصلاً — لتعديلها تواصل مع الدعم");
       const { data: existing } = await supabase.from("professionals")
@@ -233,7 +257,7 @@ export function JoinDiwanForm({ DC, user, onClose }) {
       if (existing?.length)
         throw new Error("هذا الرقم مسجل أصلاً — لتعديل بطاقتك تواصل مع الدعم");
       const { error: err } = await supabase.from("professionals").insert({
-        user_id: user.id, name: accountName,
+        user_id: authUser.id, name: accountName,
         specialties: [...new Set(f.specialties)], city: f.city,
         district: f.district || null,
         city_id: f.city_id ? Number(f.city_id) : null,
@@ -251,6 +275,16 @@ export function JoinDiwanForm({ DC, user, onClose }) {
     finally { setBusy(false); }
   }
 
+  if (mine) return (
+    <div style={{ textAlign: "center", padding: "20px 14px" }}>
+      <div style={{ fontSize: 36 }}>🪪</div>
+      <p style={{ fontSize: 13.5, lineHeight: 1.9, color: DC?.text3 || "#6B7A70" }}>
+        {mine.status === "approved"
+          ? "بطاقتك معتمدة وظاهرة في الديوان."
+          : "طلبك وصل وبانتظار اعتماد الإدارة."}
+      </p>
+    </div>);
+
   if (done) return (
     <div style={{ textAlign: "center", padding: "24px 14px" }}>
       <div style={{ fontSize: 40 }}>✅</div>
@@ -258,9 +292,9 @@ export function JoinDiwanForm({ DC, user, onClose }) {
       <p style={{ fontSize: 13.5, lineHeight: 1.9, color: DC?.text3 || "#6B7A70" }}>
         بطاقتك تظهر في ديوان الحرفة وبجانب إعلانات منطقتك بعد اعتماد الإدارة.
       </p>
-      <button onClick={onClose} style={{ border: "none", borderRadius: 9, padding: "10px 24px",
+      {onClose && <button onClick={onClose} style={{ border: "none", borderRadius: 9, padding: "10px 24px",
         cursor: "pointer", fontFamily: "inherit", fontSize: 13.5, fontWeight: 800, color: "#fff",
-        background: DC?.primaryStrong || "#0B5C43" }}>إغلاق</button>
+        background: DC?.primaryStrong || "#0B5C43" }}>إغلاق</button>}
     </div>);
 
   return (
@@ -345,10 +379,10 @@ export function JoinDiwanForm({ DC, user, onClose }) {
           transition: "all 0.2s" }}>
           {busy ? "جارٍ الإرسال…" : "أرسل طلب الانضمام"}
         </button>
-        <button onClick={onClose} style={{ border: `1px solid ${DC?.border || "#DCE6DF"}`,
+        {onClose && <button onClick={onClose} style={{ border: `1px solid ${DC?.border || "#DCE6DF"}`,
           borderRadius: 9, padding: "12px 20px", cursor: "pointer", fontFamily: "inherit",
           fontSize: 14, fontWeight: 800, background: "none",
-          color: DC?.text || "#17251D" }}>إلغاء</button>
+          color: DC?.text || "#17251D" }}>إلغاء</button>}
       </div>
     </div>
   );
