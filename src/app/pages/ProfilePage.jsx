@@ -26,6 +26,7 @@ import {
 } from "../services/advertiserAccessService.js";
 import { S, mergeStyles } from "../../shared/styles/primitives.js";
 import { isProfileImageBanned, loadProfileImageBans, PROFILE_IMAGE_BAN_MESSAGE } from "../../shared/services/profileImageBan.js";
+import { fetchSmartAlertSettings } from "../services/alertService.js";
 
 export const PS = {
   qrWrap: { display: "flex", justifyContent: "center", marginBottom: 10 },
@@ -470,6 +471,7 @@ function ProfilePage({
   const [showFollowing, setShowFollowing] = useState(false);
   const [followedUsers, setFollowedUsers] = useState([]);
   const [savedSearchCount, setSavedSearchCount] = useState(null);
+  const [smartAlertsEnabled, setSmartAlertsEnabled] = useState(false);
   const [blockedUsers, setBlockedUsers] = useState([]);
   const [activeAdsCount, setActiveAdsCount] = useState(null);
 
@@ -582,6 +584,15 @@ function ProfilePage({
       setPushLoading(false);
     }
   }
+
+  useEffect(() => {
+    let alive = true;
+    // «تنبيهاتي» تختفي من حسابي إن أخفى المدير الميزة (قراءة طازجة)
+    fetchSmartAlertSettings()
+      .then(s => { if (alive) setSmartAlertsEnabled(s.enabled === true); })
+      .catch(() => { if (alive) setSmartAlertsEnabled(false); });
+    return () => { alive = false; };
+  }, []);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -700,12 +711,12 @@ function ProfilePage({
       count: favs.length > 0 ? String(favs.length) : null,
       action: "favs"
     },
-    {
+    ...(smartAlertsEnabled ? [{
       icon: "🔔",
       label: "تنبيهاتي",
       count: savedSearchCount ? String(savedSearchCount) : null,
       action: "savedSearches"
-    },
+    }] : []),
     {
       icon: "👥",
       label: "من أتابع",
