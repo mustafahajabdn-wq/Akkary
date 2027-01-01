@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   SPECIALTIES, SPEC_ICON, GREEN, GREEN2, GOLD, GOLD2, CREAM,
   SealStar, mashrabiya, ProfessionalSealCard, fetchProfessionals, JoinDiwanForm,
+  DiwanStyles, CraftWheel, CraftsMarquee,
 } from "../components/ProfessionalsDiwan.jsx";
 
 // ديوان الحرفة — صفحة المهنيين العامة: ختم حرفة لكل مهني معتمد،
@@ -20,6 +21,14 @@ export default function ProfessionalsPage({ DC }) {
   const spec = params.get("spec") || "all";
   const city = params.get("city") || "all";
   const dark = DC?.isDark;
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    if (!rows.length) { setShown(0); return; }
+    let v = 0; const step = Math.max(1, Math.ceil(rows.length / 24));
+    const t = setInterval(() => { v += step;
+      if (v >= rows.length) { setShown(rows.length); clearInterval(t); } else setShown(v); }, 45);
+    return () => clearInterval(t);
+  }, [rows.length]);
 
   useEffect(() => { let on = true;
     fetchProfessionals({ limit: 500 })
@@ -52,11 +61,12 @@ export default function ProfessionalsPage({ DC }) {
   return (
     <div dir="rtl" style={{ maxWidth: 860, margin: "0 auto", padding: "0 12px 90px",
       color: DC?.text || "#17251D" }}>
+      <DiwanStyles />
       {/* ترويسة الديوان */}
       <header style={{ ...mashrabiya, margin: "12px -12px 0", padding: "30px 20px 26px",
         color: "#fff", textAlign: "center", position: "relative", overflow: "hidden",
         borderBottom: `3px solid ${GOLD}` }}>
-        <div style={{ display: "flex", justifyContent: "center" }}><SealStar size={86} /></div>
+        <div style={{ display: "flex", justifyContent: "center" }}><SealStar size={86} spin={40} /></div>
         <h1 style={{ margin: "10px 0 4px", fontSize: 38, fontWeight: 900, lineHeight: 1.2 }}>
           ديوان <span style={{ color: GOLD2 }}>الحرفة</span>
         </h1>
@@ -72,11 +82,12 @@ export default function ProfessionalsPage({ DC }) {
             🪪 أنت مهني؟ انضم إلى الديوان
           </button>
         </div>
+        <CraftsMarquee />
         {!loading && rows.length > 0 && (
           <div style={{ marginTop: 12, display: "inline-block", background: "rgba(231,198,90,.16)",
             border: `1px solid ${GOLD}`, borderRadius: 999, padding: "4px 16px",
             fontSize: 13, fontWeight: 900, color: GOLD2 }}>
-            {rows.length} مهنياً معتمداً في الديوان
+            ✦ {shown} مهنياً معتمداً في الديوان
           </div>)}
       </header>
 
@@ -88,22 +99,15 @@ export default function ProfessionalsPage({ DC }) {
           style={{ width: "100%", boxSizing: "border-box", borderRadius: 16, padding: "13px 16px",
             border: `1.5px solid ${GOLD}`, fontFamily: "inherit", fontSize: 15, outline: "none",
             background: dark ? "#122019" : "#FFFDF6", color: DC?.text || "#17251D" }} />
-        <div style={{ display: "flex", gap: 7, overflowX: "auto", padding: "10px 2px 4px",
-          scrollbarWidth: "none" }}>
-          <button style={chip(spec === "all")} onClick={() => setParam("spec", "all")}>كل الحرف</button>
-          {SPECIALTIES.map(s => (
-            <button key={s} style={chip(spec === s)} onClick={() => setParam("spec", s)}>
-              {SPEC_ICON[s]} {s}
-            </button>))}
-        </div>
-        {cities.length > 1 && (
-          <div style={{ display: "flex", gap: 7, overflowX: "auto", padding: "4px 2px",
-            scrollbarWidth: "none" }}>
-            <button style={chip(city === "all")} onClick={() => setParam("city", "all")}>كل المدن</button>
-            {cities.map(c => (
-              <button key={c} style={chip(city === c)} onClick={() => setParam("city", c)}>📍 {c}</button>))}
-          </div>)}
       </div>
+      <CraftWheel spec={spec} DC={DC} onSelect={s => setParam("spec", s)} />
+      {cities.length > 1 && (
+        <div style={{ display: "flex", gap: 7, overflowX: "auto", padding: "4px 2px",
+          scrollbarWidth: "none" }}>
+          <button style={chip(city === "all")} onClick={() => setParam("city", "all")}>كل المدن</button>
+          {cities.map(c => (
+            <button key={c} style={chip(city === c)} onClick={() => setParam("city", c)}>📍 {c}</button>))}
+        </div>)}
 
       {loading ? (
         <p style={{ textAlign: "center", padding: 40, opacity: .75 }}>يُفتح الديوان…</p>
