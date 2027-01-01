@@ -56,6 +56,23 @@ insert into public.app_settings (key, value) values
   ('smart_alerts_whatsapp_enabled', 'true')
 on conflict (key) do nothing;
 
+-- مفاتيح التنبيهات إعدادات عامة: سياسة RLS الحالية على app_settings
+-- قائمة بيضاء لا تشملها، فكانت القراءة العامة تعود بلا صفوف وتظهر
+-- الميزة رغم ضبط الإدارة smart_alerts_enabled=false. سياسة قراءة
+-- إضافية (permissive) لهذه المفاتيح الخمسة فقط، للزائر والمسجّل.
+-- الواجهة تقرأها خادمياً أيضاً، وهذه تجعل القراءة المباشرة صحيحة.
+alter table public.app_settings enable row level security;
+drop policy if exists app_settings_smart_alerts_public_read on public.app_settings;
+create policy app_settings_smart_alerts_public_read on public.app_settings
+  for select to anon, authenticated
+  using (key in (
+    'smart_alerts_enabled',
+    'smart_alerts_duration_days',
+    'smart_alerts_max_per_user',
+    'smart_alerts_daily_limit',
+    'smart_alerts_whatsapp_enabled'
+  ));
+
 -- المدة والحد الأقصى من الإعدادات خادمياً: الإنشاء والتجديد يأخذان مدة
 -- الإعدادات مهما أرسل العميل، وتجاوز حد الحساب يُرفض.
 create or replace function public.smart_alerts_guard()
