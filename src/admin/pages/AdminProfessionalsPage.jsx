@@ -4,6 +4,9 @@ import { fetchLocationsAdminData } from "../services/locationsAdminService.js";
 import {
   SPECIALTIES, SPEC_ICON, cleanSpecialties,
 } from "../../shared/services/professionalSpecialties.js";
+import {
+  proGallery, galleryPayload, galleryPayloadLegacy,
+} from "../../shared/services/professionalGallery.js";
 
 // المهنيون — حِرفتي العام (مصطفى 2027-01-01): المعتمد يظهر عاماً
 // في /professionals وبجانب إعلانات منطقته. كرت عمل احترافي
@@ -68,10 +71,10 @@ function Pattern({ d }) {
   if (d.pattern === "corner") return <div style={{...base,inset:"auto",insetInlineEnd:0,top:0,width:d.decoSize,height:d.decoSize,background:`linear-gradient(225deg, ${c}66, transparent 70%)`,borderEndStartRadius:"100%"}}/>;
   return null;
 }
-const COLUMNS = "id,user_id,name,specialties,city,district,city_id,district_id,village_id,phone,whatsapp,description,tagline,experience_years,card_theme,card_seed,photo_url,photos,card_photo_url,status,source,created_at,updated_at";
+const COLUMNS = "id,user_id,name,specialties,city,district,city_id,district_id,village_id,phone,whatsapp,description,tagline,experience_years,card_theme,card_seed,photo_url,photos,card_photo_url,gallery,status,source,created_at,updated_at";
 const blank = () => ({ name:"", specialties:[], city:"", district:"", city_id:"", district_id:"", village_id:"",
   phone:"", whatsapp:"", description:"", tagline:"", experience_years:"", card_theme:"emerald", card_seed:null,
-  photo_url:"", photos:[], card_photo_url:"", status:"pending", source:"admin", user_id:"" });
+  photo_url:"", gallery:[], status:"pending", source:"admin", user_id:"" });
 const norm = v => String(v ?? "").replace(/[ً-ٰٟ]/g,"").replace(/ة/g,"ه").replace(/ى/g,"ي").trim().toLowerCase();
 const initials = n => String(n||"؟").trim().split(/\s+/).slice(0,2).map(w=>w[0]).join("");
 
@@ -150,8 +153,10 @@ export default function AdminProfessionalsPage({ DC }) {
   const btn=p=>({border:p?"none":`1px solid ${border}`,borderRadius:10,padding:"9px 14px",fontFamily:"inherit",fontSize:13,fontWeight:900,cursor:"pointer",background:p?"#0F766E":bg,color:p?"#fff":text});
   const load=React.useCallback(async()=>{setLoading(true);setError("");
     try{let d;try{d=await adminGet(`/rest/v1/professionals?select=${COLUMNS}&order=created_at.desc&limit=5000`,null);}
-      catch(e){ if(!/photos|card_photo_url|column|schema cache/i.test(e?.message||"")) throw e;
-        d=await adminGet(`/rest/v1/professionals?select=${COLUMNS.replace(",photos","").replace(",card_photo_url","")}&order=created_at.desc&limit=5000`,null); }
+      catch(e){ if(!/gallery|photos|card_photo_url|column|schema cache/i.test(e?.message||"")) throw e;
+        try{d=await adminGet(`/rest/v1/professionals?select=${COLUMNS.replace(",gallery","")}&order=created_at.desc&limit=5000`,null);}
+        catch(e2){ if(!/photos|card_photo_url|column|schema cache/i.test(e2?.message||"")) throw e2;
+          d=await adminGet(`/rest/v1/professionals?select=${COLUMNS.replace(",gallery","").replace(",photos","").replace(",card_photo_url","")}&order=created_at.desc&limit=5000`,null); } }
       if(!Array.isArray(d)) throw new Error("لم يرجع الجدول بيانات"); setRows(d);}
     catch(e){setError(/professionals|schema cache|does not exist|PGRST205|column/i.test(e?.message||"")
       ? "جدول professionals أو أعمدة الكرت غير موجودة بعد — نفّذ SQL المهنيين المحدّث من صفحة SQL ثم حدّث." : (e?.message||"تعذر التحميل"));}
@@ -190,15 +195,18 @@ export default function AdminProfessionalsPage({ DC }) {
       phone:phone||null,whatsapp:f.whatsapp.replace(/\D/g,"")||phone||null,
       description:f.description.trim()||null,tagline:f.tagline.trim()||null,
       experience_years:f.experience_years===""?null:Number(f.experience_years),
-      card_theme:f.card_theme,card_seed:f.card_seed??null,photo_url:f.photo_url.trim()||null,photos:(f.photos||[]).filter(Boolean).slice(0,10),card_photo_url:f.card_photo_url?.trim()||null,status:f.status,source:f.source,
+      card_theme:f.card_theme,card_seed:f.card_seed??null,photo_url:f.photo_url.trim()||null,...galleryPayload(f.gallery||[]),status:f.status,source:f.source,
       user_id:f.user_id||null,updated_at:new Date().toISOString()};
     setSaving(true);setError("");
     const doSave=pl=>f.id?adminPatch(`/rest/v1/professionals?id=eq.${f.id}`,pl,{prefer:"return=representation",responseType:"json"})
       :adminPost("/rest/v1/professionals",pl,{prefer:"return=representation"});
     let saved; try{saved=await doSave(payload);}
-    catch(e){ if(!/photos|card_photo_url|column|schema cache/i.test(e?.message||"")) throw e;
-      const {photos:_drop,card_photo_url:_dropCard,...rest}=payload; saved=await doSave(rest);
-      setNotice("⚠️ حُفظ الكرت بلا صور — عمود photos غير مفعّل بعد (SQL)."); }
+    catch(e){ if(!/gallery|photos|card_photo_url|column|schema cache/i.test(e?.message||"")) throw e;
+      // عمود gallery غير مفعّل بعد: القائمة نفسها على العمودين القديمين.
+      try{ const {gallery:_drop,...legacy}=payload; saved=await doSave(legacy); }
+      catch(e2){ if(!/photos|card_photo_url|column|schema cache/i.test(e2?.message||"")) throw e2;
+        const {gallery:_g,photos:_p,card_photo_url:_c,...rest}=payload; saved=await doSave(rest);
+        setNotice("⚠️ حُفظ الكرت بلا صور — أعمدة الصور غير مفعّلة بعد (SQL)."); } }
     const row=Array.isArray(saved)?saved[0]:saved; if(!row?.id) throw new Error("لم يؤكد الخادم الحفظ");
     setRows(rs=>f.id?rs.map(r=>r.id===row.id?row:r):[row,...rs]); setEditing(null);
     setNotice(row.status==="approved" ? `✅ حُفظ كرت «${row.name}» — ظاهر الآن في حِرفتي العام` : `✅ حُفظ كرت «${row.name}» — لا يظهر للعامة حتى يُعتمد`);
@@ -227,26 +235,33 @@ export default function AdminProfessionalsPage({ DC }) {
     finally{setActingId(null);}
   }
   async function deletePhoto(r,url){
-    if(!window.confirm("حذف هذه الصورة من صور أعماله؟"))return;
-    try{const photos=(r.photos||[]).filter(x=>x!==url);
-      const saved=await adminPatch(`/rest/v1/professionals?id=eq.${r.id}`,
-        {photos,updated_at:new Date().toISOString()},
+    if(!window.confirm("حذف هذه الصورة من صوره؟"))return;
+    try{const next=proGallery(r).filter(x=>x.url!==url);
+      const patch=pl=>adminPatch(`/rest/v1/professionals?id=eq.${r.id}`,
+        {...pl,updated_at:new Date().toISOString()},
         {prefer:"return=representation",responseType:"json"});
+      let saved; try{saved=await patch(galleryPayload(next));}
+      catch(e){ if(!/gallery|column|schema cache/i.test(e?.message||"")) throw e;
+        saved=await patch(galleryPayloadLegacy(next)); }
       const row=Array.isArray(saved)?saved[0]:saved;
-      setRows(rs=>rs.map(x=>x.id===r.id?{...x,photos:row?.photos??photos}:x));
+      setRows(rs=>rs.map(x=>x.id===r.id?{...x,...galleryPayload(next),
+        ...(row?.gallery?{gallery:row.gallery}:{})}:x));
       setNotice("حُذفت الصورة");}
-    catch(e){setError(/photos|column|schema cache/i.test(e?.message||"")
-      ?"عمود photos غير مفعّل بعد — نفّذ SQL صور المهنيين":(e?.message||"تعذر حذف الصورة"));}}
-  const photoThumbs=(r,editable)=>((r.photos||[]).length>0&&
+    catch(e){setError(/gallery|photos|column|schema cache/i.test(e?.message||"")
+      ?"أعمدة الصور غير مفعّلة بعد — نفّذ SQL صور المهنيين":(e?.message||"تعذر حذف الصورة"));}}
+  // القائمة الموحدة: الأولى الواجهة، والموسومة «🪪 كرت» كاملة بلا قص.
+  const photoThumbs=(r,editable)=>{const g=proGallery(r);return g.length>0&&
     <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:8}}>
-      {(r.photos||[]).map((url,i)=><div key={url+i} style={{position:"relative"}}>
-        <a href={url} target="_blank" rel="noreferrer">
-          <img src={url} alt="" style={{width:64,height:64,objectFit:"cover",borderRadius:10,border:`1px solid ${border}`}}/></a>
-        {editable&&<button aria-label="حذف الصورة" onClick={()=>deletePhoto(r,url)}
+      {g.map((x,i)=><div key={x.url+i} style={{position:"relative"}}>
+        <a href={x.url} target="_blank" rel="noreferrer">
+          <img src={x.url} alt={x.card?"صورة كرته":""} style={{width:64,height:64,objectFit:x.card?"contain":"cover",background:"#F9EEF2",borderRadius:10,border:`1px solid ${border}`}}/></a>
+        {x.card&&<span style={{position:"absolute",top:3,insetInlineStart:3,background:"#7A1F3D",color:"#fff",borderRadius:999,fontSize:9,fontWeight:900,padding:"1px 6px"}}>🪪 كرت</span>}
+        {i===0&&<span style={{position:"absolute",bottom:0,right:0,left:0,textAlign:"center",background:"#7A1F3D",color:"#fff",fontSize:9,fontWeight:900,padding:"1px 0",borderRadius:"0 0 10px 10px"}}>الواجهة</span>}
+        {editable&&<button aria-label="حذف الصورة" onClick={()=>deletePhoto(r,x.url)}
           style={{position:"absolute",top:-6,insetInlineEnd:-6,width:22,height:22,borderRadius:"50%",
           border:"none",background:"#DC2626",color:"#fff",fontSize:12,fontWeight:900,cursor:"pointer"}}>✕</button>}
       </div>)}
-    </div>);
+    </div>;};
   const field=(t,n)=><label style={label}>{t}{n}</label>;
   const textIn=(k,p={})=><input value={editing[k]??""} onChange={e=>set(k,e.target.value)} style={{...input,marginTop:4}} {...p}/>;
   const acctMatches = acctQ.trim() ? accounts.filter(a=>norm(a.name).includes(norm(acctQ))||String(a.phone||"").includes(acctQ.trim())).slice(0,8) : [];
@@ -301,13 +316,15 @@ export default function AdminProfessionalsPage({ DC }) {
           <div style={{...label,marginTop:12}}>الاختصاصات *</div>
           <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:6}}>{SPECIALTIES.map(s=>
             <button key={s} onClick={()=>toggleSpec(s)} style={{border:`1px solid ${border}`,borderRadius:999,padding:"6px 12px",fontFamily:"inherit",fontSize:12,fontWeight:800,cursor:"pointer",background:editing.specialties.includes(s)?"#0F766E":bg,color:editing.specialties.includes(s)?"#fff":text}}>{SPEC_ICON[s]} {s}</button>)}</div>
-          {(editing.photos||[]).length>0&&<div style={{marginTop:10}}>
-            <div style={label}>📷 صور أعماله ({(editing.photos||[]).length}) — ✕ يحذف وتُحفظ مع الكرت</div>
+          {(editing.gallery||[]).length>0&&<div style={{marginTop:10}}>
+            <div style={label}>📷 صوره ({(editing.gallery||[]).length}) — الأولى الواجهة، و✕ يحذف وتُحفظ مع الكرت</div>
             <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:6}}>
-              {(editing.photos||[]).map((url,i)=><div key={url+i} style={{position:"relative"}}>
-                <a href={url} target="_blank" rel="noreferrer">
-                  <img src={url} alt="" style={{width:64,height:64,objectFit:"cover",borderRadius:10,border:`1px solid ${border}`}}/></a>
-                <button aria-label="حذف الصورة" onClick={()=>set("photos",(editing.photos||[]).filter((_,j)=>j!==i))}
+              {(editing.gallery||[]).map((x,i)=><div key={x.url+i} style={{position:"relative"}}>
+                <a href={x.url} target="_blank" rel="noreferrer">
+                  <img src={x.url} alt={x.card?"صورة كرته":""} style={{width:64,height:64,objectFit:x.card?"contain":"cover",background:"#F9EEF2",borderRadius:10,border:`1px solid ${border}`}}/></a>
+                {x.card&&<span style={{position:"absolute",top:3,insetInlineStart:3,background:"#7A1F3D",color:"#fff",borderRadius:999,fontSize:9,fontWeight:900,padding:"1px 6px"}}>🪪 كرت</span>}
+                {i===0&&<span style={{position:"absolute",bottom:0,right:0,left:0,textAlign:"center",background:"#7A1F3D",color:"#fff",fontSize:9,fontWeight:900,padding:"1px 0",borderRadius:"0 0 10px 10px"}}>الواجهة</span>}
+                <button aria-label="حذف الصورة" onClick={()=>set("gallery",(editing.gallery||[]).filter((_,j)=>j!==i))}
                   style={{position:"absolute",top:-6,insetInlineEnd:-6,width:22,height:22,borderRadius:"50%",
                   border:"none",background:"#DC2626",color:"#fff",fontSize:12,fontWeight:900,cursor:"pointer"}}>✕</button>
               </div>)}
@@ -339,9 +356,7 @@ export default function AdminProfessionalsPage({ DC }) {
             {r.status==="pending"&&r.source==="self"&&<span style={{fontSize:11,fontWeight:900,background:"#FEF3C7",color:"#92400E",borderRadius:999,padding:"2px 9px",marginInlineStart:6}}>🆕 طلب انضمام جديد</span>}
             <div style={{fontSize:12,color:muted,marginTop:3}}>{cleanSpecialties(r.specialties).join(" · ")} — {r.city}{r.district?` / ${r.district}`:""}{r.phone?` — ${r.phone}`:""} — {SOURCE[r.source]||r.source}{r.user_id?" — 👤 مرتبط بحساب":""}</div>
             {r.description&&<div style={{fontSize:12,marginTop:3}}>{r.description}</div>}
-            {(r.photos||[]).length>0&&<div style={{fontSize:12,marginTop:3}}>📷 صور أعماله: {(r.photos||[]).length}</div>}
-            {r.card_photo_url&&<div style={{marginTop:6}}><div style={{fontSize:12,marginBottom:3}}>🪪 صورة كرته الورقي</div>
-              <img src={r.card_photo_url} alt="صورة كرت المهني" style={{width:220,maxWidth:"100%",aspectRatio:"85 / 55",objectFit:"cover",borderRadius:10,border:"1px solid #DCE6DF"}} /></div>}
+            {proGallery(r).length>0&&<div style={{fontSize:12,marginTop:3}}>📷 صوره: {proGallery(r).length}{proGallery(r).some(x=>x.card)?" · 🪪 كرته بينها":""}</div>}
             {photoThumbs(r,true)}</div>
           {r.status==="pending"&&<>
             <button disabled={actingId===r.id} onClick={()=>decide(r,"approved")}
@@ -355,7 +370,7 @@ export default function AdminProfessionalsPage({ DC }) {
           <button style={btn(false)} onClick={()=>downloadCard(r)}>⬇️</button>
           <button style={btn(false)} onClick={()=>{setEditing({...blank(),...r,specialties:cleanSpecialties(r.specialties),district:r.district||"",phone:r.phone||"",whatsapp:r.whatsapp||"",
             description:r.description||"",tagline:r.tagline||"",experience_years:r.experience_years??"",card_theme:r.card_theme||"emerald",card_seed:r.card_seed??null,
-            photo_url:r.photo_url||"",photos:r.photos||[],card_photo_url:r.card_photo_url||"",user_id:r.user_id||"",city_id:r.city_id??"",district_id:r.district_id??"",village_id:r.village_id??""});setAcctQ("");}}>✏️</button>
+            photo_url:r.photo_url||"",gallery:proGallery(r),user_id:r.user_id||"",city_id:r.city_id??"",district_id:r.district_id??"",village_id:r.village_id??""});setAcctQ("");}}>✏️</button>
           <button style={btn(false)} onClick={()=>remove(r)}>🗑️</button>
         </div>
         {previewId===r.id&&<div style={{maxWidth:520,marginTop:12}}><ProfessionalCard p={r} /></div>}
