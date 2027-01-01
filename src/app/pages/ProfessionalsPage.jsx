@@ -61,11 +61,11 @@ export default function ProfessionalsPage({ DC, user }) {
         background: dark ? "linear-gradient(160deg,#16241B,#1E3327)" : (DC?.primary || "#0B5C43"),
         padding: "28px 20px 24px", textAlign: "center", color: "#fff" }}>
         <h1 style={{ margin: 0, fontSize: 26, fontWeight: 900 }}>
-          ديوان <span style={{ color: DC?.gold2 || "#E7C65A" }}>الحرفة</span>
+          ديوان الحرفة
         </h1>
         <p style={{ margin: "8px 0 0", fontSize: 13.5, lineHeight: 1.9,
           color: "rgba(255,255,255,0.85)" }}>
-          مهنيو سوريا المعتمدون: صحية، كهرباء، طاقة شمسية، إكساء…
+          مهنيو سوريا المعتمدون
         </p>
         <button onClick={() => setJoining(true)} style={{ ...joinBtn, marginTop: 14,
           background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.35)" }}>
@@ -116,14 +116,9 @@ export default function ProfessionalsPage({ DC, user }) {
             <div style={{ fontSize: 15, fontWeight: 700, marginTop: 10 }}>
               {rows.length ? "لا مهني يطابق بحثك" : "لا مهنيين معتمدين بعد"}
             </div>
-            <p style={{ fontSize: 12.5, color: DC?.text3 || "#6B7A70", marginTop: 6,
-              lineHeight: 1.8 }}>
-              {rows.length
-                ? "جرّب اختصاصاً أو مدينة أخرى."
-                : "أنت مهني؟ انضم إلى الديوان واجعل بطاقتك بجانب بيوت سوريا."}
-            </p>
-            <button onClick={() => setJoining(true)}
-              style={{ ...joinBtn, marginTop: 12 }}>🪪 انضم كمهني</button>
+            {rows.length > 0 && (
+              <p style={{ fontSize: 12.5, color: DC?.text3 || "#6B7A70", marginTop: 6,
+                lineHeight: 1.8 }}>جرّب اختصاصاً أو مدينة أخرى.</p>)}
           </div>
         ) : (
           <>
@@ -134,16 +129,6 @@ export default function ProfessionalsPage({ DC, user }) {
             <div style={{ display: "grid", gap: 12,
               gridTemplateColumns: "repeat(auto-fill,minmax(320px,1fr))" }}>
               {visible.map(p => <ProfessionalCard key={p.id} p={p} DC={DC} />)}
-            </div>
-            <div style={{ textAlign: "center", marginTop: 24, padding: "20px 16px",
-              borderRadius: 16, background: DC?.white || (dark ? "#16241B" : "#fff"),
-              border: `1px solid ${DC?.border || "#E6EDE8"}` }}>
-              <div style={{ fontSize: 15, fontWeight: 800 }}>أنت صاحب حرفة؟</div>
-              <p style={{ fontSize: 12.5, lineHeight: 1.8, color: DC?.text3 || "#6B7A70",
-                margin: "6px 0 12px" }}>
-                انضم إلى الديوان ليظهر اسمك بجانب إعلانات منطقتك.
-              </p>
-              <button onClick={() => setJoining(true)} style={joinBtn}>🪪 انضم كمهني</button>
             </div>
           </>
         )}
