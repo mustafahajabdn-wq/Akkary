@@ -872,6 +872,59 @@ export function CraftsmenSection({ item, DC }) {
 
 // الانضمام: نموذج واحد بسيط. الاسم والرقم من الحساب نفسه بلا إدخال؛
 // إن لم يوجد رقم بالحساب يُطلب رقم واحد فقط (أي صيغة دولية).
+// سطر المهن الأفقي: عند ظهوره ينزلق قليلاً ويرجع مرة واحدة فقط،
+// تلميحاً أن فيه خيارات إضافية تُمرَّر. خفيف، يحترم تقليل الحركة،
+// ويلغى فوراً إن لمس المستخدم السطر أو مرّره بنفسه.
+function SpecialtyRow({ children }) {
+  const outerRef = useRef(null);
+  const innerRef = useRef(null);
+  const animRef = useRef(null);
+  useEffect(() => {
+    const outer = outerRef.current, inner = innerRef.current;
+    if (!outer || !inner) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    let timer = null;
+    const io = new IntersectionObserver(entries => {
+      if (!entries.some(e => e.isIntersecting)) return;
+      io.disconnect();
+      // فقط إن كان فيه ما يُمرَّر فعلاً والمستخدم لم يمرّره بعد
+      if (outer.scrollWidth <= outer.clientWidth + 8 || outer.scrollLeft !== 0) return;
+      timer = setTimeout(() => {
+        if (outer.scrollLeft !== 0) return;
+        // المحتوى يمتد يساراً (RTL): إزاحته يميناً قليلاً تُظهر
+        // طرف الخيار التالي، ثم يرجع مكانه — مرة واحدة بلا تكرار
+        animRef.current = inner.animate([
+          { transform: "translateX(0)" },
+          { transform: "translateX(36px)", offset: 0.45 },
+          { transform: "translateX(36px)", offset: 0.6 },
+          { transform: "translateX(0)" },
+        ], { duration: 1100, easing: "ease-in-out" });
+      }, 550);
+    }, { threshold: 0.6 });
+    io.observe(outer);
+    return () => { io.disconnect(); clearTimeout(timer); animRef.current?.cancel(); };
+  }, []);
+  const cancelHint = () => animRef.current?.cancel();
+  return (<>
+    <style>{`.hirfti-spec-row{scrollbar-width:thin;
+      scrollbar-color:rgba(122,31,61,.45) transparent}
+      .hirfti-spec-row::-webkit-scrollbar{height:4px}
+      .hirfti-spec-row::-webkit-scrollbar-thumb{
+        background:rgba(122,31,61,.45);border-radius:999px}
+      .hirfti-spec-row::-webkit-scrollbar-track{background:transparent}`}</style>
+    <div ref={outerRef} className="hirfti-spec-row"
+      onPointerDown={cancelHint} onTouchStart={cancelHint} onWheel={cancelHint}
+      style={{ width: "100%", maxWidth: "100%", minWidth: 0, boxSizing: "border-box",
+        overflowX: "auto", overflowY: "hidden", paddingBottom: 6,
+        WebkitOverflowScrolling: "touch" }}>
+      <div ref={innerRef} style={{ display: "flex", flexWrap: "nowrap", gap: 7,
+        width: "max-content", minWidth: "100%" }}>
+        {children}
+      </div>
+    </div>
+  </>);
+}
+
 export function JoinDiwanForm({ DC, user }) {
   const navigate = useNavigate();
   const dark = DC?.isDark;
@@ -1167,16 +1220,7 @@ export function JoinDiwanForm({ DC, user }) {
         <label style={label}>حرفتك *</label>
         {/* سطر أفقي واحد يمرَّر داخل حاويته فقط: minmax/minWidth صفر
             يمنعانه توسيع الصفحة، وشريط تمرير رفيع مؤشر خفيف */}
-        <style>{`.hirfti-spec-row{scrollbar-width:thin;
-          scrollbar-color:rgba(122,31,61,.45) transparent}
-          .hirfti-spec-row::-webkit-scrollbar{height:4px}
-          .hirfti-spec-row::-webkit-scrollbar-thumb{
-            background:rgba(122,31,61,.45);border-radius:999px}
-          .hirfti-spec-row::-webkit-scrollbar-track{background:transparent}`}</style>
-        <div className="hirfti-spec-row" style={{ display: "flex", flexWrap: "nowrap", gap: 7,
-          width: "100%", maxWidth: "100%", minWidth: 0, boxSizing: "border-box",
-          overflowX: "auto", overflowY: "hidden", paddingBottom: 6,
-          WebkitOverflowScrolling: "touch" }}>
+        <SpecialtyRow>
           {SPECIALTIES.map(s => {
             const active = f.specialties.includes(s);
             return (
@@ -1195,7 +1239,7 @@ export function JoinDiwanForm({ DC, user }) {
                 {SPEC_ICON[s]} {s}
               </button>);
           })}
-        </div>
+        </SpecialtyRow>
         {f.specialties.includes(OTHER_SPECIALTY) && (
           <input style={{ ...input, marginTop: 8 }} value={f.custom_specialty}
             maxLength={60} autoFocus
