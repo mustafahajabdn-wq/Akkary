@@ -539,8 +539,8 @@ function ProPhotosEditor({ DC, userId, initial = [], onChange, onAutoSave }) {
       });
       setStage("idle"); setAddOpen(false); setCameraFallback(false);
       setMsg(onAutoSave
-        ? "✅ صورة كرتك دخلت صورك موسومة «🪪 كرت» وتُحفظ تلقائياً."
-        : "✅ صورة كرتك دخلت صورك موسومة «🪪 كرت» — تُحفظ مع إرسال طلبك.");
+        ? "✅ أُضيفت صورة كرتك."
+        : "✅ أُضيفت صورة كرتك.");
     } catch (e) {
       setMsg(e?.message || "تعذر حفظ صورة الكرت");
     } finally { setBusy(false); }
@@ -559,10 +559,8 @@ function ProPhotosEditor({ DC, userId, initial = [], onChange, onAutoSave }) {
   return (
     <div style={{ display: "grid", gap: 8 }}>
       <div style={{ fontSize: 12, color: DC?.text3 || "#6B7A70", lineHeight: 1.8 }}>
-        حتى {MAX_PRO_PHOTOS} صور — اضغط أي صورة لجعلها واجهة بطاقتك،
-        و✕ لحذفها. صورة كرتك الورقي تُصوَّر داخل الإطار وما تلتقط إلا
-        لما يصير أخضر، وتدخل موسومة «🪪 كرت». بلا علامة مائية،
-        {onAutoSave ? " وتُحفظ تلقائياً." : " وتُحفظ مع إرسال طلبك."}
+        حتى {MAX_PRO_PHOTOS} صور — اضغط صورة لتكون الواجهة،
+        {onAutoSave ? " وتُحفظ تلقائياً." : " وتُحفظ مع طلبك."}
       </div>
 
       {stage === "idle" && (<>
