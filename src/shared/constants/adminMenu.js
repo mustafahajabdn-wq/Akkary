@@ -138,7 +138,9 @@ export function buildAdminProfileMenu(user, counts = {}) {
       icon: "🔧",
       label: "المهنيون",
       action: "adminProfessionals",
-      show: isFullAdmin
+      show: isFullAdmin,
+      count: formatCount(counts.professionalsPendingCount),
+      countColor: "#DC2626"
     },
     {
       icon: "🚩",
