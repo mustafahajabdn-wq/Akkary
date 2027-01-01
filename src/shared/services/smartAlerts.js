@@ -8,8 +8,12 @@ export const SMART_ALERT_SETTING_KEYS = [
   "smart_alerts_whatsapp_enabled",
 ];
 
+// enabled افتراضياً false قصداً (إغلاق آمن): غياب المفتاح من القراءة
+// العامة — كما حدث حياً لأن سياسة RLS على app_settings قائمة بيضاء
+// لا تشمل مفاتيح التنبيهات — يجب أن يُخفي الميزة لا أن يُظهرها.
+// الإظهار يتطلب قيمة true صريحة مخزنة يقرأها الخادم.
 export const SMART_ALERT_DEFAULTS = {
-  enabled: true,
+  enabled: false,
   durationDays: 30,
   maxPerUser: 5,
   dailyLimit: 3,
