@@ -649,7 +649,7 @@ function evaluateListing(item, pq) {
     add(pq.city, 26, norm(item.city || "") === norm(pq.city));
   }
   if (pq.district) {
-    add(pq.district, 26, norm(item.district || "").includes(norm(pq.district)));
+    add(pq.district, 42, norm(item.district || "").includes(norm(pq.district)));
   }
 
   const areaValue = listingAreaValue(item);
@@ -699,7 +699,7 @@ function evaluateListing(item, pq) {
       const over = (priceVal - pq.price.max) / pq.price.max;
       closeness = over <= 0.1 ? 8 : over <= 0.25 ? 4 : 0;
     }
-    add("ضمن السعر المطلوب", 20,
+    add(priceVal > 0 ? "ضمن السعر المطلوب" : "السعر غير مذكور", 20,
       priceVal > 0 && inRange(priceVal, pq.price), closeness);
   }
 
@@ -854,8 +854,8 @@ function rankSearchRows(rows, pq) {
     })
     .sort((a, b) =>
       Number(b._exact) - Number(a._exact) ||
-      b._matchedCount - a._matchedCount ||
       b._score - a._score ||
+      b._matchedCount - a._matchedCount ||
       new Date(b.created_at) - new Date(a.created_at))
     .filter((item, index, arr) => {
       const sig = [norm(item.title || ""), item.price || "", listingAreaValue(item) || "", norm(item.district || "")].join("|");
