@@ -2,7 +2,7 @@
 // قبل تنفيذ SQL يرجع إنشاء التنبيه إلى البحوث المحفوظة القديمة
 // فلا ينكسر الزر، ويُرحَّل الصف عند تنفيذ SQL.
 import { getSupabase } from "../../shared/services/supabaseClient.js";
-import { parseSmartAlertSettings } from "../../shared/services/smartAlerts.js";
+import { parseSmartAlertSettings, hasWhatsappNumber } from "../../shared/services/smartAlerts.js";
 
 // إعدادات التنبيهات تُقرأ طازجة دائماً من الخادم
 // (/api/match-action?a=smart_alert_settings) لا من app_settings
@@ -138,4 +138,15 @@ export async function deleteAlert(alert) {
   const sb = getSupabase();
   return sb.from(alert.legacy ? "saved_searches" : "alerts")
     .delete().eq("id", alert.id);
+}
+
+// حالة رقم الواتساب في حساب المستخدم الحالي: true يوجد،
+// false لا يوجد، null تعذّر الفحص (لا نعطّل الزر عند الشك).
+export async function fetchMyWhatsappState(userId) {
+  const sb = getSupabase();
+  if (!sb || !userId) return null;
+  const { data, error } = await sb.from("profiles")
+    .select("phone,whatsapp").eq("id", userId).maybeSingle();
+  if (error) return null;
+  return hasWhatsappNumber(data || {});
 }
