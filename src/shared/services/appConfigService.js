@@ -110,6 +110,8 @@ export const PUBLIC_SETTING_KEYS = [
   "listing_duration_sell","listing_duration_rent","listing_duration_want_buy","listing_duration_want_rent",
   "maintenance","max_images","neighborhood_map_enabled","hotel_map_enabled","max_listings_individual","max_listings_office","max_video_size_mb",
   "meta_pixel_enabled","meta_pixel_id","role_permissions","support_email","support_whatsapp",
+  "smart_alerts_enabled","smart_alerts_duration_days","smart_alerts_max_per_user",
+  "smart_alerts_daily_limit","smart_alerts_whatsapp_enabled",
   "supply_match_section_enabled","tagline_ar","tagline_en",
   "track_contact_click","track_page_view","track_property_view","track_search",
   "visitor_presence_enabled","want_auto_approve","want_match_section_enabled",
