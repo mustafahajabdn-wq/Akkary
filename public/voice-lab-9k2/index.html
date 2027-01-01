@@ -44,6 +44,9 @@
   #detail{white-space:pre-wrap;word-break:break-word}
   #out{min-height:170px;max-height:52vh;overflow:auto;border:1px solid var(--line);border-radius:14px;
     padding:16px;font-size:20px;line-height:1.9;white-space:pre-wrap;background:#fbfdfb}
+  #deOut{min-height:90px;border:1px solid var(--line);border-radius:14px;
+    padding:16px;font-size:20px;line-height:1.7;white-space:pre-wrap;background:#fbfdfb;text-align:left}
+  #deOut .empty{color:#8a978e;font-size:16px}
   #out .tail{color:#8a978e}
   #out .empty{color:#8a978e;font-size:16px}
   #prompt{background:#eef5f0;border-radius:12px;padding:12px 14px;font-size:18px}
@@ -132,6 +135,20 @@
   </section>
 
   <section>
+    <h2>🇩🇪 الترجمة الألمانية</h2>
+    <p class="muted">بعد انتهاء الكلام تُترجم الجملة العربية إلى الألمانية تلقائياً على جهازك نفسه (TinyTranslate)، بلا خادم.</p>
+    <p class="warn" id="deWarn">أول مرة فقط سيُنزَّل نموذج الترجمة نحو <b>47MB</b>، ثم يُحفظ على الجهاز. يُفضَّل Wi-Fi.</p>
+    <div id="deOut" dir="ltr" lang="de"><span class="empty">Die deutsche Übersetzung erscheint hier…</span></div>
+    <div class="row" style="margin-top:12px">
+      <button id="deLoad" class="primary grow">⬇️ نزّل نموذج الترجمة وترجم</button>
+      <button id="deCancel" class="hidden">إلغاء التنزيل</button>
+      <button id="deCopy" disabled>📋 انسخ الألمانية</button>
+    </div>
+    <p id="deStatus" style="margin-top:12px;font-weight:700">نموذج الترجمة لم يُحمَّل بعد.</p>
+    <progress id="deProgress" max="100" value="0" class="hidden"></progress>
+  </section>
+
+  <section>
     <h2>قياسات هذا الجهاز</h2>
     <div class="metrics">
       <div class="metric"><b id="mDownload">—</b><span>التنزيل / الكاش</span></div>
@@ -144,7 +161,8 @@
 
   <footer>
     محرك التفريغ <a href="https://github.com/dkaraush/tinyasr" target="_blank" rel="noopener">TinyASR</a>
-    بترخيص Apache-2.0، والنموذج من
+    ومحرك الترجمة <a href="https://github.com/dkaraush/tinytranslate" target="_blank" rel="noopener">TinyTranslate</a>
+    بترخيص Apache-2.0، والنموذج العربي من
     <a href="https://huggingface.co/TelegramMessenger/TinyASR" target="_blank" rel="noopener">Hugging Face</a>.
   </footer>
 </main>

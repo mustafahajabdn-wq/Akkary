@@ -73,6 +73,7 @@ function render() {
 function clearText() {
   committed = []; openWords = []; tailWords = [];
   render();
+  if (typeof clearGerman === "function") clearGerman();
 }
 function onEvents(events) {
   for (const e of events || []) {
@@ -126,7 +127,7 @@ async function fetchWithProgress(url, signal, onBytes) {
 }
 
 async function getFile(file, signal, onProgress) {
-  const cache = "caches" in window ? await caches.open(CACHE_NAME).catch(() => null) : null;
+  const cache = "caches" in window ? await caches.open(file.cacheName || CACHE_NAME).catch(() => null) : null;
   const key = new URL("cache/" + file.name, location.href).href;
   if (cache) {
     const hit = await cache.match(key).catch(() => null);
@@ -268,6 +269,7 @@ function onWorker(ev) {
     $("mSpeed").textContent = "إنهاء خلال " + fmtSec(m.processMs / 1000);
     setStatus("✅ انتهى التسجيل. النص النهائي أعلاه.");
     setControls();
+    translateToGerman(true);
   } else if (m.type === "progress") {
     setStatus("تفريغ الملف… " + Math.round(m.done * 100) + "%");
   } else if (m.type === "filedone") {
@@ -275,6 +277,7 @@ function onWorker(ev) {
     $("mSpeed").textContent = m.rtf > 0 ? (1 / m.rtf).toFixed(1) + "× أسرع من الزمن الحقيقي" : "—";
     setStatus(m.cancelled ? "أُلغي تفريغ الملف." : "✅ انتهى تفريغ الملف خلال " + fmtSec(m.ms / 1000) + ".");
     setControls();
+    if (!m.cancelled) translateToGerman(true);
   } else if (m.type === "error") {
     fileBusy = false;
     if (worker && worker._readyReject) worker._readyReject(new Error(m.text));
@@ -415,6 +418,180 @@ async function transcribeFile(file) {
   }
 }
 
+
+// ---- Arabic -> German translation (TinyTranslate, on-device) -------------
+
+const DE_CACHE = "tabu-tinytranslate-v1";
+const DE_BASE = "https://dkaraush.github.io/tinytranslate/models/";
+const DE_FILES = [
+  { kind: "core", lang: "", name: "core.ttpack.gz", label: "نواة الترجمة", mb: 25.4 },
+  { kind: "lang", lang: "ar", name: "ar.ttpack.gz", label: "العربية", mb: 3.4 },
+  { kind: "in", lang: "ar", name: "ar_in.ttpack.gz", label: "فهم العربية", mb: 7.0 },
+  { kind: "lang", lang: "de", name: "de.ttpack.gz", label: "الألمانية", mb: 3.4 },
+  { kind: "out", lang: "de", name: "de_out.ttpack.gz", label: "كتابة الألمانية", mb: 7.5 },
+];
+let deWorker = null;
+let deReady = false;
+let deLoading = false;
+let deCached = false;
+let deAbort = null;
+let deText = "";
+let deReqId = 0;
+const deWaiters = {};
+
+function setDeStatus(text) { $("deStatus").textContent = text; }
+function clearGerman() {
+  deText = "";
+  $("deOut").innerHTML = '<span class="empty">Die deutsche Übersetzung erscheint hier…</span>';
+  $("deCopy").disabled = true;
+}
+function renderGerman(text) {
+  deText = text;
+  $("deOut").textContent = text;
+  $("deCopy").disabled = !text;
+}
+function setDeControls() {
+  $("deLoad").disabled = deLoading;
+  $("deLoad").textContent = deLoading
+    ? "جارٍ تجهيز الترجمة…"
+    : deReady
+      ? "🇩🇪 ترجم النص الحالي"
+      : "⬇️ نزّل نموذج الترجمة وترجم";
+  $("deCancel").classList.toggle("hidden", !deLoading);
+  $("deWarn").classList.toggle("hidden", deReady || deCached);
+}
+
+async function pickTranslateWasm(signal, onProgress) {
+  const relaxed = await getFile(
+    { name: "tinytranslate-relaxed.wasm", cacheName: DE_CACHE, urls: [new URL("tinytranslate-relaxed.wasm", location.href).href] },
+    signal, onProgress
+  ).catch(() => null);
+  if (relaxed && WebAssembly.validate(relaxed.buf)) return relaxed.buf;
+  const plain = await getFile(
+    { name: "tinytranslate.wasm", cacheName: DE_CACHE, urls: [new URL("tinytranslate.wasm", location.href).href] },
+    signal, onProgress
+  );
+  return plain.buf;
+}
+
+function dePostAndWait(key, msg, transfer) {
+  return new Promise((resolve, reject) => {
+    deWaiters[key] = { resolve, reject };
+    deWorker.postMessage(msg, transfer || []);
+  });
+}
+
+async function ensureTranslateEngine() {
+  if (deReady) return true;
+  if (deLoading) return false;
+  deLoading = true;
+  deAbort = new AbortController();
+  setDeControls();
+  const totalMB = DE_FILES.reduce((s, f) => s + f.mb, 0) + 0.6;
+  let doneMB = 0;
+  const bar = $("deProgress");
+  bar.classList.remove("hidden");
+  bar.value = 0;
+  try {
+    if (navigator.storage && navigator.storage.persist) {
+      navigator.storage.persist().catch(() => {});
+    }
+    const wasm = await pickTranslateWasm(deAbort.signal, (n, cached) => {
+      bar.value = Math.min(100, ((doneMB + n / 1048576) / totalMB) * 100);
+      setDeStatus(cached ? "محرك الترجمة من كاش الجهاز…" : "تنزيل محرك الترجمة… " + fmtMB(n));
+    });
+    doneMB += 0.6;
+    deWorker = new Worker(new URL("translate-worker.js", location.href));
+    deWorker.onmessage = onTranslateWorker;
+    deWorker.onerror = (e) => setDeStatus("خطأ في محرك الترجمة: " + String(e.message || e));
+    await dePostAndWait("ready", { type: "init", wasm }, [wasm]);
+    for (const file of DE_FILES) {
+      const got = await getFile(
+        { name: file.name, cacheName: DE_CACHE, urls: [DE_BASE + file.name] },
+        deAbort.signal,
+        (n, cached) => {
+          bar.value = Math.min(100, ((doneMB + n / 1048576) / totalMB) * 100);
+          setDeStatus(
+            cached
+              ? file.label + " من كاش الجهاز…"
+              : "تنزيل " + file.label + "… " + fmtMB(n) + " من نحو " + file.mb + "MB"
+          );
+        }
+      );
+      const buf = await gunzip(got.buf);
+      doneMB += file.mb;
+      if (file.kind === "core") {
+        await dePostAndWait("core", { type: "core", buf }, [buf]);
+      } else {
+        await dePostAndWait(file.kind + ":" + file.lang,
+          { type: "pack", kind: file.kind, lang: file.lang, buf }, [buf]);
+      }
+    }
+    bar.value = 100;
+    deReady = true;
+    deCached = true;
+    setDeStatus("✅ نموذج الترجمة جاهز. كل جملة عربية بعد الكلام ستُترجم تلقائياً.");
+    return true;
+  } catch (err) {
+    if (deWorker) { deWorker.terminate(); deWorker = null; }
+    if (err && err.name === "AbortError") {
+      setDeStatus("أُلغي تنزيل نموذج الترجمة. ما اكتمل منه محفوظ في الكاش.");
+    } else {
+      setDeStatus("تعذّر تجهيز الترجمة: " + String((err && err.message) || err));
+    }
+    return false;
+  } finally {
+    deLoading = false;
+    deAbort = null;
+    bar.classList.add("hidden");
+    setDeControls();
+  }
+}
+
+function onTranslateWorker(ev) {
+  const m = ev.data;
+  if (m.type === "ready") {
+    deWaiters.ready?.resolve();
+    delete deWaiters.ready;
+  } else if (m.type === "core_loaded") {
+    deWaiters.core?.resolve();
+    delete deWaiters.core;
+  } else if (m.type === "pack_loaded") {
+    const key = m.kind + ":" + m.lang;
+    deWaiters[key]?.resolve();
+    delete deWaiters[key];
+  } else if (m.type === "partial") {
+    if (m.id === deReqId) renderGerman(m.text);
+  } else if (m.type === "done") {
+    if (m.id !== deReqId) return;
+    renderGerman(m.text);
+    setDeStatus("✅ تُرجمت على الجهاز خلال " + fmtSec(m.ms / 1000) + ".");
+  } else if (m.type === "error") {
+    for (const k of Object.keys(deWaiters)) {
+      deWaiters[k].reject(new Error(m.text));
+      delete deWaiters[k];
+    }
+    setDeStatus("حدث خطأ أثناء الترجمة: " + m.text);
+  }
+}
+
+async function translateToGerman(auto) {
+  const text = transcript() || (auto ? "" : $("prompt").textContent.trim());
+  if (!text) {
+    if (!auto) setDeStatus("تكلم أولاً أو فرّغ ملفاً، ثم اضغط الترجمة.");
+    return;
+  }
+  if (!deReady && auto && !deCached) {
+    setDeStatus("النص العربي جاهز. اضغط «نزّل نموذج الترجمة وترجم» مرة واحدة، وبعدها ستُترجم كل جملة تلقائياً بعد الكلام.");
+    $("deLoad").scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
+  }
+  if (!(await ensureTranslateEngine())) return;
+  const id = ++deReqId;
+  setDeStatus("جارٍ الترجمة إلى الألمانية…");
+  deWorker.postMessage({ type: "translate", id, text });
+}
+
 // ---- wire up ----------------------------------------------------------------
 
 for (const s of SAMPLES) {
@@ -430,7 +607,16 @@ $("clearCache").onclick = async () => {
   if (recording || fileBusy) return;
   if (worker) { worker.terminate(); worker = null; }
   ready = false;
-  if ("caches" in window) await caches.delete(CACHE_NAME).catch(() => {});
+  if (deWorker) { deWorker.terminate(); deWorker = null; }
+  deReady = false;
+  deCached = false;
+  clearGerman();
+  setDeStatus("نموذج الترجمة لم يُحمَّل بعد.");
+  setDeControls();
+  if ("caches" in window) {
+    await caches.delete(CACHE_NAME).catch(() => {});
+    await caches.delete(DE_CACHE).catch(() => {});
+  }
   $("mDownload").textContent = "—";
   $("mLoad").textContent = "—";
   setStatus("حُذف النموذج من هذا الجهاز. التنزيل القادم سيكون من جديد.");
@@ -452,8 +638,31 @@ $("copy").onclick = async () => {
   }
 };
 $("clear").onclick = clearText;
+$("deLoad").onclick = () => translateToGerman(false);
+$("deCancel").onclick = () => deAbort && deAbort.abort();
+$("deCopy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(deText);
+    setDeStatus("📋 نُسخت الترجمة الألمانية.");
+  } catch {
+    setDeStatus("تعذّر النسخ التلقائي؛ حدّد الترجمة وانسخها يدوياً.");
+  }
+};
 render();
 setControls();
+setDeControls();
+if ("caches" in window) {
+  caches.open(DE_CACHE)
+    .then((c) => c.match(new URL("cache/core.ttpack.gz", location.href).href))
+    .then((hit) => {
+      if (hit) {
+        deCached = true;
+        setDeStatus("نموذج الترجمة محفوظ على هذا الجهاز. بعد الكلام ستُترجم الجملة تلقائياً.");
+        setDeControls();
+      }
+    })
+    .catch(() => {});
+}
 if ("caches" in window) {
   caches.open(CACHE_NAME)
     .then((c) => c.match(new URL("cache/ar.tzf.gz", location.href).href))
