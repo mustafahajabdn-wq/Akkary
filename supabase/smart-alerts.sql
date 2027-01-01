@@ -64,7 +64,15 @@ declare
   v_days integer;
   v_max integer;
   v_count integer;
+  v_enabled text;
 begin
+  if tg_op = 'INSERT' then
+    select trim(both '"' from lower(trim(value::text)))
+      into v_enabled from public.app_settings where key = 'smart_alerts_enabled';
+    if v_enabled in ('false', '0') then
+      raise exception 'smart_alerts_disabled';
+    end if;
+  end if;
   select coalesce(nullif(regexp_replace(value::text, '[^0-9]', '', 'g'), '')::integer, 30)
     into v_days from public.app_settings where key = 'smart_alerts_duration_days';
   v_days := least(greatest(coalesce(v_days, 30), 1), 365);
