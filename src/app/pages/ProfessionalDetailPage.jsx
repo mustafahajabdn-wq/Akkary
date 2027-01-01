@@ -129,11 +129,6 @@ export default function ProfessionalDetailPage({ DC }) {
             </button>
           </div>
 
-          <div style={DS.heroPricePill}>
-            <span style={DS.heroPriceValue}>
-              {specs.map(s => `${SPEC_ICON[s] || "🛠️"} ${s}`).join(" · ") || "حرفة"}
-            </span>
-          </div>
         </div>
 
         {/* تبويبان كتبويبات الإعلان */}
