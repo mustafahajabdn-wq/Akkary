@@ -1191,6 +1191,12 @@ export function JoinDiwanForm({ DC, user }) {
           district: f.district, phone, whatsapp: phone,
           tagline: f.tagline, description: f.description } : {}),
         gallery: myGallery ?? proGallery(mine) }} />
+      <div>
+        <label style={label}>📷 صوري</label>
+        <ProPhotosEditor DC={DC} userId={authUser.id} initial={proGallery(mine)}
+          onChange={items => setMyGallery(items)}
+          onAutoSave={saveMyGallery} />
+      </div>
       {!editing && (
         <button onClick={openEdit} style={{ width: "100%", borderRadius: 9,
           padding: "11px", cursor: "pointer", fontFamily: "inherit",
@@ -1237,12 +1243,6 @@ export function JoinDiwanForm({ DC, user }) {
         </div>)}
       {editMsg && <div style={{ fontSize: 12.5, fontWeight: 800,
         color: editMsg.startsWith("✅") ? "#0B5C43" : "#B3261E" }}>{editMsg}</div>}
-      <div>
-        <label style={label}>📷 صوري</label>
-        <ProPhotosEditor DC={DC} userId={authUser.id} initial={proGallery(mine)}
-          onChange={items => setMyGallery(items)}
-          onAutoSave={saveMyGallery} />
-      </div>
     </div>);
 
   if (done) return (
