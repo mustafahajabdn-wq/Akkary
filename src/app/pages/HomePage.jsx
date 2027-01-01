@@ -7,7 +7,6 @@ import { ListingCard } from "../../shared/components/common/ListingCard.jsx";
 import { AdCard } from "../../shared/components/common/AdCard.jsx";
 import { StoryViewer, StoriesBar } from "../components/common/Stories.jsx";
 import { LoadMoreButton } from "../../shared/components/common/LoadMoreButton.jsx";
-import { DiwanBanner } from "../components/ProfessionalsDiwan.jsx";
 import { AdvertiserTypeFilter } from "../../shared/components/common/AdvertiserTypeFilter.jsx";
 import { FilterBar } from "../components/common/FilterBar.jsx";
 import InstallCard from "../components/InstallCard.jsx";
@@ -1318,7 +1317,6 @@ function HomePage({
         )}
 
         <div style={{ padding: "4px 12px 14px" }}>
-          <DiwanBanner DC={DC} />
         </div>
 
         <div style={sx.s20}>
