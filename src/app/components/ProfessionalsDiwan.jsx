@@ -3,25 +3,44 @@ import { useNavigate } from "react-router-dom";
 import { supabase } from "../../shared/services/supabaseClient.js";
 import { CC } from "../../shared/styles/componentStyles.js";
 import { C } from "../../shared/constants/colors.js";
+import {
+  processImageFile, uploadListingImageReliable, listingImagePath,
+  cleanupUploadedImages, runPool,
+} from "../services/listingImageUpload.js";
+import {
+  IMAGE_ACCEPT_ATTR, validateImageSelection, moveItem, fileFingerprint,
+} from "../services/imageUploadUtils.js";
 
 // حِرفتي — مهنيون معتمدون، بتصميم بسيط متوافق مع نقش الموقع الأساسي:
 // أخضر الموقع وبطاقاته البيضاء وزواياه الدائرية وأزراره، بلا حركات زائدة.
 export const SPECIALTIES = [...new Set(["صحية","كهرباء","تركيب طاقة شمسية","مهندس","دهان","بلاط","نجارة","حدادة وألمنيوم","تكييف","بناء وإكساء","عزل","نقل عفش","حدائق"])];
 export const SPEC_ICON = { "صحية":"🔧","كهرباء":"⚡","تركيب طاقة شمسية":"☀️","مهندس":"📐","دهان":"🎨","بلاط":"🧱","نجارة":"🪚","حدادة وألمنيوم":"🔩","تكييف":"❄️","بناء وإكساء":"🏗️","عزل":"🛡️","نقل عفش":"🚚","حدائق":"🌿" };
 const COLUMNS = "id,name,specialties,city,district,phone,whatsapp,description,tagline,photo_url";
+// صور الأعمال (حتى 10): عمود photos قد لا يكون منفذاً بعد، فكل جلب
+// يجرّبه أولاً ويرجع للأعمدة القديمة عند غيابه بلا كسر الصفحة.
+const COLUMNS_PHOTOS = COLUMNS + ",photos";
+export const proPhotos = p => (Array.isArray(p?.photos) ? p.photos.filter(Boolean) : []);
+const missingPhotosColumn = e =>
+  /photos|schema cache|column/i.test(String(e?.message || e || ""));
 
 export async function fetchProfessional(id) {
   if (!id) return null;
-  const { data, error } = await supabase.from("professionals").select(COLUMNS)
+  let r = await supabase.from("professionals").select(COLUMNS_PHOTOS)
     .eq("id", id).eq("status", "approved").maybeSingle();
-  return error ? null : data;
+  if (r.error) r = await supabase.from("professionals").select(COLUMNS)
+    .eq("id", id).eq("status", "approved").maybeSingle();
+  return r.error ? null : r.data;
 }
 
 export async function fetchProfessionals({ city, district, limit = 200 } = {}) {
-  let q = supabase.from("professionals").select(COLUMNS).eq("status", "approved")
-    .order("created_at", { ascending: false }).limit(limit);
-  if (city) q = q.eq("city", city);
-  const { data, error } = await q;
+  const build = cols => {
+    let q = supabase.from("professionals").select(cols).eq("status", "approved")
+      .order("created_at", { ascending: false }).limit(limit);
+    if (city) q = q.eq("city", city);
+    return q;
+  };
+  let { data, error } = await build(COLUMNS_PHOTOS);
+  if (error) ({ data, error } = await build(COLUMNS));
   if (error || !Array.isArray(data)) return [];
   if (!district) return data;
   return [...data].sort((a, b) =>
@@ -58,6 +77,8 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
   const open = () => { if (canOpen) navigate(`/professionals/${p.id}`); };
   const place = [p.district, p.city].filter(Boolean).join(" — ");
   const specs = [...new Set(p.specialties || [])];
+  const photos = proPhotos(p);
+  const cover = photos[0] || p.photo_url;
   const size = compact ? 104 : 130;
   const pro = DC.isDark ? PRO.darkMain : PRO.main;
   const proSoft = DC.isDark ? PRO.darkSoft : PRO.soft;
@@ -76,8 +97,8 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
       <div style={{ display: "flex", height: size, overflow: "hidden" }}>
         <div style={{ width: size, height: size, background: proSoft, flexShrink: 0,
           position: "relative", overflow: "hidden" }}>
-          {p.photo_url ? (
-            <img src={p.photo_url} alt={p.name} style={{ width: "100%", height: "100%",
+          {cover ? (
+            <img src={cover} alt={p.name} style={{ width: "100%", height: "100%",
               objectFit: "cover", position: "absolute", inset: 0 }} />
           ) : (
             <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column",
@@ -87,7 +108,7 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
             </div>)}
           <div style={{ position: "absolute", bottom: 4, right: 0, left: 0, textAlign: "center",
             background: PRO.main, color: "white", fontSize: 8, fontWeight: 900, padding: "2px 4px" }}>
-            🪪 مهني
+            🪪 مهني{photos.length > 1 ? ` · 📷 ${photos.length}` : ""}
           </div>
         </div>
         <div style={CC.listingBody}>
@@ -123,6 +144,106 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
   );
 }
 export const ProfessionalSealCard = ProfessionalCard;
+
+
+// رفع صور الأعمال: نفس آلية صور الإعلانات تماماً (حاوية listing-images،
+// ضغط JPEG بلا علامة مائية وبلا EXIF، رفع في الخلفية عند الاختيار).
+export function WorkPhotosEditor({ DC, userId, initial = [], onChange }) {
+  const dark = DC?.isDark;
+  const [items, setItems] = useState(() => initial.filter(Boolean).map((url, i) => ({
+    id: `saved-${i}-${url}`, url, preview: url, status: "done", progress: 100,
+    fingerprint: url })));
+  const [msg, setMsg] = useState("");
+  useEffect(() => {
+    onChange?.(items.filter(x => x.status === "done" && x.url).map(x => x.url),
+      items.some(x => x.status === "uploading"));
+  }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function addFiles(fileList) {
+    const { accepted, rejected } = validateImageSelection(items, fileList);
+    setMsg(rejected.length ? rejected[0].message : "");
+    if (!accepted.length) return;
+    const fresh = accepted.map(file => ({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, file,
+      fingerprint: fileFingerprint(file), preview: URL.createObjectURL(file),
+      url: "", status: "uploading", progress: 0 }));
+    setItems(x => [...x, ...fresh]);
+    const patch = (id, v) => setItems(x => x.map(y => y.id === id ? { ...y, ...v } : y));
+    await runPool(fresh, 3, async item => {
+      try {
+        const processed = await processImageFile(item.file);
+        const path = listingImagePath(userId, "hirfti", item.file);
+        const url = await uploadListingImageReliable(path, processed, {
+          getToken: async () =>
+            (await supabase.auth.getSession()).data?.session?.access_token || null,
+          onProgress: progress => patch(item.id, { progress }),
+        });
+        patch(item.id, { url, status: "done", progress: 100 });
+      } catch (e) {
+        patch(item.id, { status: "error", error: e?.message || "فشل الرفع" });
+      }
+    });
+  }
+  function remove(item) {
+    setItems(x => x.filter(y => y.id !== item.id));
+    const marker = "/listing-images/";
+    if (item.url?.includes(marker))
+      cleanupUploadedImages([item.url.split(marker)[1]]);
+  }
+  const smallBtn = { border: `1px solid ${DC?.border || "#DCE6DF"}`, borderRadius: 8,
+    padding: "3px 8px", fontFamily: "inherit", fontSize: 12, fontWeight: 800,
+    cursor: "pointer", background: DC?.white || (dark ? "#16241B" : "#fff"),
+    color: DC?.text || "#17251D" };
+  return (
+    <div style={{ display: "grid", gap: 8 }}>
+      <div style={{ fontSize: 12, color: DC?.text3 || "#6B7A70", lineHeight: 1.8 }}>
+        حتى 10 صور من شغلك — الأولى غلاف بطاقتك، وكلها تظهر في صفحتك.
+        تُرفع فور اختيارها، بلا علامة مائية.
+      </div>
+      {items.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          {items.map((item, i) => (
+            <div key={item.id} style={{ width: 86 }}>
+              <div style={{ position: "relative", width: 86, height: 86, borderRadius: 12,
+                overflow: "hidden", border: `1px solid ${DC?.border || "#DCE6DF"}` }}>
+                <img src={item.preview} alt="" style={{ width: "100%", height: "100%",
+                  objectFit: "cover", opacity: item.status === "done" ? 1 : .55 }} />
+                {i === 0 && <span style={{ position: "absolute", bottom: 0, right: 0, left: 0,
+                  textAlign: "center", background: PRO.main, color: "#fff",
+                  fontSize: 10, fontWeight: 900, padding: "2px 0" }}>الغلاف</span>}
+                {item.status === "uploading" && (
+                  <span style={{ position: "absolute", top: 4, right: 4, background: "rgba(0,0,0,.65)",
+                    color: "#fff", borderRadius: 999, fontSize: 11, fontWeight: 900,
+                    padding: "2px 8px" }}>{item.progress}٪</span>)}
+              </div>
+              {item.status === "error"
+                ? <div style={{ fontSize: 11, color: "#B3261E", marginTop: 4 }}>{item.error}</div>
+                : null}
+              <div style={{ display: "flex", gap: 4, marginTop: 4, justifyContent: "center" }}>
+                <button type="button" aria-label="تقديم الصورة" style={smallBtn}
+                  disabled={i === 0} onClick={() => setItems(x => moveItem(x, i, -1))}>›</button>
+                <button type="button" aria-label="تأخير الصورة" style={smallBtn}
+                  disabled={i === items.length - 1}
+                  onClick={() => setItems(x => moveItem(x, i, 1))}>‹</button>
+                <button type="button" aria-label="حذف الصورة"
+                  style={{ ...smallBtn, color: "#B3261E" }}
+                  onClick={() => remove(item)}>✕</button>
+              </div>
+            </div>))}
+        </div>)}
+      {items.length < 10 && (
+        <label style={{ display: "block", textAlign: "center", borderRadius: 12,
+          border: `1.5px dashed ${PRO.main}`, color: dark ? PRO.darkMain : PRO.main,
+          padding: "13px", fontSize: 13.5, fontWeight: 900, cursor: "pointer",
+          background: dark ? PRO.darkSoft : PRO.soft }}>
+          📷 أضف صور شغلك ({items.length}/10)
+          <input type="file" accept={IMAGE_ACCEPT_ATTR} multiple hidden
+            onChange={e => { addFiles(e.target.files); e.target.value = ""; }} />
+        </label>)}
+      {msg && <div style={{ fontSize: 12.5, fontWeight: 800, color: "#B3261E" }}>{msg}</div>}
+    </div>
+  );
+}
 
 // «جهّز بيتك» داخل الإعلان: حرفيو منطقته، ويختفي بلا مهنيين.
 export function CraftsmenSection({ item, DC }) {
@@ -192,10 +313,13 @@ export function JoinDiwanForm({ DC, user, onClose }) {
       .maybeSingle()
       .then(({ data }) => { if (on) setProfile(data || null); })
       .catch(() => {});
-    supabase.from("professionals").select(COLUMNS + ",status")
-      .eq("user_id", authUser.id).limit(1)
-      .then(({ data }) => { if (on) setMine(data?.[0] || null); })
-      .catch(() => { if (on) setMine(null); });
+    (async () => {
+      let r = await supabase.from("professionals").select(COLUMNS_PHOTOS + ",status")
+        .eq("user_id", authUser.id).limit(1);
+      if (r.error) r = await supabase.from("professionals").select(COLUMNS + ",status")
+        .eq("user_id", authUser.id).limit(1);
+      if (on) setMine(r.data?.[0] || null);
+    })().catch(() => { if (on) setMine(null); });
     return () => { on = false; };
   }, [authUser?.id]);
   const sameAccount = user?.id && authUser?.id && user.id === authUser.id;
@@ -210,6 +334,13 @@ export function JoinDiwanForm({ DC, user, onClose }) {
   const accountPhone = /^0+$/.test(rawPhone.replace(/\D/g, "")) ? "" : rawPhone;
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
+  const [photos, setPhotos] = useState([]);
+  const [photosBusy, setPhotosBusy] = useState(false);
+  const [photosWarn, setPhotosWarn] = useState("");
+  const [myPhotos, setMyPhotos] = useState(null);
+  const [myPhotosBusy, setMyPhotosBusy] = useState(false);
+  const [savingPhotos, setSavingPhotos] = useState(false);
+  const [photosMsg, setPhotosMsg] = useState("");
   useEffect(() => { let on = true;
     Promise.all([
       supabase.from("cities").select("id,name").order("name").limit(100),
@@ -268,6 +399,7 @@ export function JoinDiwanForm({ DC, user, onClose }) {
     if (!accountName) return setError("حسابك بلا اسم — أضف اسمك من حسابي ثم عاود");
     if (!f.specialties.length) return setError("اختر حرفة واحدة على الأقل");
     if (!f.city) return setError("اختر مدينتك");
+    if (photosBusy) return setError("انتظر انتهاء رفع الصور ثم أرسل");
     if (digits.length < 7 || digits.length > 15)
       return setError("أدخل رقم هاتف صحيحاً بصيغة دولية، مثال: +9639xxxxxxxx أو +49xxxxxxxxx");
     try {
@@ -280,7 +412,7 @@ export function JoinDiwanForm({ DC, user, onClose }) {
         .select("id").eq("phone", phone).limit(1);
       if (existing?.length)
         throw new Error("هذا الرقم مسجل أصلاً — لتعديل بطاقتك تواصل مع الدعم");
-      const { error: err } = await supabase.from("professionals").insert({
+      const payload = {
         user_id: authUser.id, name: accountName,
         specialties: [...new Set(f.specialties)], city: f.city,
         district: f.district || null,
@@ -290,13 +422,39 @@ export function JoinDiwanForm({ DC, user, onClose }) {
         phone, whatsapp: phone,
         tagline: f.tagline.trim() || null, description: f.description.trim() || null,
         status: "pending", source: "self",
-      });
+        ...(photos.length ? { photos } : {}),
+      };
+      let { error: err } = await supabase.from("professionals").insert(payload);
+      if (err && photos.length && missingPhotosColumn(err)) {
+        // عمود الصور غير مفعّل بعد: يُرسل الطلب بلا صور مع تنبيه واضح،
+        // ولا يضيع الطلب كله بسبب الصور.
+        const { photos: _drop, ...rest } = payload;
+        ({ error: err } = await supabase.from("professionals").insert(rest));
+        if (!err) setPhotosWarn(
+          "وصل طلبك، لكن صور شغلك لم تُحفظ بعد — حفظ الصور يحتاج تفعيلاً من الإدارة، أضفها من «كرتي» بعد التفعيل.");
+      }
       if (err) throw new Error(/duplicate|unique/i.test(err.message || "")
         ? "لديك بطاقة أو طلب أصلاً — لتعديلها تواصل مع الدعم"
         : "تعذر إرسال الطلب، حاول مجدداً");
       setDone(true);
     } catch (e) { setError(e.message || "تعذر إرسال الطلب"); }
     finally { setBusy(false); }
+  }
+
+  async function saveMyPhotos() {
+    if (myPhotosBusy) return setPhotosMsg("انتظر انتهاء رفع الصور");
+    try {
+      setSavingPhotos(true); setPhotosMsg("");
+      const { data, error: err } = await supabase.from("professionals")
+        .update({ photos: myPhotos ?? proPhotos(mine),
+          updated_at: new Date().toISOString() })
+        .eq("user_id", authUser.id).select("id");
+      if (err || !data?.length) throw new Error(
+        "حفظ الصور يحتاج تفعيلاً من الإدارة أولاً — صورك مرفوعة، عاود الحفظ بعد التفعيل.");
+      setMine(m => ({ ...m, photos: myPhotos ?? proPhotos(m) }));
+      setPhotosMsg("✅ حُفظت صور شغلك");
+    } catch (e) { setPhotosMsg(e.message || "تعذر حفظ الصور"); }
+    finally { setSavingPhotos(false); }
   }
 
   if (mine) return (
@@ -307,7 +465,23 @@ export function JoinDiwanForm({ DC, user, onClose }) {
           : mine.status === "hidden"
             ? "🙈 مخفية — تواصل مع الدعم"
             : "⏳ بانتظار الاعتماد — هكذا ستظهر بطاقتك للزبائن بعد اعتماد الإدارة.")}
-      <ProfessionalCard DC={DC} p={mine} clickable={false} />
+      <ProfessionalCard DC={DC} p={{ ...mine,
+        photos: myPhotos ?? proPhotos(mine) }} clickable={false} />
+      <div>
+        <label style={label}>📷 صور شغلك</label>
+        <WorkPhotosEditor DC={DC} userId={authUser.id} initial={proPhotos(mine)}
+          onChange={(urls, busy) => { setMyPhotos(urls); setMyPhotosBusy(busy); }} />
+        <button onClick={saveMyPhotos} disabled={savingPhotos || myPhotosBusy}
+          style={{ width: "100%", border: "none", borderRadius: 9, padding: "11px",
+            marginTop: 10, cursor: "pointer", fontFamily: "inherit", fontSize: 13.5,
+            fontWeight: 800, color: "#fff",
+            opacity: savingPhotos || myPhotosBusy ? .6 : 1,
+            background: DC?.primaryStrong || "#0B5C43" }}>
+          {myPhotosBusy ? "جارٍ رفع الصور…" : savingPhotos ? "جارٍ الحفظ…" : "حفظ الصور"}
+        </button>
+        {photosMsg && <div style={{ fontSize: 12.5, fontWeight: 800, marginTop: 8,
+          color: photosMsg.startsWith("✅") ? "#0B5C43" : "#B3261E" }}>{photosMsg}</div>}
+      </div>
     </div>);
 
   if (done) return (
@@ -319,6 +493,8 @@ export function JoinDiwanForm({ DC, user, onClose }) {
       <p style={{ fontSize: 13.5, lineHeight: 1.9, color: DC?.text3 || "#6B7A70" }}>
         بطاقتك تظهر في حِرفتي وبجانب إعلانات منطقتك بعد اعتماد الإدارة.
       </p>
+      {photosWarn && <p style={{ fontSize: 13, lineHeight: 1.9, fontWeight: 800,
+        color: "#92400E" }}>{photosWarn}</p>}
       {onClose && <button onClick={onClose} style={{ border: "none", borderRadius: 9, padding: "10px 24px",
         cursor: "pointer", fontFamily: "inherit", fontSize: 13.5, fontWeight: 800, color: "#fff",
         background: DC?.primaryStrong || "#0B5C43" }}>إغلاق</button>}
@@ -392,10 +568,16 @@ export function JoinDiwanForm({ DC, user, onClose }) {
           onChange={e => set("description", e.target.value)}
           placeholder="ماذا تعمل، وأين، وما يميزك؟" />)}
       <div>
+        <label style={label}>📷 صور شغلك</label>
+        <WorkPhotosEditor DC={DC} userId={authUser.id}
+          onChange={(urls, busy) => { setPhotos(urls); setPhotosBusy(busy); }} />
+      </div>
+      <div>
         <label style={label}>معاينة بطاقتك</label>
         <ProfessionalCard DC={DC} clickable={false} p={{ name: accountName || "اسمك هنا",
           specialties: f.specialties, city: f.city, district: f.district,
-          phone, whatsapp: phone, tagline: f.tagline, description: f.description }} />
+          phone, whatsapp: phone, tagline: f.tagline, description: f.description,
+          photos }} />
       </div>
       {error && <div style={{ fontSize: 13, fontWeight: 800, color: "#B3261E",
         background: dark ? "rgba(179,38,30,.14)" : "#FDECEA", borderRadius: 12,
@@ -406,7 +588,7 @@ export function JoinDiwanForm({ DC, user, onClose }) {
           fontFamily: "inherit", fontSize: 14, fontWeight: 800, color: "#fff",
           opacity: busy ? .6 : 1, background: DC?.primaryStrong || "#0B5C43",
           transition: "all 0.2s" }}>
-          {busy ? "جارٍ الإرسال…" : "أرسل طلب الانضمام"}
+          {busy ? "جارٍ الإرسال…" : photosBusy ? "جارٍ رفع الصور…" : "أرسل طلب الانضمام"}
         </button>
         {onClose && <button onClick={onClose} style={{ border: `1px solid ${DC?.border || "#DCE6DF"}`,
           borderRadius: 9, padding: "12px 20px", cursor: "pointer", fontFamily: "inherit",
