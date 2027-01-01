@@ -2,7 +2,9 @@ import React from "react";
 import { adminDelete, adminGet, adminPatch, adminPost } from "../services/adminApi.js";
 import { fetchLocationsAdminData } from "../services/locationsAdminService.js";
 import {
-  SPECIALTIES, SPEC_ICON, cleanSpecialties,
+  SPECIALTIES, SPEC_ICON, OTHER_SPECIALTY, cleanCustomSpecialty,
+  customSpecialtyOf, proSpecialties, specIcon, specialtiesForForm,
+  encodeCustomInSpecialties,
 } from "../../shared/services/professionalSpecialties.js";
 import {
   proGallery, galleryPayload, galleryPayloadLegacy,
@@ -71,8 +73,8 @@ function Pattern({ d }) {
   if (d.pattern === "corner") return <div style={{...base,inset:"auto",insetInlineEnd:0,top:0,width:d.decoSize,height:d.decoSize,background:`linear-gradient(225deg, ${c}66, transparent 70%)`,borderEndStartRadius:"100%"}}/>;
   return null;
 }
-const COLUMNS = "id,user_id,name,specialties,city,district,city_id,district_id,village_id,phone,whatsapp,description,tagline,experience_years,card_theme,card_seed,photo_url,photos,card_photo_url,gallery,status,source,created_at,updated_at";
-const blank = () => ({ name:"", specialties:[], city:"", district:"", city_id:"", district_id:"", village_id:"",
+const COLUMNS = "id,user_id,name,specialties,custom_specialty,city,district,city_id,district_id,village_id,phone,whatsapp,description,tagline,experience_years,card_theme,card_seed,photo_url,photos,card_photo_url,gallery,status,source,created_at,updated_at";
+const blank = () => ({ name:"", specialties:[], custom_specialty:"", city:"", district:"", city_id:"", district_id:"", village_id:"",
   phone:"", whatsapp:"", description:"", tagline:"", experience_years:"", card_theme:"emerald", card_seed:null,
   photo_url:"", gallery:[], status:"pending", source:"admin", user_id:"" });
 const norm = v => String(v ?? "").replace(/[ً-ٰٟ]/g,"").replace(/ة/g,"ه").replace(/ى/g,"ي").trim().toLowerCase();
@@ -81,7 +83,7 @@ const initials = n => String(n||"؟").trim().split(/\s+/).slice(0,2).map(w=>w[0]
 // كرت العمل: يتولد من الحقول، نفس الشكل بالمعاينة والقائمة والتنزيل.
 export function ProfessionalCard({ p, compact=false }) {
   const t = designOf(p);
-  const specs = cleanSpecialties(p.specialties);
+  const specs = proSpecialties(p);
   const place = [p.district, p.city].filter(Boolean).join("، ");
   return <div dir="rtl" style={{ position:"relative", overflow:"hidden", borderRadius:t.radius, background:t.bg, color:t.fg, fontFamily:t.font,
     padding: compact?14:20, boxShadow:"0 12px 32px rgba(0,0,0,.28)", aspectRatio:"1.75", display:"flex", flexDirection:"column", justifyContent:"space-between" }}>
@@ -95,7 +97,7 @@ export function ProfessionalCard({ p, compact=false }) {
       <div style={{ minWidth:0 }}>
         <div style={{ fontSize:compact?17:23, fontWeight:t.nameWeight, letterSpacing:t.letterSpacing, lineHeight:1.25, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{p.name || "اسم المهني"}</div>
         <div style={{ fontSize:compact?12:14, color:t.accent, fontWeight:800 }}>
-          {specs.length ? specs.map(s=>`${SPEC_ICON[s]||"🔧"} ${s}`).join(" · ") : "الاختصاص"}</div>
+          {specs.length ? specs.map(s=>`${specIcon(s)} ${s}`).join(" · ") : "الاختصاص"}</div>
         {p.tagline && <div style={{ fontSize:compact?11:13, opacity:.92, marginTop:2 }}>{p.tagline}</div>}
       </div>
       <div style={{ marginInlineStart:"auto", textAlign:"center", fontSize:compact?10:11, fontWeight:900, lineHeight:1.5 }}>
@@ -126,7 +128,7 @@ function downloadCard(p) {
   x.direction="rtl"; x.textAlign="right"; x.fillStyle=t.fg;
   x.font="900 64px system-ui, sans-serif"; x.fillText(p.name||"", 980, 150);
   x.fillStyle=t.accent; x.font="800 40px system-ui, sans-serif";
-  x.fillText(cleanSpecialties(p.specialties).join(" · "), 980, 215);
+  x.fillText(proSpecialties(p).join(" · "), 980, 215);
   if (p.tagline) { x.fillStyle="rgba(255,255,255,.92)"; x.font="400 34px system-ui, sans-serif"; x.fillText(p.tagline, 980, 270); }
   x.fillStyle=t.fg; x.font="800 36px system-ui, sans-serif";
   const place=[p.district,p.city].filter(Boolean).join("، ");
@@ -153,10 +155,10 @@ export default function AdminProfessionalsPage({ DC }) {
   const btn=p=>({border:p?"none":`1px solid ${border}`,borderRadius:10,padding:"9px 14px",fontFamily:"inherit",fontSize:13,fontWeight:900,cursor:"pointer",background:p?"#0F766E":bg,color:p?"#fff":text});
   const load=React.useCallback(async()=>{setLoading(true);setError("");
     try{let d;try{d=await adminGet(`/rest/v1/professionals?select=${COLUMNS}&order=created_at.desc&limit=5000`,null);}
-      catch(e){ if(!/gallery|photos|card_photo_url|column|schema cache/i.test(e?.message||"")) throw e;
-        try{d=await adminGet(`/rest/v1/professionals?select=${COLUMNS.replace(",gallery","")}&order=created_at.desc&limit=5000`,null);}
+      catch(e){ if(!/gallery|photos|card_photo_url|custom_specialty|column|schema cache/i.test(e?.message||"")) throw e;
+        try{d=await adminGet(`/rest/v1/professionals?select=${COLUMNS.replace(",gallery","").replace(",custom_specialty","")}&order=created_at.desc&limit=5000`,null);}
         catch(e2){ if(!/photos|card_photo_url|column|schema cache/i.test(e2?.message||"")) throw e2;
-          d=await adminGet(`/rest/v1/professionals?select=${COLUMNS.replace(",gallery","").replace(",photos","").replace(",card_photo_url","")}&order=created_at.desc&limit=5000`,null); } }
+          d=await adminGet(`/rest/v1/professionals?select=${COLUMNS.replace(",gallery","").replace(",custom_specialty","").replace(",photos","").replace(",card_photo_url","")}&order=created_at.desc&limit=5000`,null); } }
       if(!Array.isArray(d)) throw new Error("لم يرجع الجدول بيانات"); setRows(d);}
     catch(e){setError(/professionals|schema cache|does not exist|PGRST205|column/i.test(e?.message||"")
       ? "جدول professionals أو أعمدة الكرت غير موجودة بعد — نفّذ SQL المهنيين المحدّث من صفحة SQL ثم حدّث." : (e?.message||"تعذر التحميل"));}
@@ -167,8 +169,10 @@ export default function AdminProfessionalsPage({ DC }) {
       .then(d=>Array.isArray(d)&&setAccounts(d)).catch(()=>{});
   },[load]);
   const cityNames=React.useMemo(()=>[...new Set(rows.map(r=>r.city).filter(Boolean))].sort(),[rows]);
-  const visible=rows.filter(r=>(spec==="all"||(r.specialties||[]).includes(spec))&&(cityF==="all"||r.city===cityF)
-    &&(status==="all"||r.status===status)&&(!query.trim()||norm(`${r.name} ${r.city} ${r.district} ${r.phone} ${(r.specialties||[]).join(" ")}`).includes(norm(query))));
+  const visible=rows.filter(r=>(spec==="all"||(r.specialties||[]).some(s=>s===spec
+      ||(spec===OTHER_SPECIALTY&&String(s).startsWith(OTHER_SPECIALTY+":"))))
+    &&(cityF==="all"||r.city===cityF)
+    &&(status==="all"||r.status===status)&&(!query.trim()||norm(`${r.name} ${r.city} ${r.district} ${r.phone} ${proSpecialties(r).join(" ")}`).includes(norm(query))));
   const set=(k,v)=>setEditing(f=>({...f,[k]:v}));
   const toggleSpec=s=>setEditing(f=>({...f,specialties:f.specialties.includes(s)?f.specialties.filter(x=>x!==s):[...f.specialties,s]}));
   const linkedAccount = editing?.user_id ? accounts.find(a=>String(a.id)===String(editing.user_id)) : null;
@@ -187,9 +191,11 @@ export default function AdminProfessionalsPage({ DC }) {
     const name=(linkedAccount?linkedAccount.name:f.name).trim();
     if(!name) throw new Error("الاسم لازم");
     if(!f.specialties.length) throw new Error("اختر اختصاصاً واحداً على الأقل");
+    const custom=cleanCustomSpecialty(f.custom_specialty);
+    if(f.specialties.includes(OTHER_SPECIALTY)&&!custom) throw new Error("اكتب حرفته");
     if(!f.city_id) throw new Error("اختر المدينة من قاعدة البيانات");
     const phone=f.phone.replace(/\D/g,""); if(phone && !/^09\d{8}$/.test(phone)) throw new Error("الهاتف بصيغة 09xxxxxxxx");
-    const payload={name,specialties:f.specialties,city:f.city,district:f.district||null,
+    const payload={name,specialties:f.specialties,custom_specialty:f.specialties.includes(OTHER_SPECIALTY)?custom:null,city:f.city,district:f.district||null,
       city_id:Number(f.city_id),district_id:f.district_id?Number(f.district_id):null,
       village_id:f.village_id?Number(f.village_id):null,
       phone:phone||null,whatsapp:f.whatsapp.replace(/\D/g,"")||phone||null,
@@ -201,11 +207,14 @@ export default function AdminProfessionalsPage({ DC }) {
     const doSave=pl=>f.id?adminPatch(`/rest/v1/professionals?id=eq.${f.id}`,pl,{prefer:"return=representation",responseType:"json"})
       :adminPost("/rest/v1/professionals",pl,{prefer:"return=representation"});
     let saved; try{saved=await doSave(payload);}
-    catch(e){ if(!/gallery|photos|card_photo_url|column|schema cache/i.test(e?.message||"")) throw e;
-      // عمود gallery غير مفعّل بعد: القائمة نفسها على العمودين القديمين.
-      try{ const {gallery:_drop,...legacy}=payload; saved=await doSave(legacy); }
+    catch(e){ if(!/gallery|photos|card_photo_url|custom_specialty|column|schema cache/i.test(e?.message||"")) throw e;
+      // عمود gallery أو custom_specialty غير مفعّل بعد: الصور على
+      // العمودين القديمين والحرفة المكتوبة داخل specialties.
+      try{ const {gallery:_drop,custom_specialty:_cs,...legacy0}=payload;
+        saved=await doSave({...legacy0,specialties:encodeCustomInSpecialties(legacy0.specialties,custom)}); }
       catch(e2){ if(!/photos|card_photo_url|column|schema cache/i.test(e2?.message||"")) throw e2;
-        const {gallery:_g,photos:_p,card_photo_url:_c,...rest}=payload; saved=await doSave(rest);
+        const {gallery:_g,photos:_p,card_photo_url:_c,custom_specialty:_cs2,...rest0}=payload;
+        saved=await doSave({...rest0,specialties:encodeCustomInSpecialties(rest0.specialties,custom)});
         setNotice("⚠️ حُفظ الكرت بلا صور — أعمدة الصور غير مفعّلة بعد (SQL)."); } }
     const row=Array.isArray(saved)?saved[0]:saved; if(!row?.id) throw new Error("لم يؤكد الخادم الحفظ");
     setRows(rs=>f.id?rs.map(r=>r.id===row.id?row:r):[row,...rs]); setEditing(null);
@@ -314,8 +323,13 @@ export default function AdminProfessionalsPage({ DC }) {
             {field("المصدر",<select value={editing.source} onChange={e=>set("source",e.target.value)} style={{...input,marginTop:4}}>{Object.entries(SOURCE).map(([v,t])=><option key={v} value={v}>{t}</option>)}</select>)}
           </div>
           <div style={{...label,marginTop:12}}>الاختصاصات *</div>
-          <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:6}}>{SPECIALTIES.map(s=>
-            <button key={s} onClick={()=>toggleSpec(s)} style={{border:`1px solid ${border}`,borderRadius:999,padding:"6px 12px",fontFamily:"inherit",fontSize:12,fontWeight:800,cursor:"pointer",background:editing.specialties.includes(s)?"#0F766E":bg,color:editing.specialties.includes(s)?"#fff":text}}>{SPEC_ICON[s]} {s}</button>)}</div>
+          <div style={{display:"flex",gap:6,flexWrap:"nowrap",overflowX:"auto",paddingBottom:4,scrollbarWidth:"none",marginTop:6}}>{SPECIALTIES.map(s=>
+            <button key={s} onClick={()=>toggleSpec(s)} style={{border:`1px solid ${border}`,borderRadius:999,padding:"6px 12px",fontFamily:"inherit",fontSize:12,fontWeight:800,cursor:"pointer",flexShrink:0,whiteSpace:"nowrap",background:editing.specialties.includes(s)?"#0F766E":bg,color:editing.specialties.includes(s)?"#fff":text}}>{SPEC_ICON[s]} {s}</button>)}</div>
+          {editing.specialties.includes(OTHER_SPECIALTY)&&
+            <input value={editing.custom_specialty??""} maxLength={60}
+              onChange={e=>set("custom_specialty",e.target.value)}
+              placeholder="اكتب حرفته — مثال: حداد أبواب، عزل أسطح"
+              style={{...input,marginTop:8}}/>}
           {(editing.gallery||[]).length>0&&<div style={{marginTop:10}}>
             <div style={label}>📷 صوره ({(editing.gallery||[]).length}) — الأولى الواجهة، و✕ يحذف وتُحفظ مع الكرت</div>
             <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:6}}>
@@ -354,7 +368,7 @@ export default function AdminProfessionalsPage({ DC }) {
         <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}>
           <div style={{flex:"1 1 220px"}}><b>{r.name}</b> <span style={{fontSize:12}}>{STATUS[r.status]||r.status}</span>
             {r.status==="pending"&&r.source==="self"&&<span style={{fontSize:11,fontWeight:900,background:"#FEF3C7",color:"#92400E",borderRadius:999,padding:"2px 9px",marginInlineStart:6}}>🆕 طلب انضمام جديد</span>}
-            <div style={{fontSize:12,color:muted,marginTop:3}}>{cleanSpecialties(r.specialties).join(" · ")} — {r.city}{r.district?` / ${r.district}`:""}{r.phone?` — ${r.phone}`:""} — {SOURCE[r.source]||r.source}{r.user_id?" — 👤 مرتبط بحساب":""}</div>
+            <div style={{fontSize:12,color:muted,marginTop:3}}>{proSpecialties(r).join(" · ")} — {r.city}{r.district?` / ${r.district}`:""}{r.phone?` — ${r.phone}`:""} — {SOURCE[r.source]||r.source}{r.user_id?" — 👤 مرتبط بحساب":""}</div>
             {r.description&&<div style={{fontSize:12,marginTop:3}}>{r.description}</div>}
             {proGallery(r).length>0&&<div style={{fontSize:12,marginTop:3}}>📷 صوره: {proGallery(r).length}{proGallery(r).some(x=>x.card)?" · 🪪 كرته بينها":""}</div>}
             {photoThumbs(r,true)}</div>
@@ -368,7 +382,7 @@ export default function AdminProfessionalsPage({ DC }) {
           </>}
           <button style={btn(false)} onClick={()=>setPreviewId(previewId===r.id?null:r.id)}>🪪 الكرت</button>
           <button style={btn(false)} onClick={()=>downloadCard(r)}>⬇️</button>
-          <button style={btn(false)} onClick={()=>{setEditing({...blank(),...r,specialties:cleanSpecialties(r.specialties),district:r.district||"",phone:r.phone||"",whatsapp:r.whatsapp||"",
+          <button style={btn(false)} onClick={()=>{setEditing({...blank(),...r,specialties:specialtiesForForm(r),custom_specialty:customSpecialtyOf(r),district:r.district||"",phone:r.phone||"",whatsapp:r.whatsapp||"",
             description:r.description||"",tagline:r.tagline||"",experience_years:r.experience_years??"",card_theme:r.card_theme||"emerald",card_seed:r.card_seed??null,
             photo_url:r.photo_url||"",gallery:proGallery(r),user_id:r.user_id||"",city_id:r.city_id??"",district_id:r.district_id??"",village_id:r.village_id??""});setAcctQ("");}}>✏️</button>
           <button style={btn(false)} onClick={()=>remove(r)}>🗑️</button>
