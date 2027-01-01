@@ -6,7 +6,7 @@ import {
   PRO, fetchProfessional, intlNumber, waLink, proGallery,
 } from "../components/ProfessionalsDiwan.jsx";
 import {
-  SPEC_ICON, cleanSpecialties,
+  proSpecialties, specIcon,
 } from "../../shared/services/professionalSpecialties.js";
 import { ImageGallery } from "../../shared/components/common/ImageGallery.jsx";
 
@@ -62,7 +62,7 @@ export default function ProfessionalDetailPage({ DC }) {
       </div>
     </div>);
 
-  const specs = cleanSpecialties(p.specialties);
+  const specs = proSpecialties(p);
   const place = [p.district, p.city].filter(Boolean).join(" — ");
   const pro = DC.isDark ? PRO.darkMain : PRO.main;
   const proSoft = DC.isDark ? PRO.darkSoft : PRO.soft;
@@ -75,7 +75,7 @@ export default function ProfessionalDetailPage({ DC }) {
   const cardImages = gallery.filter(x => x.card).map(x => x.url);
   const rows = [
     ["الاسم", p.name],
-    ["الاختصاصات", specs.map(s => `${SPEC_ICON[s] || "🛠️"} ${s}`).join(" · ") || "حرفة"],
+    ["الاختصاصات", specs.map(s => `${specIcon(s)} ${s}`).join(" · ") || "حرفة"],
     ["المدينة", p.city],
     ["المنطقة / الحي", p.district],
     ["الشعار", p.tagline],
@@ -114,7 +114,7 @@ export default function ProfessionalDetailPage({ DC }) {
             <div style={{ ...DS.heroFallback,
               background: `linear-gradient(135deg,${PRO.main},#4A1226)`,
               flexDirection: "column", gap: 8, color: "#fff" }}>
-              <span style={{ fontSize: 76 }}>{SPEC_ICON[specs[0]] || "🛠️"}</span>
+              <span style={{ fontSize: 76 }}>{specs[0] ? specIcon(specs[0]) : "🛠️"}</span>
               <span style={{ fontSize: 30, fontWeight: 900 }}>{initials(p.name)}</span>
               <span style={{ fontSize: 14, fontWeight: 800, opacity: .9 }}>{p.name}</span>
             </div>)}
