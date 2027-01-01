@@ -39,17 +39,42 @@ export const waLink = (p, quote = false) => {
     : `السلام عليكم ${p.name}، رأيت بطاقتك في ديوان الحرفة بطابو أخضر (${specs} — ${place}) وأود الاستفسار عن خدمتك.`;
   return `https://wa.me/${waNumber(p)}?text=${encodeURIComponent(msg)}`;
 };
+export const quoteLink = (p, { work, city, note } = {}) => {
+  const msg = `السلام عليكم ${p.name}، أطلب عرض سعر من ديوان الحرفة:\n` +
+    `• نوع العمل: ${work || (p.specialties || []).join("، ")}\n` +
+    `• المدينة: ${city || p.city || ""}` +
+    (note ? `\n• ملاحظة: ${note}` : "") +
+    `\nهل يمكنك إرسال التفاصيل والتكلفة التقريبية؟`;
+  return `https://wa.me/${waNumber(p)}?text=${encodeURIComponent(msg)}`;
+};
 const initials = n => String(n || "؟").trim().split(/\s+/).slice(0, 2).map(w => w[0]).join("");
 
 // نجمة ثمانية — ختم الديوان.
-export function SealStar({ size = 54, color = GOLD2, inner = GREEN }) {
+// حركات الديوان: CSS فقط، تُحقن مرة واحدة.
+export function DiwanStyles() {
+  return <style>{`
+    @keyframes diwan-spin { to { transform: rotate(360deg); } }
+    @keyframes diwan-spin-rev { to { transform: rotate(-360deg); } }
+    @keyframes diwan-marquee { from { transform: translateX(0); } to { transform: translateX(50%); } }
+    @keyframes diwan-pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(231,198,90,.55); } 50% { box-shadow: 0 0 0 9px rgba(231,198,90,0); } }
+    @keyframes diwan-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+    .diwan-card-in { animation: diwan-rise .55s ease both; }
+    @media (prefers-reduced-motion: reduce) {
+      .diwan-anim, .diwan-anim * { animation: none !important; transition: none !important; }
+    }`}</style>;
+}
+
+export function SealStar({ size = 54, color = GOLD2, inner = GREEN, spin = 0, turn = null }) {
   const pts = [];
   for (let i = 0; i < 16; i++) {
     const r = i % 2 ? 34 : 48, a = (Math.PI / 8) * i - Math.PI / 2;
     pts.push(`${50 + r * Math.cos(a)},${50 + r * Math.sin(a)}`);
   }
   return (
-    <svg width={size} height={size} viewBox="0 0 100 100" aria-hidden="true" style={{ flexShrink: 0 }}>
+    <svg width={size} height={size} viewBox="0 0 100 100" aria-hidden="true" style={{ flexShrink: 0,
+      transition: "transform .8s cubic-bezier(.34,1.4,.4,1)",
+      transform: turn !== null ? `rotate(${turn}deg)` : undefined,
+      animation: spin ? `diwan-spin ${spin}s linear infinite` : undefined }}>
       <polygon points={pts.join(" ")} fill="none" stroke={color} strokeWidth="3" />
       <circle cx="50" cy="50" r="27" fill={inner} stroke={color} strokeWidth="2" />
       <text x="50" y="59" textAnchor="middle" fontSize="24" fontWeight="900" fill={color}>ح</text>
@@ -71,62 +96,181 @@ export const mashrabiya = {
 export function ProfessionalSealCard({ p, DC, compact = false }) {
   const dark = DC?.isDark;
   const specs = p.specialties || [];
+  const [flipped, setFlipped] = useState(false);
+  const [work, setWork] = useState(specs[0] || "");
+  const [qCity, setQCity] = useState(p.city || "");
+  const [note, setNote] = useState("");
   const place = [p.district, p.city].filter(Boolean).join("، ");
   const btn = (bg, color) => ({
-    flex: 1, textAlign: "center", textDecoration: "none", borderRadius: 12,
-    padding: compact ? "8px 4px" : "10px 6px", fontSize: compact ? 12 : 13,
-    fontWeight: 900, background: bg, color, fontFamily: "inherit",
+    flex: 1, textAlign: "center", textDecoration: "none", border: "none", cursor: "pointer",
+    borderRadius: 12, padding: compact ? "8px 4px" : "10px 6px",
+    fontSize: compact ? 12 : 13, fontWeight: 900, background: bg, color, fontFamily: "inherit",
   });
+  const face = {
+    gridArea: "1 / 1", backfaceVisibility: "hidden", WebkitBackfaceVisibility: "hidden",
+    position: "relative", overflow: "hidden", borderRadius: 22,
+    background: dark ? "#122019" : "#FFFDF6", color: DC?.text || "#17251D",
+    border: `1px solid ${dark ? "rgba(231,198,90,.35)" : "rgba(201,162,39,.45)"}`,
+    boxShadow: "0 14px 34px rgba(6,57,43,.16)", padding: compact ? 14 : 18,
+  };
+  const qInput = { width: "100%", boxSizing: "border-box", borderRadius: 11, padding: "9px 11px",
+    border: "1px solid rgba(201,162,39,.55)", fontFamily: "inherit", fontSize: 13.5, outline: "none",
+    background: dark ? "#0D1712" : "#FFFDF6", color: DC?.text || "#17251D" };
   return (
-    <article dir="rtl" style={{
-      position: "relative", overflow: "hidden", borderRadius: 22,
-      background: dark ? "#122019" : "#FFFDF6", color: DC?.text || "#17251D",
-      border: `1px solid ${dark ? "rgba(231,198,90,.35)" : "rgba(201,162,39,.45)"}`,
-      boxShadow: "0 14px 34px rgba(6,57,43,.16)", padding: compact ? 14 : 18,
-    }}>
-      <div style={{ position: "absolute", insetInlineStart: 0, top: 0, bottom: 0, width: 5,
-        background: `linear-gradient(${GOLD2}, ${GOLD}, ${GREEN2})` }} />
-      <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
-        {/* صورة بقوس مشربية */}
-        <div style={{ position: "relative", flexShrink: 0 }}>
-          {p.photo_url
-            ? <img src={p.photo_url} alt={p.name} loading="lazy" style={{
-                width: compact ? 58 : 72, height: compact ? 72 : 88, objectFit: "cover",
-                borderRadius: "999px 999px 14px 14px", border: `2px solid ${GOLD}` }} />
-            : <div style={{
-                width: compact ? 58 : 72, height: compact ? 72 : 88, ...mashrabiya,
-                borderRadius: "999px 999px 14px 14px", border: `2px solid ${GOLD}`,
-                display: "flex", alignItems: "center", justifyContent: "center",
-                color: GOLD2, fontSize: compact ? 20 : 25, fontWeight: 900 }}>{initials(p.name)}</div>}
-          <div style={{ position: "absolute", bottom: -8, insetInlineEnd: -8 }}>
-            <SealStar size={compact ? 26 : 32} />
+    <article dir="rtl" className="diwan-card-in diwan-anim" style={{ perspective: 1200 }}>
+      <div style={{ display: "grid", transformStyle: "preserve-3d",
+        transition: "transform .7s cubic-bezier(.3,1.2,.35,1)",
+        transform: flipped ? "rotateY(180deg)" : "none" }}>
+        {/* الوجه: ختم الحرفة */}
+        <div style={face} aria-hidden={flipped}>
+          <div style={{ position: "absolute", insetInlineStart: 0, top: 0, bottom: 0, width: 5,
+            background: `linear-gradient(${GOLD2}, ${GOLD}, ${GREEN2})` }} />
+          <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
+            <div style={{ position: "relative", flexShrink: 0 }}>
+              {p.photo_url
+                ? <img src={p.photo_url} alt={p.name} loading="lazy" style={{
+                    width: compact ? 58 : 72, height: compact ? 72 : 88, objectFit: "cover",
+                    borderRadius: "999px 999px 14px 14px", border: `2px solid ${GOLD}` }} />
+                : <div style={{
+                    width: compact ? 58 : 72, height: compact ? 72 : 88, ...mashrabiya,
+                    borderRadius: "999px 999px 14px 14px", border: `2px solid ${GOLD}`,
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    color: GOLD2, fontSize: compact ? 20 : 25, fontWeight: 900 }}>{initials(p.name)}</div>}
+              <div style={{ position: "absolute", bottom: -8, insetInlineEnd: -8 }}>
+                <SealStar size={compact ? 26 : 32} spin={24} />
+              </div>
+            </div>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <h3 style={{ margin: 0, fontSize: compact ? 17 : 20, fontWeight: 900, lineHeight: 1.3 }}>{p.name}</h3>
+              <div style={{ color: dark ? GOLD2 : "#8A6D14", fontWeight: 900, fontSize: compact ? 12 : 13, marginTop: 2 }}>
+                {specs.map(s => `${SPEC_ICON[s] || "🔧"} ${s}`).join(" · ")}
+              </div>
+              {p.tagline && <div style={{ fontSize: compact ? 12 : 13, opacity: .85, marginTop: 3 }}>«{p.tagline}»</div>}
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                {place && <span style={{ background: dark ? "rgba(231,198,90,.14)" : CREAM, borderRadius: 999,
+                  padding: "3px 10px", fontSize: 11.5, fontWeight: 800 }}>📍 {place}</span>}
+                {Number(p.experience_years) > 0 && <span style={{ background: dark ? "rgba(231,198,90,.14)" : CREAM,
+                  borderRadius: 999, padding: "3px 10px", fontSize: 11.5, fontWeight: 800 }}>
+                  ⭐ خبرة {p.experience_years} سنة</span>}
+              </div>
+            </div>
+          </div>
+          {!compact && p.description && (
+            <p style={{ fontSize: 13, lineHeight: 1.8, opacity: .88, margin: "12px 0 0" }}>{p.description}</p>)}
+          <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+            {p.phone && <a href={`tel:${p.phone}`} style={btn(GREEN2, "#fff")}>📞 اتصال</a>}
+            {(p.whatsapp || p.phone) && <a href={waLink(p)} target="_blank" rel="noreferrer"
+              style={btn("#1FA855", "#fff")}>💬 واتساب</a>}
+            {(p.whatsapp || p.phone) && (
+              <button onClick={() => setFlipped(true)}
+                style={{ ...btn(`linear-gradient(135deg,${GOLD2},${GOLD})`, GREEN),
+                  animation: "diwan-pulse 2.6s ease-in-out infinite" }}>
+                🧾 عرض سعر ⟳</button>)}
           </div>
         </div>
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <h3 style={{ margin: 0, fontSize: compact ? 17 : 20, fontWeight: 900, lineHeight: 1.3 }}>{p.name}</h3>
-          <div style={{ color: dark ? GOLD2 : "#8A6D14", fontWeight: 900, fontSize: compact ? 12 : 13, marginTop: 2 }}>
-            {specs.map(s => `${SPEC_ICON[s] || "🔧"} ${s}`).join(" · ")}
+        {/* الخلف: طلب عرض سعر سريع */}
+        <div style={{ ...face, transform: "rotateY(180deg)", ...mashrabiya, color: "#fff" }}
+          aria-hidden={!flipped}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
+            <SealStar size={38} />
+            <div>
+              <div style={{ fontSize: 16, fontWeight: 900 }}>اطلب عرض سعر من {p.name}</div>
+              <div style={{ fontSize: 12, color: GOLD2, fontWeight: 800 }}>ثلاث لمسات وتصل رسالتك واتساب جاهزة</div>
+            </div>
           </div>
-          {p.tagline && <div style={{ fontSize: compact ? 12 : 13, opacity: .85, marginTop: 3 }}>«{p.tagline}»</div>}
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-            {place && <span style={{ background: dark ? "rgba(231,198,90,.14)" : CREAM, borderRadius: 999,
-              padding: "3px 10px", fontSize: 11.5, fontWeight: 800 }}>📍 {place}</span>}
-            {Number(p.experience_years) > 0 && <span style={{ background: dark ? "rgba(231,198,90,.14)" : CREAM,
-              borderRadius: 999, padding: "3px 10px", fontSize: 11.5, fontWeight: 800 }}>
-              ⭐ خبرة {p.experience_years} سنة</span>}
+          <div style={{ display: "grid", gap: 9 }}>
+            <select style={qInput} value={work} onChange={e => setWork(e.target.value)} aria-label="نوع العمل">
+              {(specs.length ? specs : SPECIALTIES).map(s =>
+                <option key={s} value={s}>{SPEC_ICON[s] || "🔧"} {s}</option>)}
+            </select>
+            <input style={qInput} value={qCity} onChange={e => setQCity(e.target.value)}
+              placeholder="مدينتك / حيّك" aria-label="المدينة" />
+            <input style={qInput} value={note} onChange={e => setNote(e.target.value)}
+              placeholder="ملاحظة سريعة (اختياري): مثال شقة 3 غرف" aria-label="ملاحظة" />
+          </div>
+          <div style={{ display: "flex", gap: 8, marginTop: 13 }}>
+            <a href={quoteLink(p, { work, city: qCity, note })} target="_blank" rel="noreferrer"
+              style={btn("#1FA855", "#fff")}>💬 أرسل واتساب</a>
+            <button onClick={() => setFlipped(false)}
+              style={btn("rgba(231,198,90,.18)", GOLD2)}>⟲ رجوع للبطاقة</button>
           </div>
         </div>
-      </div>
-      {!compact && p.description && (
-        <p style={{ fontSize: 13, lineHeight: 1.8, opacity: .88, margin: "12px 0 0" }}>{p.description}</p>)}
-      <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
-        {p.phone && <a href={`tel:${p.phone}`} style={btn(GREEN2, "#fff")}>📞 اتصال</a>}
-        {(p.whatsapp || p.phone) && <a href={waLink(p)} target="_blank" rel="noreferrer"
-          style={btn("#1FA855", "#fff")}>💬 واتساب</a>}
-        {!compact && (p.whatsapp || p.phone) && <a href={waLink(p, true)} target="_blank" rel="noreferrer"
-          style={btn(`linear-gradient(135deg,${GOLD2},${GOLD})`, GREEN)}>🧾 عرض سعر</a>}
       </div>
     </article>
+  );
+}
+
+// عجلة الحرفة: اختصاصات كأقمار حول ختم دوّار، اختيار يفلتر فوراً.
+export function CraftWheel({ spec, onSelect, DC }) {
+  const items = ["all", ...SPECIALTIES];
+  const idx = Math.max(0, items.indexOf(spec));
+  const size = 292, R = 118, center = size / 2;
+  const dark = DC?.isDark;
+  return (
+    <div dir="rtl" className="diwan-anim" style={{ display: "flex", flexDirection: "column",
+      alignItems: "center", padding: "6px 0 2px" }}>
+      <div style={{ position: "relative", width: size, height: size, maxWidth: "92vw" }}>
+        <div style={{ position: "absolute", inset: 14, borderRadius: "50%",
+          border: `1.5px dashed ${dark ? "rgba(231,198,90,.45)" : "rgba(201,162,39,.65)"}`,
+          animation: "diwan-spin 70s linear infinite" }} />
+        <div style={{ position: "absolute", inset: 44, borderRadius: "50%",
+          border: `1px solid ${dark ? "rgba(231,198,90,.22)" : "rgba(201,162,39,.35)"}`,
+          animation: "diwan-spin-rev 90s linear infinite" }} />
+        <div style={{ position: "absolute", left: "50%", top: "50%",
+          transform: "translate(-50%,-50%)", textAlign: "center", width: 132 }}>
+          <div style={{ display: "flex", justifyContent: "center" }}>
+            <SealStar size={74} turn={idx * (360 / items.length)} />
+          </div>
+          <div style={{ fontSize: 15, fontWeight: 900, marginTop: 4, color: DC?.text || "#17251D" }}>
+            {spec === "all" ? "كل الحرف" : `${SPEC_ICON[spec] || ""} ${spec}`}
+          </div>
+          <div style={{ fontSize: 11, opacity: .7, fontWeight: 800 }}>أدر العجلة واختر حرفتك</div>
+        </div>
+        {items.map((s, i) => {
+          const a = (2 * Math.PI * i) / items.length - Math.PI / 2;
+          const x = center + R * Math.cos(a), y = center + R * Math.sin(a);
+          const active = s === spec;
+          return (
+            <button key={s} onClick={() => onSelect(s)} title={s === "all" ? "كل الحرف" : s}
+              aria-label={s === "all" ? "كل الحرف" : s} style={{
+                position: "absolute", left: x, top: y, width: active ? 58 : 48, height: active ? 58 : 48,
+                transform: "translate(-50%,-50%)", borderRadius: "50%", cursor: "pointer",
+                border: `2px solid ${active ? GOLD : (dark ? "rgba(231,198,90,.4)" : "rgba(201,162,39,.55)")}`,
+                background: active ? `linear-gradient(135deg,${GREEN2},${GREEN})`
+                  : (dark ? "#122019" : "#FFFDF6"),
+                color: active ? GOLD2 : (DC?.text || "#17251D"), fontFamily: "inherit",
+                display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
+                gap: 0, lineHeight: 1.05, padding: 2,
+                transition: "all .35s cubic-bezier(.34,1.5,.4,1)",
+                boxShadow: active ? "0 10px 24px rgba(6,57,43,.4)" : "0 4px 12px rgba(6,57,43,.14)",
+                animation: active ? "diwan-pulse 2.6s ease-in-out infinite" : undefined, zIndex: active ? 2 : 1 }}>
+              <span style={{ fontSize: active ? 19 : 16 }}>{s === "all" ? "✦" : SPEC_ICON[s]}</span>
+              <span style={{ fontSize: 7.5, fontWeight: 900, maxWidth: 52, overflow: "hidden",
+                textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {s === "all" ? "الكل" : s.split(" ")[0]}</span>
+            </button>);
+        })}
+      </div>
+    </div>
+  );
+}
+
+// شريط حرف متحرك في الترويسة.
+export function CraftsMarquee() {
+  const row = [...SPECIALTIES, ...SPECIALTIES];
+  return (
+    <div dir="rtl" className="diwan-anim" style={{ overflow: "hidden", marginTop: 16,
+      borderTop: "1px solid rgba(231,198,90,.35)", borderBottom: "1px solid rgba(231,198,90,.35)",
+      padding: "7px 0", maskImage: "linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)",
+      WebkitMaskImage: "linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)" }}>
+      <div style={{ display: "flex", gap: 26, width: "max-content",
+        animation: "diwan-marquee 36s linear infinite" }}>
+        {row.map((s, i) => (
+          <span key={i} style={{ fontSize: 13, fontWeight: 900, color: GOLD2, whiteSpace: "nowrap" }}>
+            {SPEC_ICON[s]} {s} <span style={{ opacity: .55 }}>✦</span>
+          </span>))}
+      </div>
+    </div>
   );
 }
 
