@@ -9,7 +9,7 @@ import { LoadMoreButton } from "../../shared/components/common/LoadMoreButton.js
 import { AdvertiserTypeFilter } from "../../shared/components/common/AdvertiserTypeFilter.jsx";
 import { searchListings, getAllDistrictNames } from "../services/searchService.js";
 import { getCurrentUserId } from "../services/authService.js";
-import { findSavedSearchByQuery, insertSavedSearch } from "../services/savedSearchService.js";
+import SmartAlertButton from "../components/SmartAlertButton.jsx";
 import { S, mergeStyles } from "../../shared/styles/primitives.js";
 import { trackSearch } from "../../shared/services/metaPixel.js";
 import { trackVisitorSearch } from "../../shared/services/visitorAnalytics.js";
@@ -1096,7 +1096,6 @@ export default function SearchPage({
   const [loadingMore, setLoadingMore] = useState(false);
   const [advertiserType, setAdvertiserType] = useState(cachedSearch?.advertiserType || "all");
   const [notice, setNotice] = useState(null);
-  const [savingSearch, setSavingSearch] = useState(false);
   const [voiceState, setVoiceState] = useState("idle"); // idle|confirm|loading|recording|finishing
   const [voiceStatus, setVoiceStatus] = useState("");
   const [voiceProgress, setVoiceProgress] = useState(null);
@@ -1366,40 +1365,6 @@ export default function SearchPage({
     }
   }
 
-  async function handleSaveSearch() {
-    const text = query.trim();
-    if (!text || savingSearch) return;
-
-    setSavingSearch(true);
-
-    try {
-      const userId = await getCurrentUserId();
-      if (!userId) {
-        showNotice("سجّل الدخول أولاً لحفظ البحث", "error");
-        return;
-      }
-
-      const existing = await findSavedSearchByQuery(userId, text);
-      if (existing) {
-        showNotice("هذا البحث محفوظ مسبقاً", "ok");
-        return;
-      }
-
-      await insertSavedSearch({
-        user_id: userId,
-        query: text,
-        notif: true
-      });
-
-      showNotice("تم حفظ البحث والتنبيه", "ok");
-    } catch (err) {
-      console.error("save search error", err);
-      showNotice("تعذر حفظ البحث", "error");
-    } finally {
-      setSavingSearch(false);
-    }
-  }
-
   const visibleResults = (results || []).slice(0, visibleCount);
   const canLoadMore = Boolean(
     results &&
@@ -1488,7 +1453,17 @@ export default function SearchPage({
               <AdvertiserTypeFilter DC={DC} value={advertiserType} onChange={key => { setAdvertiserType(key); if (query) doSearch(query, { track: false, advertiserType: key }); }} />
               {tags.length > 0 && <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 6 }}>{tags.slice(0, 14).map(t => <span key={t} style={{ background: DC.primarySoft, color: DC.primary, borderRadius: 12, padding: "3px 8px", fontSize: 10, fontWeight: 700 }}>{t}</span>)}</div>}
             </div>
-            {query && <button onClick={handleSaveSearch} disabled={savingSearch} style={sx.s19(DC)}>{savingSearch ? "..." : "🔔 حفظ"}</button>}
+            {query && parsedQuery && <SmartAlertButton compact DC={DC} onNotice={showNotice}
+              criteria={{
+                query: query.trim(),
+                city: parsedQuery.city,
+                district: parsedQuery.district,
+                operation_type: ["sell", "rent"].includes(parsedQuery.listingType) ? parsedQuery.listingType : null,
+                category: parsedQuery.categories?.length === 1 ? parsedQuery.categories[0] : null,
+                max_price: parsedQuery.price?.max ?? parsedQuery.price?.exact ?? null,
+                currency: parsedQuery.currency,
+                rooms: parsedQuery.rooms?.exact ?? null,
+              }} />}
           </div>
 
           {results.length > 0 && hasCriteria && (
