@@ -6,7 +6,11 @@ import { CG } from "../../styles/componentStyles.js";
 export function ImageGallery({
   images = [],
   videoUrl = null,
-  autoPlayVideo = false
+  autoPlayVideo = false,
+  // صور تُعرض كاملة بلا قص (كصورة كرت مهني) على خلفية مناسبة،
+  // وبقية الصور cover كما هي — سلوك الإعلانات لا يتغير افتراضياً.
+  containImages = [],
+  containBackground = "#111"
 }) {
   const validImgs = (images || []).filter(Boolean);
   const items = [...validImgs, ...(videoUrl ? ["**video**"] : [])];
@@ -60,10 +64,11 @@ export function ImageGallery({
       fontSize: 18,
       background: "linear-gradient(135deg,#1A4A2E,#244C35)"
     },
-    s6: imageLoaded => ({
+    s6: (imageLoaded, contain) => ({
       width: "100%",
       height: "100%",
-      objectFit: "cover",
+      objectFit: contain ? "contain" : "cover",
+      background: contain ? containBackground : undefined,
       userSelect: "none",
       cursor: "zoom-in",
       opacity: imageLoaded ? 1 : 0.01,
@@ -129,7 +134,10 @@ export function ImageGallery({
   };
   const currentSrc = items[active];
   const imageLoaded = !!loadedMap[active];
-  return <div style={sx.s2} onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
+  const containCurrent = !isVideo && containImages.includes(currentSrc);
+  return <div style={containCurrent
+    ? { ...sx.s2, background: containBackground } : sx.s2}
+    onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
       {isVideo ? <video key={videoUrl} src={videoUrl} style={S.coverImage} controls playsInline preload="metadata" autoPlay={autoPlayVideo} /> : <>
           {!imageLoaded && !imgError && <div style={sx.s3}>
               <div style={sx.s4} />
@@ -140,7 +148,7 @@ export function ImageGallery({
             </div> : <img key={currentSrc} src={currentSrc} alt="" onClick={() => setLightbox(currentSrc)} onLoad={() => setLoadedMap(prev => ({
         ...prev,
         [active]: true
-      }))} onError={() => setImgError(true)} loading={active === 0 ? "eager" : "lazy"} decoding="async" fetchPriority={active === 0 ? "high" : "auto"} draggable={false} style={sx.s6(imageLoaded)} />}
+      }))} onError={() => setImgError(true)} loading={active === 0 ? "eager" : "lazy"} decoding="async" fetchPriority={active === 0 ? "high" : "auto"} draggable={false} style={sx.s6(imageLoaded, containCurrent)} />}
         </>}
 
       {lightbox && (() => {
