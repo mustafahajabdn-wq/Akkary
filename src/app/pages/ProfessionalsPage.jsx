@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import {
   SPECIALTIES, SPEC_ICON, ProfessionalCard, fetchProfessionals, JoinDiwanForm,
 } from "../components/ProfessionalsDiwan.jsx";
+import { supabase } from "../../shared/services/supabaseClient.js";
 
 // ديوان الحرفة — صفحة المهنيين العامة بتصميم الموقع الأساسي البسيط:
 // ترويسة خضراء كالرئيسية، بحث، شرائح اختصاصات، وبطاقات كبطاقات الإعلانات.
@@ -14,6 +15,7 @@ export default function ProfessionalsPage({ DC, user }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
+  const tab = params.get("tab") === "card" ? "card" : "search";
   const spec = params.get("spec") || "all";
   const city = params.get("city") || "all";
   const dark = DC?.isDark;
@@ -24,6 +26,24 @@ export default function ProfessionalsPage({ DC, user }) {
       .catch(() => {})
       .finally(() => { if (on) setLoading(false); });
     return () => { on = false; };
+  }, []);
+
+  useEffect(() => { let on = true;
+    if (params.get("tab")) return;
+    supabase.auth.getSession().then(async ({ data }) => {
+      const uid = data?.session?.user?.id;
+      if (!uid || !on) return;
+      const { data: mine } = await supabase.from("professionals")
+        .select("id").eq("user_id", uid).limit(1);
+      if (on && mine?.length) {
+        const next = new URLSearchParams(params);
+        next.set("tab", "card");
+        setParams(next, { replace: true });
+      }
+    }).catch(() => {});
+    return () => { on = false; };
+    // مرة واحدة عند الفتح فقط
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const cities = useMemo(() =>
@@ -63,6 +83,22 @@ export default function ProfessionalsPage({ DC, user }) {
       </header>
 
       <div style={{ maxWidth: 860, margin: "0 auto", padding: "14px 14px 0" }}>
+        {/* تبويبان: البحث عن حرفي / كرتي */}
+        <div style={{ display: "flex", gap: 6, marginBottom: 14, padding: 5,
+          borderRadius: 12, background: DC?.white || (dark ? "#16241B" : "#fff"),
+          border: `1px solid ${DC?.border || "#E6EDE8"}`,
+          boxShadow: dark ? "none" : "0 2px 10px rgba(0,0,0,0.06)" }}>
+          {[["search", "🔎 ابحث عن حرفي"], ["card", "🪪 كرتي"]].map(([v, t]) => (
+            <button key={v} onClick={() => setParam("tab", v === "search" ? "all" : v)}
+              style={{ flex: 1, border: "none", borderRadius: 9, padding: "11px 8px",
+                cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 900,
+                transition: "all 0.2s",
+                background: tab === v ? (DC?.primaryStrong || "#0B5C43") : "transparent",
+                color: tab === v ? "#fff" : (DC?.text || "#17251D") }}>
+              {t}</button>))}
+        </div>
+
+        <div style={{ display: tab === "search" ? "block" : "none" }}>
         <>
         {/* بحث */}
         <div style={{ background: DC?.white || (dark ? "#16241B" : "#fff"),
@@ -122,8 +158,11 @@ export default function ProfessionalsPage({ DC, user }) {
           </>
         )}
 
-        {/* دخول الصفحة يعني أنه مهني: قسم الانضمام مباشرة بلا زر وسيط */}
-          <section style={{ marginTop: 20, borderRadius: 16, padding: "18px 16px",
+        </div>
+
+        {/* تبويب كرتي: نموذج الانضمام/البطاقة وحالتها */}
+        <div style={{ display: tab === "card" ? "block" : "none" }}>
+          <section style={{ borderRadius: 16, padding: "18px 16px",
             background: DC?.white || (dark ? "#16241B" : "#fff"),
             border: `1px solid ${DC?.border || "#E6EDE8"}`,
             boxShadow: dark ? "none" : "0 2px 10px rgba(0,0,0,0.06)" }}>
@@ -134,6 +173,7 @@ export default function ProfessionalsPage({ DC, user }) {
             </div>
             <JoinDiwanForm DC={DC} user={user} />
           </section>
+        </div>
       </div>
     </div>
   );
