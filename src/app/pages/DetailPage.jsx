@@ -22,6 +22,7 @@ import { DS, getDetailStyles } from "./DetailPage.styles.js";
 import DetailInfoTab from "./DetailInfoTab.jsx";
 import WantMatchSection from "../components/WantMatchSection.jsx";
 import PriceAnalysisSection from "../components/PriceAnalysisSection.jsx";
+import { CraftsmenSection } from "../components/ProfessionalsDiwan.jsx";
 import { formatPricePerMeterBadge } from "../../shared/utils/priceAnalysis.js";
 import { resolveSellerDisplay } from "../../shared/utils/sellerDisplay.js";
 
@@ -1293,6 +1294,7 @@ function DetailPage({
         {/* تحليل السعر والمطابقات ظاهران دائماً تحت التبويبات، لا داخل تبويب الأسئلة فقط */}
         <div style={DS.descWrap}>
           <PriceAnalysisSection item={item} DC={DC} />
+          <CraftsmenSection item={item} DC={DC} />
           <WantMatchSection item={item} DC={DC} enabled={wantMatchEnabled} supplyEnabled={supplyMatchEnabled} />
         </div>
 
