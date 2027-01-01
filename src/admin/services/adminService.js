@@ -626,11 +626,15 @@ async function fetchSmartAlertSettingsAdmin() {
       Object.fromEntries((Array.isArray(rows) ? rows : []).map(r => [r.key, r.value]))
     );
   } catch {
-    return parseSmartAlertSettings({});
+    // عند تعذر قراءة الإعداد لا نرسل: الإخفاء/العطل يوقف الإرسال
+    return { ...parseSmartAlertSettings({}), enabled: false };
   }
 }
 
 export async function fetchPendingAlertDeliveries() {
+  // إخفاء الميزة يوقف الإرسال كله، بما فيه قائمة واتساب المعلّقة
+  const settings = await fetchSmartAlertSettingsAdmin();
+  if (!settings.enabled) return [];
   try {
     const rows = await adminGet(
       "/rest/v1/alert_deliveries?status=eq.pending&select=id,phone,message,token,listing_id,created_at&order=created_at.asc&limit=100",
