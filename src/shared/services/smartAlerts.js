@@ -17,8 +17,14 @@ export const SMART_ALERT_DEFAULTS = {
 };
 
 function boolSetting(value, fallback) {
-  if (value === true || value === "true") return true;
-  if (value === false || value === "false") return false;
+  if (value === true || value === 1) return true;
+  if (value === false || value === 0) return false;
+  if (typeof value === "string") {
+    // القيمة قد تعود كنص أو JSON مُقتبس ("false") من app_settings
+    const v = value.trim().replace(/^"+|"+$/g, "").toLowerCase();
+    if (v === "true" || v === "1") return true;
+    if (v === "false" || v === "0") return false;
+  }
   return fallback;
 }
 function intSetting(value, fallback, min, max) {
