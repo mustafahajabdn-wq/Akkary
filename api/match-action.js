@@ -10,6 +10,27 @@ import { matchScore, matchCounterpartTypes, isWantListingType, isShowWantMatches
 // (مشتق بـHMAC خادمياً ولا يُحفظ في قاعدة البيانات). حالة الإيقاف وطلبات
 // المزيد تُحفظ في جدول match_optouts (صف لكل إجراء)، مع قراءة المفتاح
 // القديم investment_match_optouts_v1 احتياطاً وترحيله عند أول كتابة.
+const ALERT_ACTIONS = {
+  alert_more: {
+    title: "المزيد من التنبيهات",
+    confirm: "نعم، جدّد تنبيهي واستمر",
+    doneTitle: "تم تجديد تنبيهك ✓",
+    doneText: "سنستمر بإرسال الإعلانات المطابقة لتنبيهك عبر واتساب."
+  },
+  alert_stop: {
+    title: "إيقاف هذا التنبيه",
+    confirm: "نعم، أوقف هذا التنبيه",
+    doneTitle: "تم إيقاف التنبيه ✓",
+    doneText: "لن تصلك إعلانات مطابقة لهذا التنبيه بعد الآن. يمكنك إعادة تشغيله من «تنبيهاتي» في حسابك."
+  },
+  alert_delete: {
+    title: "حذف رقمك نهائياً",
+    confirm: "نعم، احذف رقمي نهائياً من رسائل التنبيهات",
+    doneTitle: "تم حذف رقمك نهائياً ✓",
+    doneText: "لن تصلك رسائل تنبيهات أو تطابقات بعد الآن. إعلاناتك في التطبيق لم تُحذف."
+  }
+};
+
 const ACTIONS = {
   more: {
     title: "طلب المزيد من العروض",
@@ -178,6 +199,58 @@ async function listingMatches(res, listingId, expectedWant) {
   return send({ enabled: true, matches });
 }
 
+
+// روابط رسالة التنبيه الذكي: d = معرّف التسليم، t = رمزه السرّي.
+// نفس نمط التأكيد: GET عرض فقط، والتنفيذ عند POST.
+async function alertAction(req, res, params) {
+  const deliveryId = String(params.d ?? "").trim();
+  const action = String(params.a ?? "").trim();
+  const token = String(params.t ?? "").trim();
+  const spec = ALERT_ACTIONS[action];
+  if (!/^[0-9a-f-]{36}$/i.test(deliveryId) || !/^[0-9a-f-]{36}$/i.test(token)) {
+    return sendPage(res, invalidPage());
+  }
+  const r = await fetch(
+    buildSupabaseUrl(`/rest/v1/alert_deliveries?select=id,alert_id,user_id,phone,token&id=eq.${deliveryId}&limit=1`),
+    { headers: buildAdminHeaders() }
+  );
+  const rows = r.ok ? await r.json().catch(() => []) : [];
+  const delivery = Array.isArray(rows) ? rows[0] : null;
+  if (!delivery || String(delivery.token) !== token) {
+    return sendPage(res, invalidPage());
+  }
+  if (req.method !== "POST") {
+    return sendPage(res, page({
+      title: spec.title,
+      text: "اضغط الزر التالي لتأكيد طلبك.",
+      form: { d: deliveryId, a: action, t: token, confirm: spec.confirm }
+    }));
+  }
+  const patch = async (path, body) => fetch(buildSupabaseUrl(path), {
+    method: "PATCH",
+    headers: buildAdminHeaders({ "Content-Type": "application/json", Prefer: "return=minimal" }),
+    body: JSON.stringify(body),
+  });
+  if (action === "alert_stop") {
+    await patch(`/rest/v1/alerts?id=eq.${delivery.alert_id}`, { status: "paused" });
+  } else if (action === "alert_more") {
+    // تغيير expires_at يُجدّد بمدة الإعدادات العامة في قاعدة البيانات
+    await patch(`/rest/v1/alerts?id=eq.${delivery.alert_id}`, {
+      status: "active", expires_at: new Date().toISOString(),
+    });
+  } else if (action === "alert_delete") {
+    await patch(`/rest/v1/alerts?user_id=eq.${delivery.user_id}`, { status: "paused" });
+    const phone = normalizePhone(delivery.phone);
+    if (phone) {
+      await applyMatchOptout({
+        action: "block_phone", phone, demandId: null,
+        source: "alert_link", actor: "user_link"
+      }).catch(() => {});
+    }
+  }
+  return sendPage(res, page({ title: spec.doneTitle, text: spec.doneText }));
+}
+
 export default async function handler(req, res) {
   try {
     const params = await readParams(req);
@@ -189,6 +262,9 @@ export default async function handler(req, res) {
         return res.end(JSON.stringify({ enabled: false, matches: [] }));
       }
       return listingMatches(res, listingId, String(params.a) === "want_matches");
+    }
+    if (ALERT_ACTIONS[String(params.a ?? "")]) {
+      return alertAction(req, res, params);
     }
     const demandId = String(params.d ?? "").trim();
     const action = String(params.a ?? "").trim();
