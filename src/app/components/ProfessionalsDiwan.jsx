@@ -141,12 +141,11 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
     </article>
   );
 }
-export const ProfessionalSealCard = ProfessionalCard;
 
 
 // رفع صور الأعمال: نفس آلية صور الإعلانات تماماً (حاوية listing-images،
 // ضغط JPEG بلا علامة مائية وبلا EXIF، رفع في الخلفية عند الاختيار).
-export function WorkPhotosEditor({ DC, userId, initial = [], onChange }) {
+function WorkPhotosEditor({ DC, userId, initial = [], onChange }) {
   const dark = DC?.isDark;
   const [items, setItems] = useState(() => initial.filter(Boolean).map((url, i) => ({
     id: `saved-${i}-${url}`, url, preview: url, status: "done", progress: 100,
@@ -257,7 +256,7 @@ export function WorkPhotosEditor({ DC, userId, initial = [], onChange }) {
 // حواف تلقائية + نقاط زوايا تُسحب يدوياً + تصحيح منظور ومعاينة.
 // إن رُفضت الكاميرا الحية أو لم تُدعم: اختيار صورة/كاميرا النظام
 // مع نفس مزامنة الحواف بعدها. HEIC عبر processImageFile الحالي.
-export function CardPhotoEditor({ DC, userId, initial = "", onChange }) {
+function CardPhotoEditor({ DC, userId, initial = "", onChange }) {
   const dark = DC?.isDark;
   const [savedUrl, setSavedUrl] = useState(initial || "");
   const [stage, setStage] = useState("idle"); // idle|camera|edit
@@ -269,6 +268,8 @@ export function CardPhotoEditor({ DC, userId, initial = "", onChange }) {
   const [detected, setDetected] = useState(false);
   const [zoom, setZoom] = useState(100);
   const [aligned, setAligned] = useState(false);
+  const [near, setNear] = useState(false);
+  const [edgeOk, setEdgeOk] = useState([false, false, false, false]);
   const [liveCorners, setLiveCorners] = useState(null);
   const [videoSize, setVideoSize] = useState({ w: 16, h: 9 });
   const videoRef = useRef(null);
@@ -347,7 +348,8 @@ export function CardPhotoEditor({ DC, userId, initial = "", onChange }) {
         audio: false,
       });
       streamRef.current = stream;
-      setStage("camera"); setAligned(false); setLiveCorners(null);
+      setStage("camera"); setAligned(false); setNear(false);
+      setEdgeOk([false, false, false, false]); setLiveCorners(null);
     } catch {
       setMsg("تعذر فتح الكاميرا الحية (رفض أو غير متاحة) — اختر صورة كرتك أو صوّرها بكاميرا النظام، وأزامن حوافها بعدها.");
     }
@@ -377,19 +379,27 @@ export function CardPhotoEditor({ DC, userId, initial = "", onChange }) {
         found = detectCardCorners(
           ctx.getImageData(0, 0, canvas.width, canvas.height));
       } catch { found = null; }
+      // تنعيم اهتزاز الكشف بين الإطارات: متوسط مع السابق إن قرب،
+      // فلا يومض الإطار أخضر/أحمر بيد مهتزّة قليلاً.
+      const prev = lastCornersRef.current;
+      if (found && prev && found.every((c, i) =>
+        Math.hypot(c.x - prev[i].x, c.y - prev[i].y) < 0.08))
+        found = found.map((c, i) => ({ x: (c.x + prev[i].x) / 2,
+          y: (c.y + prev[i].y) / 2 }));
       lastCornersRef.current = found;
       setLiveCorners(found);
       const target = targetFrameCorners(v.videoWidth, v.videoHeight);
       const result = alignment(found, target);
-      setAligned(result.aligned);
+      setAligned(result.aligned); setNear(result.near);
+      setEdgeOk(result.edges);
       if (result.aligned) {
         if (!stableSinceRef.current) stableSinceRef.current = Date.now();
-        // التقاط تلقائي بعد ثبات المحاذاة ~0.9 ثانية.
-        if (Date.now() - stableSinceRef.current >= 900) capture();
+        // التقاط تلقائي بعد ثبات المحاذاة ~0.45 ثانية.
+        if (Date.now() - stableSinceRef.current >= 450) capture();
       } else {
         stableSinceRef.current = null;
       }
-    }, 160);
+    }, 120);
     return () => clearInterval(timer);
   }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -561,10 +571,16 @@ export function CardPhotoEditor({ DC, userId, initial = "", onChange }) {
                 <polygon points={liveCorners.map(pct).join(" ")}
                   fill="rgba(255,255,255,0.08)" stroke="#FACC15"
                   strokeWidth="0.7" vectorEffect="non-scaling-stroke" />)}
-              <polygon points={frame.map(pct).join(" ")} fill="none"
-                stroke={frameColor} strokeWidth="1.1"
-                strokeDasharray={aligned ? "0" : "3 2"}
-                vectorEffect="non-scaling-stroke" />
+              {frame.map((c, i) => {
+                const n = frame[(i + 1) % 4];
+                return <line key={i} x1={c.x * 100} y1={c.y * 100}
+                  x2={n.x * 100} y2={n.y * 100}
+                  stroke={aligned || edgeOk[i] ? "#16A34A"
+                    : near ? "#FACC15" : "#DC2626"}
+                  strokeWidth="1.4"
+                  strokeDasharray={aligned || edgeOk[i] ? "0" : "3 2"}
+                  vectorEffect="non-scaling-stroke" />;
+              })}
             </svg>
             {frame.map((c, i) => (
               <span key={i} style={{ position: "absolute",
@@ -579,17 +595,18 @@ export function CardPhotoEditor({ DC, userId, initial = "", onChange }) {
                 color: "#fff", borderRadius: 999, padding: "5px 14px",
                 fontSize: 13, fontWeight: 900 }}>
                 {aligned ? "✅ محاذٍ — جارٍ الالتقاط…"
+                  : near ? "قريب جداً — ثبّت يدك أو التقط الآن"
                   : "حرّك الكرت حتى تحاذي حوافه الإطار"}
               </span>
             </div>
           </div>
           <div style={{ display: "flex", gap: 8 }}>
-            <button type="button" disabled={!aligned || busy}
+            <button type="button" disabled={(!aligned && !near) || busy}
               onClick={capture}
-              style={{ ...btn(aligned ? "#16A34A" : "#9CA3AF"), flex: 1,
-                opacity: aligned ? 1 : .65,
-                cursor: aligned ? "pointer" : "not-allowed" }}>
-              📸 التقط {aligned ? "" : "(ينتظر الإطار الأخضر)"}
+              style={{ ...btn(aligned || near ? "#16A34A" : "#9CA3AF"), flex: 1,
+                opacity: aligned || near ? 1 : .65,
+                cursor: aligned || near ? "pointer" : "not-allowed" }}>
+              📸 التقط {aligned || near ? "" : "(ينتظر اقتراب الكرت)"}
             </button>
             <button type="button" style={ghostBtn}
               onClick={() => { stopCamera(); setStage("idle"); }}>إلغاء</button>
@@ -688,7 +705,6 @@ export function CardPhotoEditor({ DC, userId, initial = "", onChange }) {
 
 // «جهّز بيتك» داخل الإعلان: حرفيو منطقته، ويختفي بلا مهنيين.
 export function CraftsmenSection({ item, DC }) {
-  const navigate = useNavigate();
   const [rows, setRows] = useState([]);
   const city = item?.city || "";
   const district = item?.district || "";
@@ -709,12 +725,6 @@ export function CraftsmenSection({ item, DC }) {
       </div>
       <div style={{ display: "grid", gap: 10 }}>
         {rows.map(p => <ProfessionalCard key={p.id} p={p} DC={DC} compact />)}
-        <button onClick={() => navigate(`/professionals?city=${encodeURIComponent(city)}`)}
-          style={{ border: "none", borderRadius: 9, padding: "11px", cursor: "pointer",
-            fontFamily: "inherit", fontSize: 13.5, fontWeight: 800, color: "#fff",
-            background: DC?.primaryStrong || "#0B5C43", transition: "all 0.2s" }}>
-          كل حرفيي {city} ‹
-        </button>
       </div>
     </section>
   );
@@ -722,7 +732,7 @@ export function CraftsmenSection({ item, DC }) {
 
 // الانضمام: نموذج واحد بسيط. الاسم والرقم من الحساب نفسه بلا إدخال؛
 // إن لم يوجد رقم بالحساب يُطلب رقم واحد فقط (أي صيغة دولية).
-export function JoinDiwanForm({ DC, user, onClose }) {
+export function JoinDiwanForm({ DC, user }) {
   const navigate = useNavigate();
   const dark = DC?.isDark;
   const [f, setF] = useState({ specialties: [], city_id: "", city: "",
@@ -967,9 +977,6 @@ export function JoinDiwanForm({ DC, user, onClose }) {
       </p>
       {photosWarn && <p style={{ fontSize: 13, lineHeight: 1.9, fontWeight: 800,
         color: "#92400E" }}>{photosWarn}</p>}
-      {onClose && <button onClick={onClose} style={{ border: "none", borderRadius: 9, padding: "10px 24px",
-        cursor: "pointer", fontFamily: "inherit", fontSize: 13.5, fontWeight: 800, color: "#fff",
-        background: DC?.primaryStrong || "#0B5C43" }}>إغلاق</button>}
     </div>
     </div>);
 
@@ -1068,10 +1075,6 @@ export function JoinDiwanForm({ DC, user, onClose }) {
           {busy ? "جارٍ الإرسال…" : photosBusy || cardBusy
             ? "جارٍ رفع الصور…" : "أرسل طلب الانضمام"}
         </button>
-        {onClose && <button onClick={onClose} style={{ border: `1px solid ${DC?.border || "#DCE6DF"}`,
-          borderRadius: 9, padding: "12px 20px", cursor: "pointer", fontFamily: "inherit",
-          fontSize: 14, fontWeight: 800, background: "none",
-          color: DC?.text || "#17251D" }}>إلغاء</button>}
       </div>
     </div>
   );
