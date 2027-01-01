@@ -50,14 +50,24 @@ export function targetFrameCorners(imgW, imgH, margin = 0.06) {
 }
 
 // قياس المحاذاة: قرب زوايا الكرت المكشوفة من زوايا الإطار.
-// يرجع {score 0..1, mean, max, aligned} — الأخضر عند aligned فقط.
+// عتبات عملية ليد مهني عادي (كانت mean<=0.028/max<=0.05 فلا يخضرّ
+// إلا بعد محاولات كثيرة): الأخضر عند انحراف متوسط حتى 5.5% من
+// عرض الصورة وأقصى زاوية 9% — وتصحيح المنظور بعد الالتقاط يصلح
+// الباقي. near = اقتراب كافٍ لزر التقاط يدوي. edges[i] = الحافة i
+// (أعلى/يمين/أسفل/يسار) قريبة، لإخضرار تدريجي حافةً حافة.
 export function alignment(corners, target) {
-  if (!corners || !target) return { score: 0, mean: 1, max: 1, aligned: false };
+  if (!corners || !target)
+    return { score: 0, mean: 1, max: 1, aligned: false, near: false,
+      edges: [false, false, false, false] };
   const ds = corners.map((c, i) => dist(c, target[i]));
   const mean = ds.reduce((a, b) => a + b, 0) / 4;
   const max = Math.max(...ds);
-  const score = clamp01(1 - mean / 0.09);
-  return { score, mean, max, aligned: mean <= 0.028 && max <= 0.05 };
+  const score = clamp01(1 - mean / 0.14);
+  const edges = [0, 1, 2, 3].map(i =>
+    (ds[i] + ds[(i + 1) % 4]) / 2 <= 0.07);
+  return { score, mean, max, edges,
+    aligned: mean <= 0.055 && max <= 0.09,
+    near: mean <= 0.09 && max <= 0.14 };
 }
 
 function median(values) {
