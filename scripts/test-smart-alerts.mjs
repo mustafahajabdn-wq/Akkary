@@ -1,7 +1,7 @@
 import assert from "node:assert";
 import {
   parseSmartAlertSettings, alertMatchesListing, alertLabel,
-  buildAlertWhatsappMessage, normalizeWhatsappPhone,
+  buildAlertWhatsappMessage, normalizeWhatsappPhone, hasWhatsappNumber,
 } from "../src/shared/services/smartAlerts.js";
 
 const s = parseSmartAlertSettings({
@@ -45,4 +45,10 @@ assert.equal(normalizeWhatsappPhone("0912345678"), "963912345678");
 const msg = buildAlertWhatsappMessage(alert, listing, { more: "M", stop: "S", delete: "D" });
 assert.ok(msg.includes("https://www.blabladar.com/listing/1"));
 assert.ok(msg.includes("المزيد: M") && msg.includes("إيقاف: S") && msg.includes("احذف رقمي: D"));
+// زر الإعلان: بلا رقم واتساب في الحساب = غير فعّال
+assert.equal(hasWhatsappNumber({ whatsapp: "0912345678" }), true);
+assert.equal(hasWhatsappNumber({ phone: "+963912345678" }), true);
+assert.equal(hasWhatsappNumber({ whatsapp: "", phone: "" }), false);
+assert.equal(hasWhatsappNumber({ phone: "0999999999" }), false);
+assert.equal(hasWhatsappNumber(null), false);
 console.log("smart-alerts tests ok");
