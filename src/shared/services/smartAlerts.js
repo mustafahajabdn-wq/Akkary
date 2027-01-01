@@ -108,6 +108,14 @@ export function normalizeWhatsappPhone(value) {
   return /^\d{10,15}$/.test(d) ? d : "";
 }
 
+// هل في الحساب رقم واتساب يصلح للإرسال؟ نفس مصدر قائمة الإرسال:
+// profiles.whatsapp ثم profiles.phone، والرقم الوهمي لا يُحتسب.
+export function hasWhatsappNumber(profile) {
+  return !!(normalizeWhatsappPhone(profile?.whatsapp) ||
+            normalizeWhatsappPhone(profile?.phone) ||
+            normalizeWhatsappPhone(profile?.advertiserPhone));
+}
+
 export function buildAlertWhatsappMessage(alert, listing, links = {}) {
   const price = Number(listing.price) > 0
     ? `${Number(listing.price).toLocaleString("en-US")} ${listing.currency === "USD" ? "$" : listing.currency || ""}`.trim()
