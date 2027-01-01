@@ -11,7 +11,9 @@ import {
   IMAGE_ACCEPT_ATTR, validateImageSelection, fileFingerprint,
 } from "../services/imageUploadUtils.js";
 import {
-  SPECIALTIES, SPEC_ICON, cleanSpecialties,
+  SPECIALTIES, SPEC_ICON, OTHER_SPECIALTY, cleanCustomSpecialty,
+  customSpecialtyOf, proSpecialties, specIcon, specialtiesForForm,
+  encodeCustomInSpecialties,
 } from "../../shared/services/professionalSpecialties.js";
 import {
   CARD_RATIO, alignment, detectCardCorners, targetFrameCorners, warpCard,
@@ -31,12 +33,17 @@ const COLUMNS = "id,name,specialties,city,district,phone,whatsapp,description,ta
 const COLUMNS_PHOTOS = COLUMNS + ",photos";
 const COLUMNS_CARD = COLUMNS_PHOTOS + ",card_photo_url";
 const COLUMNS_GALLERY = COLUMNS_CARD + ",gallery";
+// الحرفة المكتوبة عند «غير ذلك»: عمود custom_specialty أصلاً، وقبل
+// SQLه تُقرأ من specialties المرمّزة توافقاً بلا كسر الصفحة.
+const COLUMNS_CUSTOM = COLUMNS_GALLERY + ",custom_specialty";
 const missingPhotosColumn = e =>
-  /gallery|photos|card_photo_url|schema cache|column/i.test(String(e?.message || e || ""));
+  /gallery|photos|card_photo_url|custom_specialty|schema cache|column/i.test(String(e?.message || e || ""));
 
 export async function fetchProfessional(id) {
   if (!id) return null;
-  let r = await supabase.from("professionals").select(COLUMNS_GALLERY)
+  let r = await supabase.from("professionals").select(COLUMNS_CUSTOM)
+    .eq("id", id).eq("status", "approved").maybeSingle();
+  if (r.error) r = await supabase.from("professionals").select(COLUMNS_GALLERY)
     .eq("id", id).eq("status", "approved").maybeSingle();
   if (r.error) r = await supabase.from("professionals").select(COLUMNS_CARD)
     .eq("id", id).eq("status", "approved").maybeSingle();
@@ -54,7 +61,8 @@ export async function fetchProfessionals({ city, district, limit = 200 } = {}) {
     if (city) q = q.eq("city", city);
     return q;
   };
-  let { data, error } = await build(COLUMNS_GALLERY);
+  let { data, error } = await build(COLUMNS_CUSTOM);
+  if (error) ({ data, error } = await build(COLUMNS_GALLERY));
   if (error) ({ data, error } = await build(COLUMNS_CARD));
   if (error) ({ data, error } = await build(COLUMNS_PHOTOS));
   if (error) ({ data, error } = await build(COLUMNS));
@@ -73,7 +81,7 @@ export const intlNumber = raw => {
 };
 const waNumber = p => intlNumber(p?.whatsapp || p?.phone);
 export const waLink = (p, quote = false) => {
-  const specs = cleanSpecialties(p.specialties).join("، ");
+  const specs = proSpecialties(p).join("، ");
   const place = [p.district, p.city].filter(Boolean).join("، ");
   const msg = quote
     ? `السلام عليكم ${p.name}، أطلب عرض سعر لخدمة ${specs} في ${place}. هل يمكنك إرسال التفاصيل والتكلفة التقريبية؟`
@@ -94,7 +102,7 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
   const canOpen = clickable && Boolean(p?.id);
   const open = () => { if (canOpen) navigate(`/professionals/${p.id}`); };
   const place = [p.district, p.city].filter(Boolean).join(" — ");
-  const specs = cleanSpecialties(p.specialties);
+  const specs = proSpecialties(p);
   const gallery = proGallery(p);
   const coverItem = gallery[0] || null;
   const cover = coverItem?.url || p.photo_url;
@@ -121,7 +129,7 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
           ) : (
             <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column",
               alignItems: "center", justifyContent: "center", gap: 2, position: "absolute", inset: 0 }}>
-              <span style={{ fontSize: compact ? 26 : 32 }}>{SPEC_ICON[specs[0]] || "🛠️"}</span>
+              <span style={{ fontSize: compact ? 26 : 32 }}>{specs[0] ? specIcon(specs[0]) : "🛠️"}</span>
               <span style={{ fontSize: 15, fontWeight: 900, color: pro }}>{initials(p.name)}</span>
             </div>)}
           <div style={{ position: "absolute", bottom: 4, right: 0, left: 0, textAlign: "center",
@@ -136,7 +144,7 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
               whiteSpace: "normal", lineHeight: 1.5, flexShrink: 0, minWidth: 0,
               overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2,
               WebkitBoxOrient: "vertical", textOverflow: "ellipsis" }}>
-            {specs.map(s => `${SPEC_ICON[s] || "🛠️"} ${s}`).join(" · ") || "حرفة"}
+            {specs.map(s => `${specIcon(s)} ${s}`).join(" · ") || "حرفة"}
           </div>
           {p.tagline && (
             <div style={{ display: "flex", minWidth: 0, flexShrink: 0 }}>
@@ -860,9 +868,9 @@ export function CraftsmenSection({ item, DC }) {
 export function JoinDiwanForm({ DC, user }) {
   const navigate = useNavigate();
   const dark = DC?.isDark;
-  const [f, setF] = useState({ specialties: [], city_id: "", city: "",
-    district_id: "", district: "", village_id: "", phone: "",
-    tagline: "", description: "" });
+  const [f, setF] = useState({ specialties: [], custom_specialty: "",
+    city_id: "", city: "", district_id: "", district: "", village_id: "",
+    phone: "", tagline: "", description: "" });
   const [loc, setLoc] = useState({ cities: [], districts: [], villages: [] });
   const [busy, setBusy] = useState(false);
   // الحسم بجلسة Supabase الحقيقية وحدها: كل طرق دخول الموقع
@@ -894,7 +902,9 @@ export function JoinDiwanForm({ DC, user }) {
       .then(({ data }) => { if (on) setProfile(data || null); })
       .catch(() => {});
     (async () => {
-      let r = await supabase.from("professionals").select(COLUMNS_GALLERY + ",status")
+      let r = await supabase.from("professionals").select(COLUMNS_CUSTOM + ",status")
+        .eq("user_id", authUser.id).limit(1);
+      if (r.error) r = await supabase.from("professionals").select(COLUMNS_GALLERY + ",status")
         .eq("user_id", authUser.id).limit(1);
       if (r.error) r = await supabase.from("professionals").select(COLUMNS_CARD + ",status")
         .eq("user_id", authUser.id).limit(1);
@@ -988,6 +998,9 @@ export function JoinDiwanForm({ DC, user }) {
     const digits = phone.replace(/\D/g, "");
     if (!accountName) return setError("حسابك بلا اسم — أضف اسمك من حسابي ثم عاود");
     if (!f.specialties.length) return setError("اختر حرفة واحدة على الأقل");
+    const custom = cleanCustomSpecialty(f.custom_specialty);
+    if (f.specialties.includes(OTHER_SPECIALTY) && !custom)
+      return setError("اكتب حرفتك");
     if (!f.city) return setError("اختر مدينتك");
     if (galleryBusy)
       return setError("انتظر انتهاء رفع الصور أو اعتماد صورة الكرت ثم أرسل");
@@ -1005,8 +1018,9 @@ export function JoinDiwanForm({ DC, user }) {
         throw new Error("هذا الرقم مسجل أصلاً — لتعديل بطاقتك تواصل مع الدعم");
       const payload = {
         user_id: authUser.id, name: accountName,
-        specialties: [...new Set(f.specialties)], city: f.city,
-        district: f.district || null,
+        specialties: [...new Set(f.specialties)],
+        custom_specialty: f.specialties.includes(OTHER_SPECIALTY) ? custom : null,
+        city: f.city, district: f.district || null,
         city_id: f.city_id ? Number(f.city_id) : null,
         district_id: f.district_id ? Number(f.district_id) : null,
         village_id: f.village_id ? Number(f.village_id) : null,
@@ -1016,14 +1030,20 @@ export function JoinDiwanForm({ DC, user }) {
         ...(gallery.length ? galleryPayload(gallery) : {}),
       };
       let { error: err } = await supabase.from("professionals").insert(payload);
-      if (err && gallery.length && missingPhotosColumn(err)) {
-        // عمود gallery غير مفعّل بعد: نفس القائمة على العمودين
-        // القديمين توافقاً، بلا فقدان ولا ضياع للطلب.
-        const { gallery: _drop, ...rest } = payload;
-        ({ error: err } = await supabase.from("professionals").insert(rest));
+      if (err && missingPhotosColumn(err)) {
+        // عمود gallery أو custom_specialty غير مفعّل بعد: الصور على
+        // العمودين القديمين، والحرفة المكتوبة داخل specialties،
+        // توافقاً بلا فقدان ولا ضياع للطلب.
+        const { gallery: _drop, custom_specialty: _cs, ...rest } = payload;
+        ({ error: err } = await supabase.from("professionals").insert(
+          { ...rest,
+            specialties: encodeCustomInSpecialties(rest.specialties, custom) }));
       }
       if (err && gallery.length && missingPhotosColumn(err)) {
-        const { gallery: _g, photos: _p, card_photo_url: _c, ...rest } = payload;
+        const { gallery: _g, photos: _p, card_photo_url: _c,
+          custom_specialty: _cs2, ...rest0 } = payload;
+        const rest = { ...rest0,
+          specialties: encodeCustomInSpecialties(rest0.specialties, custom) };
         ({ error: err } = await supabase.from("professionals").insert(rest));
         if (!err) setPhotosWarn(
           "وصل طلبك، لكن صورك لم تُحفظ بعد — حفظ الصور يحتاج تفعيلاً من الإدارة، أضفها من «كرتي» بعد التفعيل.");
@@ -1040,7 +1060,8 @@ export function JoinDiwanForm({ DC, user }) {
     const city = loc.cities.find(c => c.name === mine.city);
     const district = loc.districts.find(d => d.name === mine.district
       && (!city || String(d.city_id) === String(city.id)));
-    setF({ specialties: cleanSpecialties(mine.specialties),
+    setF({ specialties: specialtiesForForm(mine),
+      custom_specialty: customSpecialtyOf(mine),
       city_id: city ? String(city.id) : "", city: mine.city || "",
       district_id: district ? String(district.id) : "",
       district: mine.district || "", village_id: "",
@@ -1052,14 +1073,18 @@ export function JoinDiwanForm({ DC, user }) {
   async function saveEdit() {
     const digits = phone.replace(/\D/g, "");
     if (!f.specialties.length) return setEditMsg("اختر حرفة واحدة على الأقل");
+    const custom = cleanCustomSpecialty(f.custom_specialty);
+    if (f.specialties.includes(OTHER_SPECIALTY) && !custom)
+      return setEditMsg("اكتب حرفتك");
     if (!f.city) return setEditMsg("اختر مدينتك");
     if (digits.length < 7 || digits.length > 15)
       return setEditMsg("أدخل رقم هاتف صحيحاً بصيغة دولية، مثال: +9639xxxxxxxx");
     try {
       setEditBusy(true); setEditMsg("");
       const patch = {
-        specialties: [...new Set(f.specialties)], city: f.city,
-        district: f.district || null,
+        specialties: [...new Set(f.specialties)],
+        custom_specialty: f.specialties.includes(OTHER_SPECIALTY) ? custom : null,
+        city: f.city, district: f.district || null,
         city_id: f.city_id ? Number(f.city_id) : null,
         district_id: f.district_id ? Number(f.district_id) : null,
         village_id: f.village_id ? Number(f.village_id) : null,
@@ -1068,11 +1093,22 @@ export function JoinDiwanForm({ DC, user }) {
         description: f.description.trim() || null,
         updated_at: new Date().toISOString(),
       };
-      const { data, error: err } = await supabase.from("professionals")
+      let { data, error: err } = await supabase.from("professionals")
         .update(patch).eq("user_id", authUser.id).select("id");
+      let applied = patch;
+      if (err && missingPhotosColumn(err)) {
+        // عمود custom_specialty غير مفعّل بعد: الحرفة المكتوبة
+        // داخل specialties توافقاً فلا تضيع.
+        const { custom_specialty: _cs, ...rest } = patch;
+        applied = { ...rest,
+          specialties: encodeCustomInSpecialties(rest.specialties, custom) };
+        ({ data, error: err } = await supabase.from("professionals")
+          .update(applied).eq("user_id", authUser.id).select("id"));
+      }
       if (err || !data?.length) throw new Error(
         "تعديل الكرت يحتاج تفعيلاً من الإدارة أولاً — بياناتك كما هي، عاود بعد التفعيل.");
-      setMine(m => ({ ...m, ...patch }));
+      setMine(m => ({ ...m, ...applied,
+        custom_specialty: patch.custom_specialty }));
       setEditing(false);
       setEditMsg("✅ حُفظ تعديل كرتك");
     } catch (e) { setEditMsg(e.message || "تعذر حفظ التعديل"); }
@@ -1091,8 +1127,9 @@ export function JoinDiwanForm({ DC, user }) {
         "حذف الكرت يحتاج تفعيلاً من الإدارة أولاً — كرتك كما هو، عاود بعد التفعيل.");
       setMine(null); setEditing(false); setDone(false);
       setMyGallery(null);
-      setF({ specialties: [], city_id: "", city: "", district_id: "",
-        district: "", village_id: "", phone: "", tagline: "", description: "" });
+      setF({ specialties: [], custom_specialty: "", city_id: "", city: "",
+        district_id: "", district: "", village_id: "", phone: "",
+        tagline: "", description: "" });
     } catch (e) { setEditMsg(e.message || "تعذر حذف الكرت"); }
     finally { setDeleteBusy(false); }
   }
@@ -1119,7 +1156,10 @@ export function JoinDiwanForm({ DC, user }) {
   const cardFields = (<>
       <div>
         <label style={label}>حرفتك *</label>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
+        {/* سطر أفقي واحد قابل للتمرير بدل شبكة طويلة */}
+        <div style={{ display: "flex", flexWrap: "nowrap", gap: 7,
+          overflowX: "auto", paddingBottom: 4, scrollbarWidth: "none",
+          WebkitOverflowScrolling: "touch" }}>
           {SPECIALTIES.map(s => {
             const active = f.specialties.includes(s);
             return (
@@ -1127,6 +1167,7 @@ export function JoinDiwanForm({ DC, user }) {
                 border: `1px solid ${active ? (DC?.primaryStrong || "#0B5C43")
                   : (DC?.border || "#DCE6DF")}`,
                 borderRadius: 20, padding: "7px 12px", fontFamily: "inherit", fontSize: 12.5,
+                flexShrink: 0, whiteSpace: "nowrap",
                 fontWeight: 800, cursor: "pointer", transition: "all 0.2s",
                 background: active ? (DC?.primaryStrong || "#0B5C43")
                   : (DC?.white || (dark ? "#16241B" : "#fff")),
@@ -1135,6 +1176,11 @@ export function JoinDiwanForm({ DC, user }) {
               </button>);
           })}
         </div>
+        {f.specialties.includes(OTHER_SPECIALTY) && (
+          <input style={{ ...input, marginTop: 8 }} value={f.custom_specialty}
+            maxLength={60} autoFocus
+            onChange={e => set("custom_specialty", e.target.value)}
+            placeholder="اكتب حرفتك — مثال: حداد أبواب، عزل أسطح" />)}
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
         {field("المدينة *",
@@ -1185,7 +1231,8 @@ export function JoinDiwanForm({ DC, user }) {
             : "⏳ بانتظار الاعتماد — هكذا ستظهر بطاقتك للزبائن بعد اعتماد الإدارة.")}
       {/* البطاقة الأساسية وحدها: تتحدث حياً أثناء التعديل، بلا معاينة مكررة */}
       <ProfessionalCard DC={DC} clickable={false} p={{ ...mine,
-        ...(editing ? { specialties: f.specialties, city: f.city,
+        ...(editing ? { specialties: f.specialties,
+          custom_specialty: f.custom_specialty, city: f.city,
           district: f.district, phone, whatsapp: phone,
           tagline: f.tagline, description: f.description } : {}),
         gallery: myGallery ?? proGallery(mine) }} />
@@ -1262,7 +1309,8 @@ export function JoinDiwanForm({ DC, user }) {
       {heading("انضم إلى حِرفتي", "املأ بياناتك، وتظهر بطاقتك بعد اعتماد الإدارة")}
       {/* البطاقة بالأعلى تتحدث حياً أثناء ملء الحقول، كترتيب «كرتي» */}
       <ProfessionalCard DC={DC} clickable={false} p={{ name: accountName || "اسمك هنا",
-        specialties: f.specialties, city: f.city, district: f.district,
+        specialties: f.specialties, custom_specialty: f.custom_specialty,
+        city: f.city, district: f.district,
         phone, whatsapp: phone, tagline: f.tagline, description: f.description,
         gallery }} />
       <div>
