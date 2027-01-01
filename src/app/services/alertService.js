@@ -2,20 +2,32 @@
 // قبل تنفيذ SQL يرجع إنشاء التنبيه إلى البحوث المحفوظة القديمة
 // فلا ينكسر الزر، ويُرحَّل الصف عند تنفيذ SQL.
 import { getSupabase } from "../../shared/services/supabaseClient.js";
-import { fetchAppSettings } from "../../shared/services/appConfigService.js";
-import {
-  SMART_ALERT_SETTING_KEYS, parseSmartAlertSettings,
-} from "../../shared/services/smartAlerts.js";
+import { parseSmartAlertSettings } from "../../shared/services/smartAlerts.js";
 
-// إعدادات التنبيهات تُقرأ طازجة دائماً (refresh) ولا تمر بكاش
-// الإعدادات العامة (ذاكرة + localStorage لخمس دقائق): إخفاء الميزة
-// من الإدارة يجب أن يخفي الزر فوراً عند إعادة التحميل، لا بعد انتهاء
-// الكاش. التكرار المتزامن فقط يُدمج في طلب واحد جارٍ.
+// إعدادات التنبيهات تُقرأ طازجة دائماً من الخادم
+// (/api/match-action?a=smart_alert_settings) لا من app_settings
+// مباشرة: سياسة RLS على الجدول قائمة بيضاء لا تشمل مفاتيح
+// smart_alerts_*، فكانت القراءة العامة تعود فارغة وتظهر الميزة
+// رغم ضبط الإدارة false. ولا كاش هنا: الإخفاء يظهر عند إعادة
+// التحميل فوراً. التكرار المتزامن فقط يُدمج في طلب واحد جارٍ،
+// وأي عطل = enabled:false (إغلاق آمن، يختفي الزر لا يظهر).
 let smartAlertSettingsPromise = null;
 export function fetchSmartAlertSettings() {
   if (!smartAlertSettingsPromise) {
-    smartAlertSettingsPromise = fetchAppSettings(SMART_ALERT_SETTING_KEYS, { refresh: true })
-      .then(map => parseSmartAlertSettings(map))
+    smartAlertSettingsPromise = fetch("/api/match-action?a=smart_alert_settings", {
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    })
+      .then(async r => {
+        if (!r.ok) throw new Error(`smart_alert_settings ${r.status}`);
+        const data = await r.json();
+        return {
+          ...parseSmartAlertSettings({}),
+          ...data,
+          enabled: data?.enabled === true,
+        };
+      })
+      .catch(() => parseSmartAlertSettings({}))
       .finally(() => { smartAlertSettingsPromise = null; });
   }
   return smartAlertSettingsPromise;
