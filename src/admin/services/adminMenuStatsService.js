@@ -11,7 +11,8 @@ export async function fetchAdminDashboardCounts() {
     pendingAds,
     pendingUpgradeRequests,
     supportUnread,
-    advertiserAccessPending
+    advertiserAccessPending,
+    professionalsPending
   ] = await Promise.all([
     adminCount("/rest/v1/listings?admin_status=eq.pending&select=id"),
     adminCount("/rest/v1/reports?status=eq.pending&select=id"),
@@ -28,6 +29,10 @@ export async function fetchAdminDashboardCounts() {
     // ولا يكسر بقية عدّادات قائمة الإدارة.
     adminFetchJson("/api/advertiser-access", { action: "admin_pending_count" })
       .then(data => Number(data?.pending || 0) + Number(data?.link_ready || 0))
+      .catch(() => 0),
+    // دويرة طلبات انضمام المهنيين بانتظار الاعتماد بجانب «المهنيون»؛
+    // إن تعذّر العدّ يعود صفراً ولا يكسر بقية عدّادات قائمة الإدارة.
+    adminCount("/rest/v1/professionals?status=eq.pending&select=id")
       .catch(() => 0)
   ]);
 
@@ -39,6 +44,7 @@ export async function fetchAdminDashboardCounts() {
     pendingAdsCount: pendingAds || 0,
     pendingUpgradeRequestsCount: pendingUpgradeRequests || 0,
     supportUnreadCount: supportUnread || 0,
-    advertiserAccessPendingCount: advertiserAccessPending || 0
+    advertiserAccessPendingCount: advertiserAccessPending || 0,
+    professionalsPendingCount: professionalsPending || 0
   };
 }
