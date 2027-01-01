@@ -16,24 +16,29 @@ import {
 import {
   CARD_RATIO, alignment, detectCardCorners, targetFrameCorners, warpCard,
 } from "../services/cardPhotoScan.js";
+import {
+  MAX_PRO_PHOTOS, normalizeGallery, proGallery, proCover, proCardPhoto,
+  galleryPayload, galleryPayloadLegacy,
+} from "../../shared/services/professionalGallery.js";
+export { proGallery, proCover, proCardPhoto };
 
 // حِرفتي — مهنيون معتمدون، بتصميم بسيط متوافق مع نقش الموقع الأساسي:
 // أخضر الموقع وبطاقاته البيضاء وزواياه الدائرية وأزراره، بلا حركات زائدة.
 const COLUMNS = "id,name,specialties,city,district,phone,whatsapp,description,tagline,photo_url";
-// صور الأعمال (حتى 10): عمود photos قد لا يكون منفذاً بعد، فكل جلب
-// يجرّبه أولاً ويرجع للأعمدة القديمة عند غيابه بلا كسر الصفحة.
+// الصور موحدة: gallery (jsonb بعلم كرت) أصلاً، وقبل SQL الدمج
+// photos + card_photo_url توافقاً. كل جلب يجرّب الأحدث ويرجع
+// للأقدم عند غياب عمود بلا كسر الصفحة، والقراءة تدمج أي جيل.
 const COLUMNS_PHOTOS = COLUMNS + ",photos";
-// صورة الكرت الورقي المصوّرة: عمود card_photo_url قد لا يكون منفذاً
-// بعد، فكل جلب يجرّبه ثم يرجع للأعمدة الأقدم بلا كسر الصفحة.
 const COLUMNS_CARD = COLUMNS_PHOTOS + ",card_photo_url";
-export const proPhotos = p => (Array.isArray(p?.photos) ? p.photos.filter(Boolean) : []);
-export const proCardPhoto = p => p?.card_photo_url || "";
+const COLUMNS_GALLERY = COLUMNS_CARD + ",gallery";
 const missingPhotosColumn = e =>
-  /photos|card_photo_url|schema cache|column/i.test(String(e?.message || e || ""));
+  /gallery|photos|card_photo_url|schema cache|column/i.test(String(e?.message || e || ""));
 
 export async function fetchProfessional(id) {
   if (!id) return null;
-  let r = await supabase.from("professionals").select(COLUMNS_CARD)
+  let r = await supabase.from("professionals").select(COLUMNS_GALLERY)
+    .eq("id", id).eq("status", "approved").maybeSingle();
+  if (r.error) r = await supabase.from("professionals").select(COLUMNS_CARD)
     .eq("id", id).eq("status", "approved").maybeSingle();
   if (r.error) r = await supabase.from("professionals").select(COLUMNS_PHOTOS)
     .eq("id", id).eq("status", "approved").maybeSingle();
@@ -49,7 +54,8 @@ export async function fetchProfessionals({ city, district, limit = 200 } = {}) {
     if (city) q = q.eq("city", city);
     return q;
   };
-  let { data, error } = await build(COLUMNS_CARD);
+  let { data, error } = await build(COLUMNS_GALLERY);
+  if (error) ({ data, error } = await build(COLUMNS_CARD));
   if (error) ({ data, error } = await build(COLUMNS_PHOTOS));
   if (error) ({ data, error } = await build(COLUMNS));
   if (error || !Array.isArray(data)) return [];
@@ -89,9 +95,9 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
   const open = () => { if (canOpen) navigate(`/professionals/${p.id}`); };
   const place = [p.district, p.city].filter(Boolean).join(" — ");
   const specs = cleanSpecialties(p.specialties);
-  const photos = proPhotos(p);
-  const cardPhoto = proCardPhoto(p);
-  const cover = cardPhoto || photos[0] || p.photo_url;
+  const gallery = proGallery(p);
+  const coverItem = gallery[0] || null;
+  const cover = coverItem?.url || p.photo_url;
   const size = compact ? 104 : 130;
   const pro = DC.isDark ? PRO.darkMain : PRO.main;
   const proSoft = DC.isDark ? PRO.darkSoft : PRO.soft;
@@ -110,7 +116,7 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
           background: proSoft, flexShrink: 0, position: "relative", overflow: "hidden" }}>
           {cover ? (
             <img src={cover} alt={p.name} style={{ width: "100%", height: "100%",
-              objectFit: cardPhoto ? "contain" : "cover",
+              objectFit: coverItem?.card ? "contain" : "cover",
               position: "absolute", inset: 0 }} />
           ) : (
             <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column",
@@ -120,7 +126,7 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
             </div>)}
           <div style={{ position: "absolute", bottom: 4, right: 0, left: 0, textAlign: "center",
             background: PRO.main, color: "white", fontSize: 8, fontWeight: 900, padding: "2px 4px" }}>
-            🪪 مهني{photos.length > 1 ? ` · 📷 ${photos.length}` : ""}
+            🪪 مهني{gallery.length > 1 ? ` · 📷 ${gallery.length}` : ""}
           </div>
         </div>
         <div style={{ ...CC.listingBody, justifyContent: "flex-start", gap: 3 }}>
@@ -154,21 +160,47 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
 }
 
 
-// رفع صور الأعمال: نفس آلية صور الإعلانات تماماً (حاوية listing-images،
-// ضغط JPEG بلا علامة مائية وبلا EXIF، رفع في الخلفية عند الاختيار).
-// hasCardPhoto: صورة الكرت الورقي هي الواجهة إن وجدت، وصور الشغل
-// معرض بعدها فتُوسم الأولى «الأولى»؛ بلا كرت فالأولى هي الغلاف.
-function WorkPhotosEditor({ DC, userId, initial = [], onChange,
-  hasCardPhoto = false }) {
+// «📷 صوري» — قائمة صور واحدة مدمجة: صورة الكرت الورقي وصور الشغل
+// شبكة واحدة ترتيباً وحذفاً وحفظاً، الأولى هي الواجهة دائماً. زر
+// «صوّر كرتك» يفتح كاميرا المحاذاة الخضراء كما هي (إطار 85×55،
+// كشف حواف مستمر، ما يلتقط إلا لما يصير أخضر) فتدخل الصورة
+// موسومة «🪪 كرت» وتُعرض كاملة بلا قص؛ و«أضف صور شغل» بنفس آلية
+// صور الإعلانات (ضغط JPEG بلا علامة مائية وبلا EXIF، رفع بالخلفية).
+// تقديم صورة شغل على الكرت يجعلها الواجهة ويبقى الكرت موسوماً.
+function ProPhotosEditor({ DC, userId, initial = [], onChange }) {
   const dark = DC?.isDark;
-  const [items, setItems] = useState(() => initial.filter(Boolean).map((url, i) => ({
-    id: `saved-${i}-${url}`, url, preview: url, status: "done", progress: 100,
-    fingerprint: url })));
+  const [items, setItems] = useState(() => normalizeGallery(initial)
+    .map((x, i) => ({ id: `saved-${i}-${x.url}`, url: x.url, preview: x.url,
+      status: "done", progress: 100, card: x.card, fingerprint: x.url })));
+  const [stage, setStage] = useState("idle"); // idle|camera|edit
+  const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [imgSrc, setImgSrc] = useState("");
+  const [imgSize, setImgSize] = useState({ w: 4, h: 3 });
+  const [corners, setCorners] = useState(null);
+  const [detected, setDetected] = useState(false);
+  const [zoom, setZoom] = useState(100);
+  const [aligned, setAligned] = useState(false);
+  const [near, setNear] = useState(false);
+  const [edgeOk, setEdgeOk] = useState([false, false, false, false]);
+  const [liveCorners, setLiveCorners] = useState(null);
+  const [videoSize, setVideoSize] = useState({ w: 16, h: 9 });
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const stableSinceRef = useRef(null);
+  const capturedRef = useRef(false);
+  const lastCornersRef = useRef(null);
+  const sourceDataRef = useRef(null);
+  const previewRef = useRef(null);
+  const editBoxRef = useRef(null);
+  const dragRef = useRef(null);
+
   useEffect(() => {
-    onChange?.(items.filter(x => x.status === "done" && x.url).map(x => x.url),
-      items.some(x => x.status === "uploading"));
-  }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
+    onChange?.(items.filter(x => x.status === "done" && x.url)
+      .map(x => ({ url: x.url, card: Boolean(x.card) })),
+      busy || stage !== "idle"
+        || items.some(x => x.status === "uploading"));
+  }, [items, busy, stage]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function addFiles(fileList) {
     const { accepted, rejected } = validateImageSelection(items, fileList);
@@ -177,7 +209,7 @@ function WorkPhotosEditor({ DC, userId, initial = [], onChange,
     const fresh = accepted.map(file => ({
       id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, file,
       fingerprint: fileFingerprint(file), preview: URL.createObjectURL(file),
-      url: "", status: "uploading", progress: 0 }));
+      url: "", status: "uploading", progress: 0, card: false }));
     setItems(x => [...x, ...fresh]);
     const patch = (id, v) => setItems(x => x.map(y => y.id === id ? { ...y, ...v } : y));
     await runPool(fresh, 3, async item => {
@@ -203,103 +235,14 @@ function WorkPhotosEditor({ DC, userId, initial = [], onChange,
     if (item.url?.includes(marker))
       cleanupUploadedImages([item.url.split(marker)[1]]);
   }
-  const smallBtn = { border: `1px solid ${DC?.border || "#DCE6DF"}`, borderRadius: 8,
-    padding: "3px 8px", fontFamily: "inherit", fontSize: 12, fontWeight: 800,
-    cursor: "pointer", background: DC?.white || (dark ? "#16241B" : "#fff"),
-    color: DC?.text || "#17251D" };
-  return (
-    <div style={{ display: "grid", gap: 8 }}>
-      <div style={{ fontSize: 12, color: DC?.text3 || "#6B7A70", lineHeight: 1.8 }}>
-        {hasCardPhoto
-          ? "حتى 10 صور من شغلك — صورة كرتك هي واجهة بطاقتك، وصور الشغل معرض بعدها في صفحتك."
-          : "حتى 10 صور من شغلك — الأولى غلاف بطاقتك، وكلها تظهر في صفحتك."}
-        {" "}تُرفع فور اختيارها، بلا علامة مائية.
-      </div>
-      {items.length > 0 && (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-          {items.map((item, i) => (
-            <div key={item.id} style={{ width: 86 }}>
-              <div style={{ position: "relative", width: 86, height: 86, borderRadius: 12,
-                overflow: "hidden", border: `1px solid ${DC?.border || "#DCE6DF"}` }}>
-                {item.status === "error" ? (
-                  <div style={{ width: "100%", height: "100%", display: "flex",
-                    alignItems: "center", justifyContent: "center", fontSize: 26,
-                    background: dark ? "rgba(179,38,30,.14)" : "#FDECEA" }}>⚠️</div>
-                ) : (
-                  <img src={item.preview} alt="" style={{ width: "100%", height: "100%",
-                    objectFit: "cover", opacity: item.status === "done" ? 1 : .55 }} />)}
-                {i === 0 && <span style={{ position: "absolute", bottom: 0, right: 0, left: 0,
-                  textAlign: "center", background: PRO.main, color: "#fff",
-                  fontSize: 10, fontWeight: 900, padding: "2px 0" }}>{hasCardPhoto ? "الأولى" : "الغلاف"}</span>}
-                {item.status === "uploading" && (
-                  <span style={{ position: "absolute", top: 4, right: 4, background: "rgba(0,0,0,.65)",
-                    color: "#fff", borderRadius: 999, fontSize: 11, fontWeight: 900,
-                    padding: "2px 8px" }}>{item.progress}٪</span>)}
-              </div>
-              <div style={{ display: "flex", gap: 4, marginTop: 4, justifyContent: "center" }}>
-                <button type="button" aria-label="تقديم الصورة" style={smallBtn}
-                  disabled={i === 0} onClick={() => setItems(x => moveItem(x, i, -1))}>›</button>
-                <button type="button" aria-label="تأخير الصورة" style={smallBtn}
-                  disabled={i === items.length - 1}
-                  onClick={() => setItems(x => moveItem(x, i, 1))}>‹</button>
-                <button type="button" aria-label="حذف الصورة"
-                  style={{ ...smallBtn, color: "#B3261E" }}
-                  onClick={() => remove(item)}>✕</button>
-              </div>
-            </div>))}
-        </div>)}
-      {items.length < 10 && (
-        <label style={{ display: "block", textAlign: "center", borderRadius: 12,
-          border: `1.5px dashed ${PRO.main}`, color: dark ? PRO.darkMain : PRO.main,
-          padding: "13px", fontSize: 13.5, fontWeight: 900, cursor: "pointer",
-          background: dark ? PRO.darkSoft : PRO.soft }}>
-          📷 أضف صور شغلك ({items.length}/10)
-          <input type="file" accept={IMAGE_ACCEPT_ATTR} multiple hidden
-            onChange={e => { addFiles(e.target.files); e.target.value = ""; }} />
-        </label>)}
-      {[...new Set([msg, ...items.filter(x => x.status === "error")
-        .map(x => x.error)].filter(Boolean))].map(m => (
-        <div key={m} style={{ fontSize: 12.5, fontWeight: 800, color: "#B3261E" }}>{m}</div>))}
-    </div>
-  );
-}
-
-
-// «📷 صوّر كرتك»: كاميرا حية داخل الصفحة بإطار بأبعاد الكرت
-// (85×55) فوق البث، وكشف حواف مستمر — الإطار رمادي/أحمر ما دام
-// الكرت غير محاذٍ، ويخضرّ عند المحاذاة وعندها فقط يُفعَّل الالتقاط
-// (ويُلتقط تلقائياً بعد ثبات قصير). بعد الالتقاط/الاختيار: مزامنة
-// حواف تلقائية + نقاط زوايا تُسحب يدوياً + تصحيح منظور ومعاينة.
-// إن رُفضت الكاميرا الحية أو لم تُدعم: اختيار صورة/كاميرا النظام
-// مع نفس مزامنة الحواف بعدها. HEIC عبر processImageFile الحالي.
-function CardPhotoEditor({ DC, userId, initial = "", onChange }) {
-  const dark = DC?.isDark;
-  const [savedUrl, setSavedUrl] = useState(initial || "");
-  const [stage, setStage] = useState("idle"); // idle|camera|edit
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState("");
-  const [imgSrc, setImgSrc] = useState("");
-  const [imgSize, setImgSize] = useState({ w: 4, h: 3 });
-  const [corners, setCorners] = useState(null);
-  const [detected, setDetected] = useState(false);
-  const [zoom, setZoom] = useState(100);
-  const [aligned, setAligned] = useState(false);
-  const [near, setNear] = useState(false);
-  const [edgeOk, setEdgeOk] = useState([false, false, false, false]);
-  const [liveCorners, setLiveCorners] = useState(null);
-  const [videoSize, setVideoSize] = useState({ w: 16, h: 9 });
-  const videoRef = useRef(null);
-  const streamRef = useRef(null);
-  const stableSinceRef = useRef(null);
-  const capturedRef = useRef(false);
-  const lastCornersRef = useRef(null);
-  const sourceDataRef = useRef(null);
-  const previewRef = useRef(null);
-  const editBoxRef = useRef(null);
-  const dragRef = useRef(null);
-
-  useEffect(() => { onChange?.(savedUrl, busy || stage === "edit"); },
-    [savedUrl, busy, stage]); // eslint-disable-line react-hooks/exhaustive-deps
+  // كرت جديد بلا موضع: القائمة ممتلئة ولا كرت سابق يستبدله.
+  const cardFull = items.length >= MAX_PRO_PHOTOS
+    && !items.some(x => x.card);
+  const guardCard = () => {
+    if (!cardFull) return false;
+    setMsg(`صورك ${MAX_PRO_PHOTOS} كاملة — احذف صورة أولاً ثم صوّر كرتك.`);
+    return true;
+  };
 
   const stopCamera = () => {
     streamRef.current?.getTracks?.().forEach(t => t.stop());
@@ -493,7 +436,7 @@ function CardPhotoEditor({ DC, userId, initial = "", onChange }) {
   async function saveCard() {
     if (!corners || !sourceDataRef.current || busy) return;
     try {
-      setBusy(true); setMsg("جارٍ حفظ صورة كرتك…");
+      setBusy(true); setMsg("جارٍ تجهيز صورة كرتك…");
       const out = warpCard(sourceDataRef.current, corners);
       if (!out) throw new Error("تعذر تصحيح منظور الكرت");
       const canvas = document.createElement("canvas");
@@ -508,18 +451,32 @@ function CardPhotoEditor({ DC, userId, initial = "", onChange }) {
           getToken: async () =>
             (await supabase.auth.getSession()).data?.session?.access_token || null,
         });
-      setSavedUrl(url); setStage("idle");
-      setMsg("✅ صورة كرتك جاهزة — اضغط حفظ بالأسفل لتثبيتها على بطاقتك.");
+      // تدخل القائمة الموحدة موسومة كرتاً: تستبدل كرتاً سابقاً في
+      // موضعه، أو تتصدر القائمة فتصير الواجهة. الترتيب بعدها بيده.
+      setItems(x => {
+        const fresh = { id: `card-${Date.now()}`, url, preview: url,
+          status: "done", progress: 100, card: true, fingerprint: url };
+        const at = x.findIndex(y => y.card);
+        if (at >= 0) return x.map((y, i) => i === at ? fresh : y);
+        return [fresh, ...x];
+      });
+      setStage("idle");
+      setMsg("✅ صورة كرتك دخلت صورك موسومة «🪪 كرت» — اضغط حفظ بالأسفل لتثبيتها.");
     } catch (e) {
       setMsg(e?.message || "تعذر حفظ صورة الكرت");
     } finally { setBusy(false); }
   }
+
 
   const btn = (bg, color = "#fff") => ({
     border: "none", borderRadius: 9, padding: "11px 14px", cursor: "pointer",
     fontFamily: "inherit", fontSize: 13.5, fontWeight: 800, background: bg, color });
   const ghostBtn = { ...btn(dark ? "rgba(255,255,255,.08)" : "#EEF3F0",
     DC?.text || "#17251D"), border: `1px solid ${DC?.border || "#DCE6DF"}` };
+  const smallBtn = { border: `1px solid ${DC?.border || "#DCE6DF"}`, borderRadius: 8,
+    padding: "3px 8px", fontFamily: "inherit", fontSize: 12, fontWeight: 800,
+    cursor: "pointer", background: DC?.white || (dark ? "#16241B" : "#fff"),
+    color: DC?.text || "#17251D" };
   const frame = targetFrameCorners(videoSize.w, videoSize.h);
   const frameColor = aligned ? "#16A34A" : "#DC2626";
   const pct = c => `${c.x * 100},${c.y * 100}`;
@@ -527,51 +484,90 @@ function CardPhotoEditor({ DC, userId, initial = "", onChange }) {
   return (
     <div style={{ display: "grid", gap: 8 }}>
       <div style={{ fontSize: 12, color: DC?.text3 || "#6B7A70", lineHeight: 1.8 }}>
-        عندك كرت ورقي؟ صوّره داخل الإطار بأبعاد الكرت (85×55) —
-        ما يلتقط إلا لما يصير الإطار أخضر عند محاذاة الحواف،
-        وتصير صورة كرتك واجهة بطاقتك.
+        حتى {MAX_PRO_PHOTOS} صور في قائمة واحدة — الأولى واجهة بطاقتك،
+        رتّبها بالأسهم. صوّر كرتك الورقي داخل الإطار بأبعاد الكرت
+        (85×55) — ما يلتقط إلا لما يصير الإطار أخضر عند محاذاة
+        الحواف، وتدخل موسومة «🪪 كرت». تُرفع فور اختيارها، بلا علامة مائية.
       </div>
 
-      {stage === "idle" && savedUrl && (
-        <div>
-          <img src={savedUrl} alt="صورة كرتك" style={{ width: "100%",
-            aspectRatio: "85 / 55", objectFit: "cover", borderRadius: 12,
-            border: `1px solid ${DC?.border || "#DCE6DF"}` }} />
-          <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-            <button type="button" style={{ ...btn(PRO.main), flex: 1 }}
-              onClick={startCamera}>📷 صوّر كرتك من جديد</button>
-            <button type="button" style={{ ...ghostBtn, color: "#B3261E" }}
-              onClick={() => { setSavedUrl("");
-                setMsg("حُذفت صورة الكرت — تصير أول صورة شغل غلاف بطاقتك (أو الكرت المصمم إن لا صور) بعد الحفظ بالأسفل."); }}>
-              🗑 حذف صورة الكرت</button>
-          </div>
-        </div>)}
-
-      {stage === "idle" && !savedUrl && (
-        <div style={{ display: "grid", gap: 8 }}>
-          {/* إطار إرشادي بأبعاد الكرت قبل فتح الكاميرا */}
-          <div style={{ aspectRatio: "85 / 55", borderRadius: 12,
-            border: `2px dashed ${dark ? PRO.darkMain : PRO.main}`,
-            background: dark ? PRO.darkSoft : PRO.soft, display: "flex",
-            alignItems: "center", justifyContent: "center", fontSize: 30 }}>🪪</div>
-          <button type="button" style={btn(PRO.main)} onClick={startCamera}>
-            📷 صوّر كرتك
+      {stage === "idle" && (<>
+        {items.length > 0 && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            {items.map((item, i) => (
+              <div key={item.id} style={{ width: 86 }}>
+                <div style={{ position: "relative", width: 86, height: 86, borderRadius: 12,
+                  overflow: "hidden", border: `1px solid ${DC?.border || "#DCE6DF"}`,
+                  background: dark ? PRO.darkSoft : PRO.soft }}>
+                  {item.status === "error" ? (
+                    <div style={{ width: "100%", height: "100%", display: "flex",
+                      alignItems: "center", justifyContent: "center", fontSize: 26,
+                      background: dark ? "rgba(179,38,30,.14)" : "#FDECEA" }}>⚠️</div>
+                  ) : (
+                    <img src={item.preview} alt={item.card ? "صورة كرتك" : ""}
+                      style={{ width: "100%", height: "100%",
+                        objectFit: item.card ? "contain" : "cover",
+                        opacity: item.status === "done" ? 1 : .55 }} />)}
+                  {item.card && <span style={{ position: "absolute", top: 4, right: 4,
+                    background: PRO.main, color: "#fff", borderRadius: 999,
+                    fontSize: 10, fontWeight: 900, padding: "2px 8px" }}>🪪 كرت</span>}
+                  {i === 0 && <span style={{ position: "absolute", bottom: 0, right: 0, left: 0,
+                    textAlign: "center", background: PRO.main, color: "#fff",
+                    fontSize: 10, fontWeight: 900, padding: "2px 0" }}>الواجهة</span>}
+                  {item.status === "uploading" && (
+                    <span style={{ position: "absolute", top: 4, left: 4, background: "rgba(0,0,0,.65)",
+                      color: "#fff", borderRadius: 999, fontSize: 11, fontWeight: 900,
+                      padding: "2px 8px" }}>{item.progress}٪</span>)}
+                </div>
+                <div style={{ display: "flex", gap: 4, marginTop: 4, justifyContent: "center" }}>
+                  <button type="button" aria-label="تقديم الصورة" style={smallBtn}
+                    disabled={i === 0} onClick={() => setItems(x => moveItem(x, i, -1))}>›</button>
+                  <button type="button" aria-label="تأخير الصورة" style={smallBtn}
+                    disabled={i === items.length - 1}
+                    onClick={() => setItems(x => moveItem(x, i, 1))}>‹</button>
+                  <button type="button" aria-label="حذف الصورة"
+                    style={{ ...smallBtn, color: "#B3261E" }}
+                    onClick={() => remove(item)}>✕</button>
+                </div>
+              </div>))}
+          </div>)}
+        <div style={{ display: "flex", gap: 8 }}>
+          <button type="button" style={{ ...btn(PRO.main), flex: 1 }}
+            onClick={() => { if (!guardCard()) startCamera(); }}>
+            📷 صوّر كرتك{items.some(x => x.card) ? " من جديد" : ""}
           </button>
-          <div style={{ display: "flex", gap: 8 }}>
-            <label style={{ ...ghostBtn, flex: 1, textAlign: "center" }}>
-              📸 كاميرا النظام
-              <input type="file" accept={IMAGE_ACCEPT_ATTR} capture="environment"
-                hidden onChange={e => { pickFile(e.target.files?.[0]);
-                  e.target.value = ""; }} />
-            </label>
-            <label style={{ ...ghostBtn, flex: 1, textAlign: "center" }}>
-              🖼 اختر صورة كرت
-              <input type="file" accept={IMAGE_ACCEPT_ATTR} hidden
-                onChange={e => { pickFile(e.target.files?.[0]);
-                  e.target.value = ""; }} />
-            </label>
-          </div>
-        </div>)}
+          {items.length < MAX_PRO_PHOTOS ? (
+            <label style={{ flex: 1, textAlign: "center", borderRadius: 9,
+              border: `1.5px dashed ${PRO.main}`, color: dark ? PRO.darkMain : PRO.main,
+              padding: "11px 14px", fontSize: 13.5, fontWeight: 900, cursor: "pointer",
+              background: dark ? PRO.darkSoft : PRO.soft }}>
+              📷 أضف صور شغل ({items.length}/{MAX_PRO_PHOTOS})
+              <input type="file" accept={IMAGE_ACCEPT_ATTR} multiple hidden
+                onChange={e => { addFiles(e.target.files); e.target.value = ""; }} />
+            </label>) : (
+            <div style={{ flex: 1, textAlign: "center", borderRadius: 9,
+              padding: "11px 14px", fontSize: 13.5, fontWeight: 900,
+              color: DC?.text3 || "#6B7A70",
+              border: `1px solid ${DC?.border || "#DCE6DF"}` }}>
+              صورك كاملة ({items.length}/{MAX_PRO_PHOTOS})
+            </div>)}
+        </div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <label style={{ ...ghostBtn, flex: 1, textAlign: "center",
+            padding: "8px 10px", fontSize: 12.5 }}>
+            📸 كاميرا النظام للكرت
+            <input type="file" accept={IMAGE_ACCEPT_ATTR} capture="environment"
+              hidden onChange={e => { if (!guardCard()) pickFile(e.target.files?.[0]);
+                e.target.value = ""; }} />
+          </label>
+          <label style={{ ...ghostBtn, flex: 1, textAlign: "center",
+            padding: "8px 10px", fontSize: 12.5 }}>
+            🖼 اختر صورة كرت
+            <input type="file" accept={IMAGE_ACCEPT_ATTR} hidden
+              onChange={e => { if (!guardCard()) pickFile(e.target.files?.[0]);
+                e.target.value = ""; }} />
+          </label>
+        </div>
+      </>)}
 
       {stage === "camera" && (
         <div style={{ display: "grid", gap: 8 }}>
@@ -713,8 +709,10 @@ function CardPhotoEditor({ DC, userId, initial = "", onChange }) {
           </div>
         </div>)}
 
-      {msg && <div style={{ fontSize: 12.5, fontWeight: 800, lineHeight: 1.8,
-        color: msg.startsWith("✅") ? "#0B5C43" : "#B3261E" }}>{msg}</div>}
+      {[...new Set([msg, ...items.filter(x => x.status === "error")
+        .map(x => x.error)].filter(Boolean))].map(m => (
+        <div key={m} style={{ fontSize: 12.5, fontWeight: 800, lineHeight: 1.8,
+          color: m.startsWith("✅") ? "#0B5C43" : "#B3261E" }}>{m}</div>))}
     </div>
   );
 }
@@ -785,7 +783,9 @@ export function JoinDiwanForm({ DC, user }) {
       .then(({ data }) => { if (on) setProfile(data || null); })
       .catch(() => {});
     (async () => {
-      let r = await supabase.from("professionals").select(COLUMNS_CARD + ",status")
+      let r = await supabase.from("professionals").select(COLUMNS_GALLERY + ",status")
+        .eq("user_id", authUser.id).limit(1);
+      if (r.error) r = await supabase.from("professionals").select(COLUMNS_CARD + ",status")
         .eq("user_id", authUser.id).limit(1);
       if (r.error) r = await supabase.from("professionals").select(COLUMNS_PHOTOS + ",status")
         .eq("user_id", authUser.id).limit(1);
@@ -807,17 +807,13 @@ export function JoinDiwanForm({ DC, user }) {
   const accountPhone = /^0+$/.test(rawPhone.replace(/\D/g, "")) ? "" : rawPhone;
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
-  const [photos, setPhotos] = useState([]);
-  const [photosBusy, setPhotosBusy] = useState(false);
+  const [gallery, setGallery] = useState([]);
+  const [galleryBusy, setGalleryBusy] = useState(false);
   const [photosWarn, setPhotosWarn] = useState("");
-  const [myPhotos, setMyPhotos] = useState(null);
-  const [myPhotosBusy, setMyPhotosBusy] = useState(false);
+  const [myGallery, setMyGallery] = useState(null);
+  const [myGalleryBusy, setMyGalleryBusy] = useState(false);
   const [savingPhotos, setSavingPhotos] = useState(false);
   const [photosMsg, setPhotosMsg] = useState("");
-  const [cardPhoto, setCardPhoto] = useState("");
-  const [cardBusy, setCardBusy] = useState(false);
-  const [myCardPhoto, setMyCardPhoto] = useState(null);
-  const [myCardBusy, setMyCardBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editBusy, setEditBusy] = useState(false);
   const [editMsg, setEditMsg] = useState("");
@@ -885,7 +881,7 @@ export function JoinDiwanForm({ DC, user }) {
     if (!accountName) return setError("حسابك بلا اسم — أضف اسمك من حسابي ثم عاود");
     if (!f.specialties.length) return setError("اختر حرفة واحدة على الأقل");
     if (!f.city) return setError("اختر مدينتك");
-    if (photosBusy || cardBusy)
+    if (galleryBusy)
       return setError("انتظر انتهاء رفع الصور أو اعتماد صورة الكرت ثم أرسل");
     if (digits.length < 7 || digits.length > 15)
       return setError("أدخل رقم هاتف صحيحاً بصيغة دولية، مثال: +9639xxxxxxxx أو +49xxxxxxxxx");
@@ -909,14 +905,17 @@ export function JoinDiwanForm({ DC, user }) {
         phone, whatsapp: phone,
         tagline: f.tagline.trim() || null, description: f.description.trim() || null,
         status: "pending", source: "self",
-        ...(photos.length ? { photos } : {}),
-        ...(cardPhoto ? { card_photo_url: cardPhoto } : {}),
+        ...(gallery.length ? galleryPayload(gallery) : {}),
       };
       let { error: err } = await supabase.from("professionals").insert(payload);
-      if (err && (photos.length || cardPhoto) && missingPhotosColumn(err)) {
-        // عمود الصور/صورة الكرت غير مفعّل بعد: يُرسل الطلب بدونهما مع
-        // تنبيه واضح، ولا يضيع الطلب كله بسبب الصور.
-        const { photos: _drop, card_photo_url: _dropCard, ...rest } = payload;
+      if (err && gallery.length && missingPhotosColumn(err)) {
+        // عمود gallery غير مفعّل بعد: نفس القائمة على العمودين
+        // القديمين توافقاً، بلا فقدان ولا ضياع للطلب.
+        const { gallery: _drop, ...rest } = payload;
+        ({ error: err } = await supabase.from("professionals").insert(rest));
+      }
+      if (err && gallery.length && missingPhotosColumn(err)) {
+        const { gallery: _g, photos: _p, card_photo_url: _c, ...rest } = payload;
         ({ error: err } = await supabase.from("professionals").insert(rest));
         if (!err) setPhotosWarn(
           "وصل طلبك، لكن صورك لم تُحفظ بعد — حفظ الصور يحتاج تفعيلاً من الإدارة، أضفها من «كرتي» بعد التفعيل.");
@@ -983,7 +982,7 @@ export function JoinDiwanForm({ DC, user }) {
       if (err || !data?.length) throw new Error(
         "حذف الكرت يحتاج تفعيلاً من الإدارة أولاً — كرتك كما هو، عاود بعد التفعيل.");
       setMine(null); setEditing(false); setDone(false);
-      setMyPhotos(null); setMyCardPhoto(null);
+      setMyGallery(null);
       setF({ specialties: [], city_id: "", city: "", district_id: "",
         district: "", village_id: "", phone: "", tagline: "", description: "" });
     } catch (e) { setEditMsg(e.message || "تعذر حذف الكرت"); }
@@ -991,31 +990,27 @@ export function JoinDiwanForm({ DC, user }) {
   }
 
   async function saveMyPhotos() {
-    if (myPhotosBusy || myCardBusy)
+    if (myGalleryBusy)
       return setPhotosMsg("انتظر انتهاء رفع الصور أو اعتماد صورة الكرت");
     try {
       setSavingPhotos(true); setPhotosMsg("");
-      const nextPhotos = myPhotos ?? proPhotos(mine);
-      const nextCard = myCardPhoto ?? proCardPhoto(mine);
+      const next = myGallery ?? proGallery(mine);
+      const payload = galleryPayload(next);
       let { data, error: err } = await supabase.from("professionals")
-        .update({ photos: nextPhotos, card_photo_url: nextCard || null,
-          updated_at: new Date().toISOString() })
+        .update({ ...payload, updated_at: new Date().toISOString() })
         .eq("user_id", authUser.id).select("id");
       if (err && missingPhotosColumn(err)) {
-        // عمود صورة الكرت غير مفعّل بعد: احفظ صور الشغل وحدها ونبّه.
+        // عمود gallery غير مفعّل بعد: القائمة نفسها على العمودين
+        // القديمين (photos بترتيبها + card_photo_url للموسومة).
         ({ data, error: err } = await supabase.from("professionals")
-          .update({ photos: nextPhotos, updated_at: new Date().toISOString() })
+          .update({ ...galleryPayloadLegacy(next),
+            updated_at: new Date().toISOString() })
           .eq("user_id", authUser.id).select("id"));
-        if (!err && data?.length) {
-          setMine(m => ({ ...m, photos: nextPhotos }));
-          setPhotosMsg("✅ حُفظت صور شغلك — صورة الكرت تحتاج تفعيلاً من الإدارة أولاً.");
-          return;
-        }
       }
       if (err || !data?.length) throw new Error(
         "حفظ الصور يحتاج تفعيلاً من الإدارة أولاً — صورك مرفوعة، عاود الحفظ بعد التفعيل.");
-      setMine(m => ({ ...m, photos: nextPhotos, card_photo_url: nextCard }));
-      setPhotosMsg("✅ حُفظت صور شغلك وصورة كرتك");
+      setMine(m => ({ ...m, ...payload }));
+      setPhotosMsg("✅ حُفظت صورك");
     } catch (e) { setPhotosMsg(e.message || "تعذر حفظ الصور"); }
     finally { setSavingPhotos(false); }
   }
@@ -1088,8 +1083,7 @@ export function JoinDiwanForm({ DC, user }) {
             ? "🙈 مخفية — تواصل مع الدعم"
             : "⏳ بانتظار الاعتماد — هكذا ستظهر بطاقتك للزبائن بعد اعتماد الإدارة.")}
       <ProfessionalCard DC={DC} p={{ ...mine,
-        card_photo_url: myCardPhoto ?? proCardPhoto(mine),
-        photos: myPhotos ?? proPhotos(mine) }} clickable={false} />
+        gallery: myGallery ?? proGallery(mine) }} clickable={false} />
       {!editing && (
         <button onClick={openEdit} style={{ width: "100%", borderRadius: 9,
           padding: "11px", cursor: "pointer", fontFamily: "inherit",
@@ -1115,8 +1109,7 @@ export function JoinDiwanForm({ DC, user }) {
               specialties: f.specialties, city: f.city, district: f.district,
               phone, whatsapp: phone, tagline: f.tagline,
               description: f.description,
-              card_photo_url: myCardPhoto ?? proCardPhoto(mine),
-              photos: myPhotos ?? proPhotos(mine) }} />
+              gallery: myGallery ?? proGallery(mine) }} />
           </div>
           <div style={{ display: "flex", gap: 10 }}>
             <button onClick={saveEdit} disabled={editBusy} style={{ flex: 1,
@@ -1138,25 +1131,18 @@ export function JoinDiwanForm({ DC, user }) {
       {editMsg && <div style={{ fontSize: 12.5, fontWeight: 800,
         color: editMsg.startsWith("✅") ? "#0B5C43" : "#B3261E" }}>{editMsg}</div>}
       <div>
-        <label style={label}>🪪 صورة كرتك الورقي</label>
-        <CardPhotoEditor DC={DC} userId={authUser.id}
-          initial={proCardPhoto(mine)}
-          onChange={(url, busy) => { setMyCardPhoto(url); setMyCardBusy(busy); }} />
-      </div>
-      <div>
-        <label style={label}>📷 صور شغلك</label>
-        <WorkPhotosEditor DC={DC} userId={authUser.id} initial={proPhotos(mine)}
-          hasCardPhoto={Boolean(myCardPhoto ?? proCardPhoto(mine))}
-          onChange={(urls, busy) => { setMyPhotos(urls); setMyPhotosBusy(busy); }} />
+        <label style={label}>📷 صوري</label>
+        <ProPhotosEditor DC={DC} userId={authUser.id} initial={proGallery(mine)}
+          onChange={(items, busy) => { setMyGallery(items); setMyGalleryBusy(busy); }} />
         <button onClick={saveMyPhotos}
-          disabled={savingPhotos || myPhotosBusy || myCardBusy}
+          disabled={savingPhotos || myGalleryBusy}
           style={{ width: "100%", border: "none", borderRadius: 9, padding: "11px",
             marginTop: 10, cursor: "pointer", fontFamily: "inherit", fontSize: 13.5,
             fontWeight: 800, color: "#fff",
-            opacity: savingPhotos || myPhotosBusy || myCardBusy ? .6 : 1,
+            opacity: savingPhotos || myGalleryBusy ? .6 : 1,
             background: DC?.primaryStrong || "#0B5C43" }}>
-          {myPhotosBusy || myCardBusy ? "جارٍ رفع الصور…"
-            : savingPhotos ? "جارٍ الحفظ…" : "حفظ الصور وصورة الكرت"}
+          {myGalleryBusy ? "جارٍ رفع الصور…"
+            : savingPhotos ? "جارٍ الحفظ…" : "حفظ صوري"}
         </button>
         {photosMsg && <div style={{ fontSize: 12.5, fontWeight: 800, marginTop: 8,
           color: photosMsg.startsWith("✅") ? "#0B5C43" : "#B3261E" }}>{photosMsg}</div>}
@@ -1195,22 +1181,16 @@ export function JoinDiwanForm({ DC, user }) {
       </div>
       {cardFields}
       <div>
-        <label style={label}>🪪 صورة كرتك الورقي</label>
-        <CardPhotoEditor DC={DC} userId={authUser.id}
-          onChange={(url, busy) => { setCardPhoto(url); setCardBusy(busy); }} />
-      </div>
-      <div>
-        <label style={label}>📷 صور شغلك</label>
-        <WorkPhotosEditor DC={DC} userId={authUser.id}
-          hasCardPhoto={Boolean(cardPhoto)}
-          onChange={(urls, busy) => { setPhotos(urls); setPhotosBusy(busy); }} />
+        <label style={label}>📷 صوري</label>
+        <ProPhotosEditor DC={DC} userId={authUser.id}
+          onChange={(items, busy) => { setGallery(items); setGalleryBusy(busy); }} />
       </div>
       <div>
         <label style={label}>معاينة بطاقتك</label>
         <ProfessionalCard DC={DC} clickable={false} p={{ name: accountName || "اسمك هنا",
           specialties: f.specialties, city: f.city, district: f.district,
           phone, whatsapp: phone, tagline: f.tagline, description: f.description,
-          card_photo_url: cardPhoto, photos }} />
+          gallery }} />
       </div>
       {error && <div style={{ fontSize: 13, fontWeight: 800, color: "#B3261E",
         background: dark ? "rgba(179,38,30,.14)" : "#FDECEA", borderRadius: 12,
@@ -1221,7 +1201,7 @@ export function JoinDiwanForm({ DC, user }) {
           fontFamily: "inherit", fontSize: 14, fontWeight: 800, color: "#fff",
           opacity: busy ? .6 : 1, background: DC?.primaryStrong || "#0B5C43",
           transition: "all 0.2s" }}>
-          {busy ? "جارٍ الإرسال…" : photosBusy || cardBusy
+          {busy ? "جارٍ الإرسال…" : galleryBusy
             ? "جارٍ رفع الصور…" : "أرسل طلب الانضمام"}
         </button>
       </div>
