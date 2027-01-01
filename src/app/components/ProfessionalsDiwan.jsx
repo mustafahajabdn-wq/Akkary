@@ -4,7 +4,7 @@ import { supabase } from "../../shared/services/supabaseClient.js";
 import { CC } from "../../shared/styles/componentStyles.js";
 import { C } from "../../shared/constants/colors.js";
 
-// ديوان الحرفة — مهنيون معتمدون، بتصميم بسيط متوافق مع نقش الموقع الأساسي:
+// حِرفتي — مهنيون معتمدون، بتصميم بسيط متوافق مع نقش الموقع الأساسي:
 // أخضر الموقع وبطاقاته البيضاء وزواياه الدائرية وأزراره، بلا حركات زائدة.
 export const SPECIALTIES = [...new Set(["صحية","كهرباء","تركيب طاقة شمسية","مهندس","دهان","بلاط","نجارة","حدادة وألمنيوم","تكييف","بناء وإكساء","عزل","نقل عفش","حدائق"])];
 export const SPEC_ICON = { "صحية":"🔧","كهرباء":"⚡","تركيب طاقة شمسية":"☀️","مهندس":"📐","دهان":"🎨","بلاط":"🧱","نجارة":"🪚","حدادة وألمنيوم":"🔩","تكييف":"❄️","بناء وإكساء":"🏗️","عزل":"🛡️","نقل عفش":"🚚","حدائق":"🌿" };
@@ -34,7 +34,7 @@ export const waLink = (p, quote = false) => {
   const place = [p.district, p.city].filter(Boolean).join("، ");
   const msg = quote
     ? `السلام عليكم ${p.name}، أطلب عرض سعر لخدمة ${specs} في ${place}. هل يمكنك إرسال التفاصيل والتكلفة التقريبية؟`
-    : `السلام عليكم ${p.name}، رأيت بطاقتك في ديوان الحرفة بطابو أخضر (${specs} — ${place}) وأود الاستفسار عن خدمتك.`;
+    : `السلام عليكم ${p.name}، رأيت بطاقتك في حِرفتي بطابو أخضر (${specs} — ${place}) وأود الاستفسار عن خدمتك.`;
   return `https://wa.me/${waNumber(p)}?text=${encodeURIComponent(msg)}`;
 };
 const initials = n => String(n || "؟").trim().split(/\s+/).slice(0, 2).map(w => w[0]).join("");
@@ -280,7 +280,7 @@ export function JoinDiwanForm({ DC, user, onClose }) {
       <div style={{ fontSize: 36 }}>🪪</div>
       <p style={{ fontSize: 13.5, lineHeight: 1.9, color: DC?.text3 || "#6B7A70" }}>
         {mine.status === "approved"
-          ? "بطاقتك معتمدة وظاهرة في الديوان."
+          ? "بطاقتك معتمدة وظاهرة في حِرفتي."
           : "طلبك وصل وبانتظار اعتماد الإدارة."}
       </p>
     </div>);
@@ -290,7 +290,7 @@ export function JoinDiwanForm({ DC, user, onClose }) {
       <div style={{ fontSize: 40 }}>✅</div>
       <h3 style={{ fontSize: 18, fontWeight: 900, margin: "10px 0 6px" }}>وصل طلبك</h3>
       <p style={{ fontSize: 13.5, lineHeight: 1.9, color: DC?.text3 || "#6B7A70" }}>
-        بطاقتك تظهر في ديوان الحرفة وبجانب إعلانات منطقتك بعد اعتماد الإدارة.
+        بطاقتك تظهر في حِرفتي وبجانب إعلانات منطقتك بعد اعتماد الإدارة.
       </p>
       {onClose && <button onClick={onClose} style={{ border: "none", borderRadius: 9, padding: "10px 24px",
         cursor: "pointer", fontFamily: "inherit", fontSize: 13.5, fontWeight: 800, color: "#fff",
