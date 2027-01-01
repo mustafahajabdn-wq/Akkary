@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   SPECIALTIES, SPEC_ICON, GREEN, GREEN2, GOLD, GOLD2, CREAM,
-  SealStar, mashrabiya, ProfessionalSealCard, fetchProfessionals,
+  SealStar, mashrabiya, ProfessionalSealCard, fetchProfessionals, JoinDiwanForm,
 } from "../components/ProfessionalsDiwan.jsx";
 
 // ديوان الحرفة — صفحة المهنيين العامة: ختم حرفة لكل مهني معتمد،
@@ -16,6 +16,7 @@ export default function ProfessionalsPage({ DC }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
+  const [joining, setJoining] = useState(false);
   const spec = params.get("spec") || "all";
   const city = params.get("city") || "all";
   const dark = DC?.isDark;
@@ -63,6 +64,14 @@ export default function ProfessionalsPage({ DC }) {
           حيث يسكن البيت، تسكن الحرفة — مهنيو سوريا المعتمدون
           <br />صحية وكهرباء وطاقة شمسية وإكساء، بختم طابو أخضر
         </p>
+        <div style={{ marginTop: 14 }}>
+          <button onClick={() => setJoining(true)} style={{
+            border: `1px solid ${GOLD}`, borderRadius: 999, padding: "9px 22px", cursor: "pointer",
+            fontFamily: "inherit", fontSize: 13.5, fontWeight: 900, color: GREEN,
+            background: `linear-gradient(135deg,${GOLD2},${GOLD})` }}>
+            🪪 أنت مهني؟ انضم إلى الديوان
+          </button>
+        </div>
         {!loading && rows.length > 0 && (
           <div style={{ marginTop: 12, display: "inline-block", background: "rgba(231,198,90,.16)",
             border: `1px solid ${GOLD}`, borderRadius: 999, padding: "4px 16px",
@@ -110,11 +119,11 @@ export default function ProfessionalsPage({ DC }) {
               ? "جرّب اختصاصاً أو مدينة أخرى، أو تواصل مع الدعم لنصلك بحرفي منطقتك."
               : "أول أختام الحرفة تُنقش الآن. أنت مهني؟ انضم إلى الديوان واجعل بطاقتك بجانب بيوت سوريا."}
           </p>
-          <button onClick={() => navigate("/help")} style={{
+          <button onClick={() => setJoining(true)} style={{
             border: "none", borderRadius: 14, padding: "12px 26px", cursor: "pointer",
             fontFamily: "inherit", fontSize: 14.5, fontWeight: 900, color: GREEN,
             background: `linear-gradient(135deg,${GOLD2},${GOLD})` }}>
-            🪪 انضم كمهني عبر الدعم
+            🪪 انضم كمهني
           </button>
         </div>
       ) : (
@@ -133,15 +142,30 @@ export default function ProfessionalsPage({ DC }) {
             <p style={{ fontSize: 13.5, lineHeight: 1.9, opacity: .85, margin: "6px 0 12px" }}>
               اختم اسمك في الديوان، ليظهر بجانب إعلانات منطقتك وبيوتها الجديدة.
             </p>
-            <button onClick={() => navigate("/help")} style={{
+            <button onClick={() => setJoining(true)} style={{
               border: "none", borderRadius: 14, padding: "11px 24px", cursor: "pointer",
               fontFamily: "inherit", fontSize: 14, fontWeight: 900, color: "#fff",
               background: `linear-gradient(135deg,${GREEN2},${GREEN})` }}>
-              🪪 اطلب الانضمام
+              🪪 انضم كمهني
             </button>
           </div>
         </>
       )}
+      {joining && (
+        <section style={{ marginTop: 22, borderRadius: 24, padding: "20px 16px",
+          border: `1.5px solid ${GOLD}`, background: dark ? "#122019" : "#FFFDF6",
+          boxShadow: "0 18px 40px rgba(6,57,43,.18)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
+            <SealStar size={48} />
+            <div>
+              <h2 style={{ margin: 0, fontSize: 21, fontWeight: 900 }}>انضم إلى ديوان الحرفة</h2>
+              <div style={{ fontSize: 12.5, opacity: .8, fontWeight: 800 }}>
+                املأ بطاقتك، وتظهر بعد اعتماد الإدارة
+              </div>
+            </div>
+          </div>
+          <JoinDiwanForm DC={DC} onClose={() => setJoining(false)} />
+        </section>)}
     </div>
   );
 }
