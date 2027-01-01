@@ -40,22 +40,27 @@ export const waLink = (p, quote = false) => {
 const initials = n => String(n || "؟").trim().split(/\s+/).slice(0, 2).map(w => w[0]).join("");
 
 // كرت المهني مثل كرت إعلان العقار ببنيته تماماً (شريط علوي، مربع صورة،
-// عنوان، سطر ذهبي، شرائح، موقع) لكن بلون ذهبي يميزه مهنياً.
+// عنوان، سطر مميز، شرائح، موقع) لكن بلون عنابي لا يستعمله أي نوع إعلان:
+// البيع أخضر، الإيجار أزرق، مطلوب الشراء ذهبي، مطلوب الإيجار بني.
+const PRO = { main: "#7A1F3D", soft: "#F9EEF2", darkMain: "#E0A3B8",
+  darkSoft: "rgba(224,163,184,0.14)" };
 export function ProfessionalCard({ p, DC, compact = false }) {
   if (!DC) DC = C;
   const place = [p.district, p.city].filter(Boolean).join(" — ");
   const specs = [...new Set(p.specialties || [])];
   const size = compact ? 104 : 130;
+  const pro = DC.isDark ? PRO.darkMain : PRO.main;
+  const proSoft = DC.isDark ? PRO.darkSoft : PRO.soft;
   const btn = (bg, color) => ({
     flex: 1, textAlign: "center", textDecoration: "none", borderRadius: 9,
     padding: "8px 4px", fontSize: 12.5, fontWeight: 800,
     background: bg, color, fontFamily: "inherit", transition: "all 0.2s",
   });
   return (
-    <article dir="rtl" style={{ ...CC.listingCard(DC, true), marginBottom: 0, cursor: "default" }}>
-      <div style={CC.listingTopBar(DC.gold)} />
+    <article dir="rtl" style={{ ...CC.listingCard(DC, true), border: `1px solid ${pro}`, marginBottom: 0, cursor: "default" }}>
+      <div style={CC.listingTopBar(pro)} />
       <div style={{ display: "flex", height: size, overflow: "hidden" }}>
-        <div style={{ width: size, height: size, background: DC.goldSoft, flexShrink: 0,
+        <div style={{ width: size, height: size, background: proSoft, flexShrink: 0,
           position: "relative", overflow: "hidden" }}>
           {p.photo_url ? (
             <img src={p.photo_url} alt={p.name} style={{ width: "100%", height: "100%",
@@ -64,21 +69,21 @@ export function ProfessionalCard({ p, DC, compact = false }) {
             <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column",
               alignItems: "center", justifyContent: "center", gap: 2, position: "absolute", inset: 0 }}>
               <span style={{ fontSize: compact ? 26 : 32 }}>{SPEC_ICON[specs[0]] || "🛠️"}</span>
-              <span style={{ fontSize: 15, fontWeight: 900, color: DC.gold }}>{initials(p.name)}</span>
+              <span style={{ fontSize: 15, fontWeight: 900, color: pro }}>{initials(p.name)}</span>
             </div>)}
           <div style={{ position: "absolute", bottom: 4, right: 0, left: 0, textAlign: "center",
-            background: DC.gold, color: "white", fontSize: 8, fontWeight: 900, padding: "2px 4px" }}>
+            background: PRO.main, color: "white", fontSize: 8, fontWeight: 900, padding: "2px 4px" }}>
             🪪 مهني
           </div>
         </div>
         <div style={CC.listingBody}>
           <div style={{ ...CC.listingTitle(DC), fontSize: 14 }}>{p.name}</div>
-          <div style={{ ...CC.listingPrice(DC), whiteSpace: "normal", lineHeight: 1.5 }}>
+          <div style={{ ...CC.listingPrice(DC), color: pro, whiteSpace: "normal", lineHeight: 1.5 }}>
             {specs.map(s => `${SPEC_ICON[s] || "🛠️"} ${s}`).join(" · ") || "حرفة"}
           </div>
           {p.tagline && (
             <div style={{ display: "flex" }}>
-              <span style={CC.ownershipPill(DC)}>✦ {p.tagline}</span>
+              <span style={{ ...CC.ownershipPill(DC), background: proSoft, color: pro }}>✦ {p.tagline}</span>
             </div>)}
           <div style={CC.listingMetaRow}>
             <span style={CC.listingLocation(DC)}>📍{place || "—"}</span>
@@ -93,12 +98,12 @@ export function ProfessionalCard({ p, DC, compact = false }) {
       {(p.phone || p.whatsapp) && (
         <div style={{ display: "flex", gap: 8, padding: "0 10px 10px" }}>
           {p.phone && (
-            <a href={`tel:+${intlNumber(p.phone)}`} style={btn(DC.goldStrong || DC.gold, "#fff")}>
+            <a href={`tel:+${intlNumber(p.phone)}`} style={btn(PRO.main, "#fff")}>
               📞 اتصال</a>)}
           <a href={waLink(p)} target="_blank" rel="noreferrer"
-            style={btn(DC.goldSoft, DC.gold)}>💬 واتساب</a>
+            style={btn(proSoft, pro)}>💬 واتساب</a>
           <a href={waLink(p, true)} target="_blank" rel="noreferrer"
-            style={btn(DC.goldSoft, DC.gold)}>🧾 عرض سعر</a>
+            style={btn(proSoft, pro)}>🧾 عرض سعر</a>
         </div>)}
     </article>
   );
