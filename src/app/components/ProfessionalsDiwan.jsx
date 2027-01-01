@@ -114,6 +114,7 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
       tabIndex={canOpen ? 0 : undefined} aria-label={canOpen ? `فتح بطاقة ${p.name}` : undefined}
       onKeyDown={canOpen ? e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } } : undefined}
       style={{ ...CC.listingCard(DC, true), border: `1px solid ${pro}`, marginBottom: 0,
+        maxWidth: "100%", minWidth: 0, boxSizing: "border-box",
         cursor: canOpen ? "pointer" : "default" }}>
       <div style={CC.listingTopBar(pro)} />
       {/* الارتفاع أدنى لا ثابت: كثرة الحرف (حتى 8) كانت تنضغط داخل
@@ -137,7 +138,8 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
             🪪 مهني{gallery.length > 1 ? ` · 📷 ${gallery.length}` : ""}
           </div>
         </div>
-        <div style={{ ...CC.listingBody, justifyContent: "flex-start", gap: 3 }}>
+        <div style={{ ...CC.listingBody, justifyContent: "flex-start", gap: 3,
+          flex: 1, minWidth: 0, maxWidth: "100%", boxSizing: "border-box" }}>
           <div style={{ ...CC.listingTitle(DC), fontSize: 14, flexShrink: 0 }}>{p.name}</div>
           <div title={specs.join("، ")}
             style={{ ...CC.listingPrice(DC), color: pro, fontSize: 12.5,
@@ -557,6 +559,7 @@ function ProPhotosEditor({ DC, userId, initial = [], onChange, onAutoSave }) {
 
   const btn = (bg, color = "#fff") => ({
     border: "none", borderRadius: 9, padding: "11px 14px", cursor: "pointer",
+    boxSizing: "border-box", minWidth: 0, maxWidth: "100%",
     fontFamily: "inherit", fontSize: 13.5, fontWeight: 800, background: bg, color });
   const ghostBtn = { ...btn(dark ? "rgba(255,255,255,.08)" : "#EEF3F0",
     DC?.text || "#17251D"), border: `1px solid ${DC?.border || "#DCE6DF"}` };
@@ -565,7 +568,8 @@ function ProPhotosEditor({ DC, userId, initial = [], onChange, onAutoSave }) {
   const pct = c => `${c.x * 100},${c.y * 100}`;
 
   return (
-    <div style={{ display: "grid", gap: 8 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8,
+      minWidth: 0, maxWidth: "100%", boxSizing: "border-box" }}>
       <div style={{ fontSize: 12, color: DC?.text3 || "#6B7A70", lineHeight: 1.8 }}>
         حتى {MAX_PRO_PHOTOS} صور — اضغط صورة لتكون الواجهة،
         {onAutoSave ? " وتُحفظ تلقائياً." : " وتُحفظ مع طلبك."}
@@ -686,8 +690,9 @@ function ProPhotosEditor({ DC, userId, initial = [], onChange, onAutoSave }) {
       </>)}
 
       {stage === "camera" && (
-        <div ref={cameraBoxRef} style={{ display: "grid", gap: 8,
-          scrollMarginTop: 76 }}>
+        <div ref={cameraBoxRef} style={{ display: "grid",
+          gridTemplateColumns: "minmax(0, 1fr)", gap: 8, minWidth: 0,
+          maxWidth: "100%", boxSizing: "border-box", scrollMarginTop: 76 }}>
           <div style={{ position: "relative", borderRadius: 14, overflow: "hidden",
             margin: "0 auto", width: `min(100%, calc((100dvh - 210px) * ${videoSize.w / videoSize.h}))`,
             background: "#000", aspectRatio: `${videoSize.w} / ${videoSize.h}` }}>
@@ -744,7 +749,8 @@ function ProPhotosEditor({ DC, userId, initial = [], onChange, onAutoSave }) {
         </div>)}
 
       {stage === "edit" && corners && (
-        <div style={{ display: "grid", gap: 8 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8,
+      minWidth: 0, maxWidth: "100%", boxSizing: "border-box" }}>
           <div ref={editBoxRef}
             onPointerMove={onPointerMove}
             onPointerUp={() => { dragRef.current = null; }}
@@ -856,7 +862,8 @@ export function CraftsmenSection({ item, DC }) {
       <div style={{ fontSize: 12, color: DC?.text3 || "#6B7A70", margin: "4px 0 10px" }}>
         مهنيون معتمدون في {district ? `${district}، ` : ""}{city}
       </div>
-      <div style={{ display: "grid", gap: 10 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10,
+      minWidth: 0, maxWidth: "100%", boxSizing: "border-box" }}>
         {rows.map(p => <ProfessionalCard key={p.id} p={p} DC={DC} compact />)}
       </div>
     </section>
@@ -957,16 +964,17 @@ export function JoinDiwanForm({ DC, user }) {
   const phone = editing ? f.phone.trim() : (accountPhone || f.phone.trim());
   const input = { width: "100%", boxSizing: "border-box", borderRadius: 12, padding: "11px 13px",
     border: `1px solid ${DC?.border || (dark ? "#26382D" : "#DCE6DF")}`,
-    fontFamily: "inherit", fontSize: 14, outline: "none",
+    fontFamily: "inherit", fontSize: 14, outline: "none", minWidth: 0, maxWidth: "100%",
     background: DC?.white || (dark ? "#16241B" : "#fff"), color: DC?.text || "#17251D" };
   const label = { display: "block", fontSize: 12.5, fontWeight: 800, marginBottom: 5,
     color: DC?.text || "#17251D" };
   const field = (text, node) => (
-    <div><label style={label}>{text}</label>{node}</div>);
+    <div style={{ minWidth: 0, maxWidth: "100%" }}>
+      <label style={label}>{text}</label>{node}</div>);
   // عنوان التبويب بحسب الحالة: «كرتي» وسطر حالته لمن له كرت،
   // وعنوان الانضمام لمن لا كرت له فقط.
   const heading = (title, sub) => (
-    <div>
+    <div style={{ minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere" }}>
       <h2 style={{ margin: "0 0 4px", fontSize: 17, fontWeight: 900 }}>{title}</h2>
       {sub && <div style={{ fontSize: 12.5, color: DC?.text3 || "#6B7A70" }}>{sub}</div>}
     </div>);
@@ -980,7 +988,8 @@ export function JoinDiwanForm({ DC, user }) {
     <p style={{ textAlign: "center", padding: 24, fontSize: 13.5,
       color: DC?.text3 || "#6B7A70" }}>جارٍ التحقق من حسابك…</p>);
   if (!authUser?.id) return (
-    <div style={{ display: "grid", gap: 12 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12,
+      minWidth: 0, maxWidth: "100%", boxSizing: "border-box" }}>
       {heading("انضم إلى حِرفتي", "املأ بياناتك، وتظهر بطاقتك بعد اعتماد الإدارة")}
     <div style={{ textAlign: "center", padding: "20px 14px" }}>
       <div style={{ fontSize: 36 }}>🪪</div>
@@ -1154,16 +1163,27 @@ export function JoinDiwanForm({ DC, user }) {
   }
 
   const cardFields = (<>
-      <div>
+      <div style={{ minWidth: 0, maxWidth: "100%" }}>
         <label style={label}>حرفتك *</label>
-        {/* سطر أفقي واحد قابل للتمرير بدل شبكة طويلة */}
-        <div style={{ display: "flex", flexWrap: "nowrap", gap: 7,
-          overflowX: "auto", paddingBottom: 4, scrollbarWidth: "none",
+        {/* سطر أفقي واحد يمرَّر داخل حاويته فقط: minmax/minWidth صفر
+            يمنعانه توسيع الصفحة، وشريط تمرير رفيع مؤشر خفيف */}
+        <style>{`.hirfti-spec-row{scrollbar-width:thin;
+          scrollbar-color:rgba(122,31,61,.45) transparent}
+          .hirfti-spec-row::-webkit-scrollbar{height:4px}
+          .hirfti-spec-row::-webkit-scrollbar-thumb{
+            background:rgba(122,31,61,.45);border-radius:999px}
+          .hirfti-spec-row::-webkit-scrollbar-track{background:transparent}`}</style>
+        <div className="hirfti-spec-row" style={{ display: "flex", flexWrap: "nowrap", gap: 7,
+          width: "100%", maxWidth: "100%", minWidth: 0, boxSizing: "border-box",
+          overflowX: "auto", overflowY: "hidden", paddingBottom: 6,
           WebkitOverflowScrolling: "touch" }}>
           {SPECIALTIES.map(s => {
             const active = f.specialties.includes(s);
             return (
-              <button key={s} type="button" onClick={() => toggleSpec(s)} style={{
+              <button key={s} type="button" onClick={() => toggleSpec(s)}
+                onFocus={e => e.currentTarget.scrollIntoView(
+                  { behavior: "smooth", block: "nearest", inline: "nearest" })}
+                style={{
                 border: `1px solid ${active ? (DC?.primaryStrong || "#0B5C43")
                   : (DC?.border || "#DCE6DF")}`,
                 borderRadius: 20, padding: "7px 12px", fontFamily: "inherit", fontSize: 12.5,
@@ -1182,7 +1202,7 @@ export function JoinDiwanForm({ DC, user }) {
             onChange={e => set("custom_specialty", e.target.value)}
             placeholder="اكتب حرفتك — مثال: حداد أبواب، عزل أسطح" />)}
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 10 }}>
         {field("المدينة *",
           <select style={input} value={f.city_id} onChange={e => {
             const c = loc.cities.find(x => String(x.id) === e.target.value);
@@ -1222,7 +1242,8 @@ export function JoinDiwanForm({ DC, user }) {
   </>);
 
   if (mine) return (
-    <div style={{ display: "grid", gap: 12 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12,
+      minWidth: 0, maxWidth: "100%", boxSizing: "border-box" }}>
       {heading("كرتي",
         mine.status === "approved"
           ? "✅ معتمدة وظاهرة — هكذا يرى الزبائن بطاقتك في حِرفتي وبجانب إعلانات منطقتك."
@@ -1243,14 +1264,15 @@ export function JoinDiwanForm({ DC, user }) {
           onAutoSave={saveMyGallery} />
       </div>
       {!editing && (
-        <button onClick={openEdit} style={{ width: "100%", borderRadius: 9,
+        <button onClick={openEdit} style={{ width: "100%", boxSizing: "border-box", minWidth: 0, borderRadius: 9,
           padding: "11px", cursor: "pointer", fontFamily: "inherit",
           fontSize: 13.5, fontWeight: 800, color: PRO.main,
           border: `1px solid ${PRO.main}`,
           background: dark ? "rgba(224,163,184,.10)" : PRO.soft }}>
           ✏️ عدّل كرتي</button>)}
       {editing && (
-        <div style={{ display: "grid", gap: 12 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12,
+      minWidth: 0, maxWidth: "100%", boxSizing: "border-box" }}>
           <div style={{ fontSize: 13, lineHeight: 1.9,
             color: DC?.text3 || "#6B7A70",
             background: dark ? "rgba(255,255,255,0.06)" : "#F4F8F5",
@@ -1262,7 +1284,8 @@ export function JoinDiwanForm({ DC, user }) {
           </div>
           {cardFields}
           <div style={{ display: "flex", gap: 10 }}>
-            <button onClick={saveEdit} disabled={editBusy} style={{ flex: 1,
+            <button onClick={saveEdit} disabled={editBusy} style={{ flex: 1, minWidth: 0,
+              boxSizing: "border-box",
               border: "none", borderRadius: 9, padding: "12px",
               cursor: editBusy ? "default" : "pointer", fontFamily: "inherit",
               fontSize: 14, fontWeight: 800, color: "#fff",
@@ -1278,7 +1301,7 @@ export function JoinDiwanForm({ DC, user }) {
               إلغاء</button>
           </div>
           <button onClick={deleteMine} disabled={deleteBusy || editBusy}
-            style={{ width: "100%", borderRadius: 9, padding: "11px",
+            style={{ width: "100%", boxSizing: "border-box", minWidth: 0, borderRadius: 9, padding: "11px",
               marginTop: 6, cursor: deleteBusy ? "default" : "pointer",
               fontFamily: "inherit", fontSize: 13.5, fontWeight: 800,
               color: "#B3261E", border: "1px solid #B3261E",
@@ -1291,7 +1314,8 @@ export function JoinDiwanForm({ DC, user }) {
     </div>);
 
   if (done) return (
-    <div style={{ display: "grid", gap: 12 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12,
+      minWidth: 0, maxWidth: "100%", boxSizing: "border-box" }}>
       {heading("كرتي", "⏳ بانتظار الاعتماد")}
     <div style={{ textAlign: "center", padding: "24px 14px" }}>
       <div style={{ fontSize: 40 }}>✅</div>
@@ -1305,7 +1329,8 @@ export function JoinDiwanForm({ DC, user }) {
     </div>);
 
   return (
-    <div style={{ display: "grid", gap: 12 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12,
+      minWidth: 0, maxWidth: "100%", boxSizing: "border-box" }}>
       {heading("انضم إلى حِرفتي", "املأ بياناتك، وتظهر بطاقتك بعد اعتماد الإدارة")}
       {/* البطاقة بالأعلى تتحدث حياً أثناء ملء الحقول، كترتيب «كرتي» */}
       <ProfessionalCard DC={DC} clickable={false} p={{ name: accountName || "اسمك هنا",
@@ -1330,7 +1355,8 @@ export function JoinDiwanForm({ DC, user }) {
         background: dark ? "rgba(179,38,30,.14)" : "#FDECEA", borderRadius: 12,
         padding: "10px 12px" }}>{error}</div>}
       <div style={{ display: "flex", gap: 10 }}>
-        <button onClick={submit} disabled={busy} style={{ flex: 1, border: "none",
+        <button onClick={submit} disabled={busy} style={{ flex: 1, minWidth: 0,
+          boxSizing: "border-box", maxWidth: "100%", border: "none",
           borderRadius: 9, padding: "12px", cursor: busy ? "default" : "pointer",
           fontFamily: "inherit", fontSize: 14, fontWeight: 800, color: "#fff",
           opacity: busy ? .6 : 1, background: DC?.primaryStrong || "#0B5C43",
