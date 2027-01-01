@@ -715,7 +715,7 @@ function ProfilePage({
     {
       icon: "🪪",
       label: "ديوان الحرفة",
-      route: "/professionals"
+      route: "/professionals?tab=card"
     },
     {
       icon: "🔔",
