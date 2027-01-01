@@ -714,7 +714,7 @@ function ProfilePage({
     },
     {
       icon: "🪪",
-      label: "ديوان الحرفة",
+      label: "حِرفتي",
       route: "/professionals?tab=card"
     },
     {
