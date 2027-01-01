@@ -1,16 +1,18 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../shared/services/supabaseClient.js";
+import { CC } from "../../shared/styles/componentStyles.js";
+import { C } from "../../shared/constants/colors.js";
 
 // ديوان الحرفة — مهنيون معتمدون، بتصميم بسيط متوافق مع نقش الموقع الأساسي:
 // أخضر الموقع وبطاقاته البيضاء وزواياه الدائرية وأزراره، بلا حركات زائدة.
-export const SPECIALTIES = ["صحية","كهرباء","تركيب طاقة شمسية","مهندس","دهان","بلاط","نجارة","حدادة وألمنيوم","تكييف","بناء وإكساء","عزل","نقل عفش","حدائق"];
+export const SPECIALTIES = [...new Set(["صحية","كهرباء","تركيب طاقة شمسية","مهندس","دهان","بلاط","نجارة","حدادة وألمنيوم","تكييف","بناء وإكساء","عزل","نقل عفش","حدائق"])];
 export const SPEC_ICON = { "صحية":"🔧","كهرباء":"⚡","تركيب طاقة شمسية":"☀️","مهندس":"📐","دهان":"🎨","بلاط":"🧱","نجارة":"🪚","حدادة وألمنيوم":"🔩","تكييف":"❄️","بناء وإكساء":"🏗️","عزل":"🛡️","نقل عفش":"🚚","حدائق":"🌿" };
-const COLUMNS = "id,name,specialties,city,district,phone,whatsapp,description,tagline,experience_years,photo_url";
+const COLUMNS = "id,name,specialties,city,district,phone,whatsapp,description,tagline,photo_url";
 
 export async function fetchProfessionals({ city, district, limit = 200 } = {}) {
   let q = supabase.from("professionals").select(COLUMNS).eq("status", "approved")
-    .order("experience_years", { ascending: false, nullsFirst: false }).limit(limit);
+    .order("created_at", { ascending: false }).limit(limit);
   if (city) q = q.eq("city", city);
   const { data, error } = await q;
   if (error || !Array.isArray(data)) return [];
@@ -19,10 +21,14 @@ export async function fetchProfessionals({ city, district, limit = 200 } = {}) {
     (b.district === district ? 1 : 0) - (a.district === district ? 1 : 0));
 }
 
-const waNumber = p => {
-  const n = String(p?.whatsapp || p?.phone || "").replace(/\D/g, "");
-  return n.startsWith("09") ? `963${n.slice(1)}` : n;
+// الرقم غير مشروط سوري: دولي كما هو، و09 المحلي يحوّل ل963.
+export const intlNumber = raw => {
+  let n = String(raw || "").replace(/\D/g, "");
+  if (n.startsWith("00")) n = n.slice(2);
+  if (n.startsWith("09")) n = `963${n.slice(1)}`;
+  return n;
 };
+const waNumber = p => intlNumber(p?.whatsapp || p?.phone);
 export const waLink = (p, quote = false) => {
   const specs = (p.specialties || []).join("، ");
   const place = [p.district, p.city].filter(Boolean).join("، ");
@@ -33,67 +39,66 @@ export const waLink = (p, quote = false) => {
 };
 const initials = n => String(n || "؟").trim().split(/\s+/).slice(0, 2).map(w => w[0]).join("");
 
-// بطاقة مهني بسيطة كبطاقات إعلانات الموقع.
+// كرت المهني مثل كرت إعلان العقار ببنيته تماماً (شريط علوي، مربع صورة،
+// عنوان، سطر ذهبي، شرائح، موقع) لكن بلون ذهبي يميزه مهنياً.
 export function ProfessionalCard({ p, DC, compact = false }) {
-  const dark = DC?.isDark;
-  const place = [p.district, p.city].filter(Boolean).join("، ");
+  if (!DC) DC = C;
+  const place = [p.district, p.city].filter(Boolean).join(" — ");
+  const specs = [...new Set(p.specialties || [])];
+  const size = compact ? 104 : 130;
   const btn = (bg, color) => ({
     flex: 1, textAlign: "center", textDecoration: "none", borderRadius: 9,
-    padding: compact ? "8px 4px" : "9px 4px", fontSize: 12.5, fontWeight: 800,
+    padding: "8px 4px", fontSize: 12.5, fontWeight: 800,
     background: bg, color, fontFamily: "inherit", transition: "all 0.2s",
   });
   return (
-    <article dir="rtl" style={{
-      background: DC?.white || (dark ? "#16241B" : "#fff"),
-      border: `1px solid ${DC?.border || (dark ? "#26382D" : "#E6EDE8")}`,
-      borderRadius: 16, padding: compact ? 12 : 14,
-      boxShadow: dark ? "none" : "0 2px 10px rgba(0,0,0,0.06)",
-      color: DC?.text || "#17251D",
-    }}>
-      <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
-        {p.photo_url ? (
-          <img src={p.photo_url} alt={p.name} style={{ width: 56, height: 56, borderRadius: 14,
-            objectFit: "cover", flexShrink: 0 }} />
-        ) : (
-          <div style={{ width: 56, height: 56, borderRadius: 14, flexShrink: 0,
-            background: DC?.primary || "#0B5C43", color: "#fff", fontSize: 20, fontWeight: 900,
-            display: "flex", alignItems: "center", justifyContent: "center" }}>
-            {initials(p.name)}
-          </div>
-        )}
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 16, fontWeight: 900 }}>{p.name}</div>
-          {p.tagline && <div style={{ fontSize: 12.5, color: DC?.text3 || "#6B7A70",
-            marginTop: 2 }}>{p.tagline}</div>}
-          <div style={{ fontSize: 12.5, color: DC?.text3 || "#6B7A70", marginTop: 4 }}>
-            {place && <>📍 {place}</>}
-            {p.experience_years ? <> · خبرة {p.experience_years} سنة</> : null}
+    <article dir="rtl" style={{ ...CC.listingCard(DC, true), marginBottom: 0, cursor: "default" }}>
+      <div style={CC.listingTopBar(DC.gold)} />
+      <div style={{ display: "flex", height: size, overflow: "hidden" }}>
+        <div style={{ width: size, height: size, background: DC.goldSoft, flexShrink: 0,
+          position: "relative", overflow: "hidden" }}>
+          {p.photo_url ? (
+            <img src={p.photo_url} alt={p.name} style={{ width: "100%", height: "100%",
+              objectFit: "cover", position: "absolute", inset: 0 }} />
+          ) : (
+            <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column",
+              alignItems: "center", justifyContent: "center", gap: 2, position: "absolute", inset: 0 }}>
+              <span style={{ fontSize: compact ? 26 : 32 }}>{SPEC_ICON[specs[0]] || "🛠️"}</span>
+              <span style={{ fontSize: 15, fontWeight: 900, color: DC.gold }}>{initials(p.name)}</span>
+            </div>)}
+          <div style={{ position: "absolute", bottom: 4, right: 0, left: 0, textAlign: "center",
+            background: DC.gold, color: "white", fontSize: 8, fontWeight: 900, padding: "2px 4px" }}>
+            🪪 مهني
           </div>
         </div>
+        <div style={CC.listingBody}>
+          <div style={{ ...CC.listingTitle(DC), fontSize: 14 }}>{p.name}</div>
+          <div style={{ ...CC.listingPrice(DC), whiteSpace: "normal", lineHeight: 1.5 }}>
+            {specs.map(s => `${SPEC_ICON[s] || "🛠️"} ${s}`).join(" · ") || "حرفة"}
+          </div>
+          {p.tagline && (
+            <div style={{ display: "flex" }}>
+              <span style={CC.ownershipPill(DC)}>✦ {p.tagline}</span>
+            </div>)}
+          <div style={CC.listingMetaRow}>
+            <span style={CC.listingLocation(DC)}>📍{place || "—"}</span>
+          </div>
+          {!compact && p.description && (
+            <div style={{ fontSize: 11, lineHeight: 1.6, color: DC.text3, overflow: "hidden",
+              display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
+              {p.description}
+            </div>)}
+        </div>
       </div>
-      {(p.specialties || []).length > 0 && (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
-          {p.specialties.map(s => (
-            <span key={s} style={{ fontSize: 11.5, fontWeight: 800, borderRadius: 20,
-              padding: "4px 10px", color: DC?.primary || "#0B5C43",
-              background: dark ? "rgba(255,255,255,0.08)" : "#EAF4EE" }}>
-              {SPEC_ICON[s] || "🛠️"} {s}
-            </span>))}
-        </div>)}
-      {!compact && p.description && (
-        <p style={{ fontSize: 13, lineHeight: 1.8, margin: "10px 0 0",
-          color: DC?.text3 || "#6B7A70" }}>{p.description}</p>)}
       {(p.phone || p.whatsapp) && (
-        <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+        <div style={{ display: "flex", gap: 8, padding: "0 10px 10px" }}>
           {p.phone && (
-            <a href={`tel:${p.phone}`} style={btn(DC?.primaryStrong || "#0B5C43", "#fff")}>
+            <a href={`tel:+${intlNumber(p.phone)}`} style={btn(DC.goldStrong || DC.gold, "#fff")}>
               📞 اتصال</a>)}
           <a href={waLink(p)} target="_blank" rel="noreferrer"
-            style={btn(dark ? "rgba(255,255,255,0.1)" : "#EAF4EE", DC?.primary || "#0B5C43")}>
-            💬 واتساب</a>
+            style={btn(DC.goldSoft, DC.gold)}>💬 واتساب</a>
           <a href={waLink(p, true)} target="_blank" rel="noreferrer"
-            style={btn(dark ? "rgba(255,255,255,0.1)" : "#EAF4EE", DC?.primary || "#0B5C43")}>
-            🧾 عرض سعر</a>
+            style={btn(DC.goldSoft, DC.gold)}>🧾 عرض سعر</a>
         </div>)}
     </article>
   );
@@ -134,12 +139,16 @@ export function CraftsmenSection({ item, DC }) {
   );
 }
 
-// الانضمام: نموذج واحد بسيط، يدخل بانتظار الاعتماد.
-export function JoinDiwanForm({ DC, onClose }) {
+// الانضمام: نموذج واحد بسيط. الاسم والرقم من الحساب نفسه بلا إدخال؛
+// إن لم يوجد رقم بالحساب يُطلب رقم واحد فقط (أي صيغة دولية).
+export function JoinDiwanForm({ DC, user, onClose }) {
+  const navigate = useNavigate();
   const dark = DC?.isDark;
-  const [f, setF] = useState({ name: "", specialties: [], city_id: "", city: "",
-    district_id: "", district: "", village_id: "", phone: "", whatsapp: "",
-    experience_years: "", tagline: "", description: "" });
+  const accountName = String(user?.name || "").trim();
+  const accountPhone = String(user?.advertiserPhone || user?.phone || "").trim();
+  const [f, setF] = useState({ specialties: [], city_id: "", city: "",
+    district_id: "", district: "", village_id: "", phone: "",
+    tagline: "", description: "" });
   const [loc, setLoc] = useState({ cities: [], districts: [], villages: [] });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -162,6 +171,7 @@ export function JoinDiwanForm({ DC, onClose }) {
     ? loc.districts.filter(d => String(d.city_id) === String(f.city_id)) : [];
   const villagesOf = f.district_id
     ? loc.villages.filter(v => String(v.district_id) === String(f.district_id)) : [];
+  const phone = accountPhone || f.phone.trim();
   const input = { width: "100%", boxSizing: "border-box", borderRadius: 12, padding: "11px 13px",
     border: `1px solid ${DC?.border || (dark ? "#26382D" : "#DCE6DF")}`,
     fontFamily: "inherit", fontSize: 14, outline: "none",
@@ -171,33 +181,48 @@ export function JoinDiwanForm({ DC, onClose }) {
   const field = (text, node) => (
     <div><label style={label}>{text}</label>{node}</div>);
 
+  if (!user?.id) return (
+    <div style={{ textAlign: "center", padding: "20px 14px" }}>
+      <div style={{ fontSize: 36 }}>🪪</div>
+      <p style={{ fontSize: 13.5, lineHeight: 1.9, color: DC?.text3 || "#6B7A70" }}>
+        الانضمام إلى الديوان بحسابك: سجّل دخولك أولاً، ويؤخذ اسمك ورقمك من حسابك.
+      </p>
+      <button onClick={() => navigate("/login")} style={{ border: "none", borderRadius: 9,
+        padding: "11px 26px", cursor: "pointer", fontFamily: "inherit", fontSize: 13.5,
+        fontWeight: 800, color: "#fff", background: DC?.primaryStrong || "#0B5C43" }}>
+        تسجيل الدخول</button>
+    </div>);
+
   async function submit() {
-    const phone = f.phone.replace(/\D/g, "");
-    const whatsapp = f.whatsapp.replace(/\D/g, "") || phone;
-    if (!f.name.trim()) return setError("اكتب اسمك");
+    const digits = phone.replace(/\D/g, "");
+    if (!accountName) return setError("حسابك بلا اسم — أضف اسمك من حسابي ثم عاود");
     if (!f.specialties.length) return setError("اختر حرفة واحدة على الأقل");
     if (!f.city) return setError("اختر مدينتك");
-    if (!/^09\d{8}$/.test(phone)) return setError("رقم الهاتف بصيغة سورية: 09xxxxxxxx");
-    if (!/^09\d{8}$/.test(whatsapp)) return setError("رقم الواتساب بصيغة سورية: 09xxxxxxxx");
+    if (digits.length < 7 || digits.length > 15)
+      return setError("أدخل رقم هاتف صحيحاً بصيغة دولية، مثال: +9639xxxxxxxx أو +49xxxxxxxxx");
     try {
       setBusy(true); setError("");
+      const { data: mine } = await supabase.from("professionals")
+        .select("id,status").eq("user_id", user.id).limit(1);
+      if (mine?.length)
+        throw new Error("لديك بطاقة أو طلب أصلاً — لتعديلها تواصل مع الدعم");
       const { data: existing } = await supabase.from("professionals")
         .select("id").eq("phone", phone).limit(1);
       if (existing?.length)
         throw new Error("هذا الرقم مسجل أصلاً — لتعديل بطاقتك تواصل مع الدعم");
       const { error: err } = await supabase.from("professionals").insert({
-        name: f.name.trim(), specialties: f.specialties, city: f.city,
+        user_id: user.id, name: accountName,
+        specialties: [...new Set(f.specialties)], city: f.city,
         district: f.district || null,
         city_id: f.city_id ? Number(f.city_id) : null,
         district_id: f.district_id ? Number(f.district_id) : null,
         village_id: f.village_id ? Number(f.village_id) : null,
-        phone, whatsapp,
-        experience_years: f.experience_years === "" ? null : Number(f.experience_years),
+        phone, whatsapp: phone,
         tagline: f.tagline.trim() || null, description: f.description.trim() || null,
         status: "pending", source: "self",
       });
       if (err) throw new Error(/duplicate|unique/i.test(err.message || "")
-        ? "هذا الرقم مسجل أصلاً — لتعديل بطاقتك تواصل مع الدعم"
+        ? "لديك بطاقة أو طلب أصلاً — لتعديلها تواصل مع الدعم"
         : "تعذر إرسال الطلب، حاول مجدداً");
       setDone(true);
     } catch (e) { setError(e.message || "تعذر إرسال الطلب"); }
@@ -218,9 +243,13 @@ export function JoinDiwanForm({ DC, onClose }) {
 
   return (
     <div style={{ display: "grid", gap: 12 }}>
-      {field("الاسم الكامل *",
-        <input style={input} value={f.name} onChange={e => set("name", e.target.value)}
-          placeholder="اسمك كما يراه الزبائن" />)}
+      <div style={{ fontSize: 13, lineHeight: 1.9, color: DC?.text3 || "#6B7A70",
+        background: dark ? "rgba(255,255,255,0.06)" : "#F4F8F5", borderRadius: 12,
+        padding: "10px 12px" }}>
+        👤 <b style={{ color: DC?.text || "#17251D" }}>{accountName || "حسابك"}</b>
+        {accountPhone && <> · <span dir="ltr">{accountPhone}</span></>}
+        <div style={{ fontSize: 12 }}>اسمك ورقمك من حسابك، كما يراهما الزبائن.</div>
+      </div>
       <div>
         <label style={label}>حرفتك *</label>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
@@ -265,41 +294,27 @@ export function JoinDiwanForm({ DC, onClose }) {
           <option value="">—</option>
           {villagesOf.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
         </select>)}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-        {field("رقم الهاتف *",
-          <input style={input} dir="ltr" inputMode="tel" value={f.phone}
-            onChange={e => set("phone", e.target.value)} placeholder="09xxxxxxxx" />)}
-        {field("واتساب (إن اختلف)",
-          <input style={input} dir="ltr" inputMode="tel" value={f.whatsapp}
-            onChange={e => set("whatsapp", e.target.value)} placeholder="09xxxxxxxx" />)}
-      </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: 10 }}>
-        {field("سنوات الخبرة",
-          <input style={input} type="number" min="0" max="70" value={f.experience_years}
-            onChange={e => set("experience_years", e.target.value)} placeholder="مثال: 10" />)}
-        {field("شعار قصير",
-          <input style={input} value={f.tagline}
-            onChange={e => set("tagline", e.target.value)}
-            placeholder="مثال: شغل نظيف وضمان سنة" />)}
-      </div>
+      {!accountPhone && field("رقم هاتفك وواتساب *",
+        <input style={input} dir="ltr" inputMode="tel" value={f.phone}
+          onChange={e => set("phone", e.target.value)}
+          placeholder="+963 9xx xxx xxx أو أي رقم دولي" />)}
+      {field("شعار قصير",
+        <input style={input} value={f.tagline}
+          onChange={e => set("tagline", e.target.value)}
+          placeholder="مثال: شغل نظيف وضمان سنة" />)}
       {field("نبذة عن عملك",
         <textarea style={{ ...input, minHeight: 76, resize: "vertical" }} value={f.description}
           onChange={e => set("description", e.target.value)}
           placeholder="ماذا تعمل، وأين، وما يميزك؟" />)}
       <div>
         <label style={label}>معاينة بطاقتك</label>
-        <ProfessionalCard DC={DC} p={{ name: f.name || "اسمك هنا",
+        <ProfessionalCard DC={DC} p={{ name: accountName || "اسمك هنا",
           specialties: f.specialties, city: f.city, district: f.district,
-          phone: f.phone, whatsapp: f.whatsapp || f.phone, tagline: f.tagline,
-          description: f.description,
-          experience_years: f.experience_years === "" ? null : Number(f.experience_years) }} />
+          phone, whatsapp: phone, tagline: f.tagline, description: f.description }} />
       </div>
       {error && <div style={{ fontSize: 13, fontWeight: 800, color: "#B3261E",
         background: dark ? "rgba(179,38,30,.14)" : "#FDECEA", borderRadius: 12,
         padding: "10px 12px" }}>{error}</div>}
-      <div style={{ fontSize: 12, color: DC?.text3 || "#6B7A70" }}>
-        رقمك يظهر للزبائن في بطاقتك بعد الاعتماد.
-      </div>
       <div style={{ display: "flex", gap: 10 }}>
         <button onClick={submit} disabled={busy} style={{ flex: 1, border: "none",
           borderRadius: 9, padding: "12px", cursor: busy ? "default" : "pointer",
