@@ -11,13 +11,14 @@ import {
   IMAGE_ACCEPT_ATTR, validateImageSelection, moveItem, fileFingerprint,
 } from "../services/imageUploadUtils.js";
 import {
+  SPECIALTIES, SPEC_ICON, cleanSpecialties,
+} from "../../shared/services/professionalSpecialties.js";
+import {
   CARD_RATIO, alignment, detectCardCorners, targetFrameCorners, warpCard,
 } from "../services/cardPhotoScan.js";
 
 // حِرفتي — مهنيون معتمدون، بتصميم بسيط متوافق مع نقش الموقع الأساسي:
 // أخضر الموقع وبطاقاته البيضاء وزواياه الدائرية وأزراره، بلا حركات زائدة.
-export const SPECIALTIES = ["الإكساء والتعهدات","التمديدات الصحية","تمديد كهرباء","بلاط","سيراميك","بناء وعمار","طاقة شمسية وبطاريات","طاقة شمسية لتسخين الماء","نجارة أبواب وشبابيك خشب","أبواب وشبابيك ألمنيوم","دهان","تكييف","غير ذلك"];
-export const SPEC_ICON = { "الإكساء والتعهدات":"🏠","التمديدات الصحية":"🔧","تمديد كهرباء":"⚡","بلاط":"🧱","سيراميك":"🔲","بناء وعمار":"🏗️","طاقة شمسية وبطاريات":"🔋","طاقة شمسية لتسخين الماء":"☀️","نجارة أبواب وشبابيك خشب":"🪚","أبواب وشبابيك ألمنيوم":"🪟","دهان":"🎨","تكييف":"❄️","غير ذلك":"🔨", "صحية":"🔧","كهرباء":"⚡","تركيب طاقة شمسية":"☀️","مهندس":"📐","نجارة":"🪚","حدادة وألمنيوم":"🔩","بناء وإكساء":"🏗️","عزل":"🛡️","نقل عفش":"🚚","حدائق":"🌿" };
 const COLUMNS = "id,name,specialties,city,district,phone,whatsapp,description,tagline,photo_url";
 // صور الأعمال (حتى 10): عمود photos قد لا يكون منفذاً بعد، فكل جلب
 // يجرّبه أولاً ويرجع للأعمدة القديمة عند غيابه بلا كسر الصفحة.
@@ -66,7 +67,7 @@ export const intlNumber = raw => {
 };
 const waNumber = p => intlNumber(p?.whatsapp || p?.phone);
 export const waLink = (p, quote = false) => {
-  const specs = (p.specialties || []).join("، ");
+  const specs = cleanSpecialties(p.specialties).join("، ");
   const place = [p.district, p.city].filter(Boolean).join("، ");
   const msg = quote
     ? `السلام عليكم ${p.name}، أطلب عرض سعر لخدمة ${specs} في ${place}. هل يمكنك إرسال التفاصيل والتكلفة التقريبية؟`
@@ -87,7 +88,7 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
   const canOpen = clickable && Boolean(p?.id);
   const open = () => { if (canOpen) navigate(`/professionals/${p.id}`); };
   const place = [p.district, p.city].filter(Boolean).join(" — ");
-  const specs = [...new Set(p.specialties || [])];
+  const specs = cleanSpecialties(p.specialties);
   const photos = proPhotos(p);
   const cardPhoto = proCardPhoto(p);
   const cover = cardPhoto || photos[0] || p.photo_url;
@@ -917,7 +918,7 @@ export function JoinDiwanForm({ DC, user }) {
     const city = loc.cities.find(c => c.name === mine.city);
     const district = loc.districts.find(d => d.name === mine.district
       && (!city || String(d.city_id) === String(city.id)));
-    setF({ specialties: [...new Set(mine.specialties || [])].filter(s => SPECIALTIES.includes(s)),
+    setF({ specialties: cleanSpecialties(mine.specialties),
       city_id: city ? String(city.id) : "", city: mine.city || "",
       district_id: district ? String(district.id) : "",
       district: mine.district || "", village_id: "",
