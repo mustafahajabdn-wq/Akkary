@@ -713,6 +713,11 @@ function ProfilePage({
       action: "following"
     },
     {
+      icon: "🪪",
+      label: "ديوان الحرفة",
+      route: "/professionals"
+    },
+    {
       icon: "🔔",
       label: "الإشعارات",
       action: null,
@@ -1082,6 +1087,8 @@ function ProfilePage({
                     } else {
                       handlePushToggle();
                     }
+                  } else if (item.route) {
+                    window.location.assign(item.route);
                   } else if (item.action === "blocked") {
                     setPage("blocked");
                   } else if (item.coming) {
