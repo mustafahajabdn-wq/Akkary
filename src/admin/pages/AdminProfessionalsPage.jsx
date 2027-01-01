@@ -100,7 +100,6 @@ export function ProfessionalCard({ p, compact=false }) {
     <div style={{ position:"relative" }}>
       <div style={{ display:"flex", gap:6, flexWrap:"wrap", marginBottom:8 }}>
         {place && <span style={{ background:t.chip, borderRadius:999, padding:"3px 10px", fontSize:compact?11:12, fontWeight:800 }}>📍 {place}</span>}
-        {Number(p.experience_years)>0 && <span style={{ background:t.chip, borderRadius:999, padding:"3px 10px", fontSize:compact?11:12, fontWeight:800 }}>⭐ خبرة {p.experience_years} سنة</span>}
       </div>
       <div style={{ display:"flex", gap:14, flexWrap:"wrap", fontSize:compact?13:16, fontWeight:900 }} dir="ltr">
         {p.phone && <span>📞 {p.phone}</span>}
@@ -128,7 +127,6 @@ function downloadCard(p) {
   x.fillStyle=t.fg; x.font="800 36px system-ui, sans-serif";
   const place=[p.district,p.city].filter(Boolean).join("، ");
   if (place) x.fillText(`📍 ${place}`, 980, 430);
-  if (Number(p.experience_years)>0) x.fillText(`⭐ خبرة ${p.experience_years} سنة`, 980, 485);
   x.direction="ltr"; x.textAlign="right"; x.font="900 46px system-ui, sans-serif";
   x.fillText([p.phone,p.whatsapp&&p.whatsapp!==p.phone?p.whatsapp:""].filter(Boolean).join("   "), 980, 555);
   x.direction="rtl"; x.textAlign="left"; x.font="900 30px system-ui, sans-serif";
@@ -247,7 +245,6 @@ export default function AdminProfessionalsPage({ DC }) {
               <option value="">—</option>{villagesOf.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select>)}
             {field("الهاتف 09…",textIn("phone",{inputMode:"tel",dir:"ltr"}))}
             {field("واتساب (إن اختلف)",textIn("whatsapp",{inputMode:"tel",dir:"ltr"}))}
-            {field("سنوات الخبرة",textIn("experience_years",{inputMode:"numeric",type:"number",min:0,max:70}))}
             {field("شعار قصير على الكرت",textIn("tagline",{placeholder:"مثال: خدمة سريعة وضمان سنة"}))}
             {field("رابط الصورة",textIn("photo_url",{dir:"ltr"}))}
             {field("الحالة",<select value={editing.status} onChange={e=>set("status",e.target.value)} style={{...input,marginTop:4}}>{Object.entries(STATUS).map(([v,t])=><option key={v} value={v}>{t}</option>)}</select>)}
