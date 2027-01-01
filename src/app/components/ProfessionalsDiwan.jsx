@@ -1260,26 +1260,24 @@ export function JoinDiwanForm({ DC, user }) {
   return (
     <div style={{ display: "grid", gap: 12 }}>
       {heading("انضم إلى حِرفتي", "املأ بياناتك، وتظهر بطاقتك بعد اعتماد الإدارة")}
-      <div style={{ fontSize: 13, lineHeight: 1.9, color: DC?.text3 || "#6B7A70",
-        background: dark ? "rgba(255,255,255,0.06)" : "#F4F8F5", borderRadius: 12,
-        padding: "10px 12px" }}>
-        👤 <b style={{ color: DC?.text || "#17251D" }}>{accountName || "حسابك"}</b>
-        {accountPhone && <> · <span dir="ltr">{accountPhone}</span></>}
-        <div style={{ fontSize: 12 }}>اسمك ورقمك من حسابك، كما يراهما الزبائن.</div>
-      </div>
-      {cardFields}
+      {/* البطاقة بالأعلى تتحدث حياً أثناء ملء الحقول، كترتيب «كرتي» */}
+      <ProfessionalCard DC={DC} clickable={false} p={{ name: accountName || "اسمك هنا",
+        specialties: f.specialties, city: f.city, district: f.district,
+        phone, whatsapp: phone, tagline: f.tagline, description: f.description,
+        gallery }} />
       <div>
         <label style={label}>📷 صوري</label>
         <ProPhotosEditor DC={DC} userId={authUser.id}
           onChange={(items, busy) => { setGallery(items); setGalleryBusy(busy); }} />
       </div>
-      <div>
-        <label style={label}>معاينة بطاقتك</label>
-        <ProfessionalCard DC={DC} clickable={false} p={{ name: accountName || "اسمك هنا",
-          specialties: f.specialties, city: f.city, district: f.district,
-          phone, whatsapp: phone, tagline: f.tagline, description: f.description,
-          gallery }} />
+      <div style={{ fontSize: 13, lineHeight: 1.9, color: DC?.text3 || "#6B7A70",
+        background: dark ? "rgba(255,255,255,0.06)" : "#F4F8F5", borderRadius: 12,
+        padding: "10px 12px" }}>
+        👤 <b style={{ color: DC?.text || "#17251D" }}>{accountName || "حسابك"}</b>
+        {accountPhone && <> · <span dir="ltr">{accountPhone}</span></>}
+        <div style={{ fontSize: 12 }}>اسمك ورقمك من حسابك، كما يراهما الزبائن، وبطاقتك أعلاه تتحدث أثناء ملئك.</div>
       </div>
+      {cardFields}
       {error && <div style={{ fontSize: 13, fontWeight: 800, color: "#B3261E",
         background: dark ? "rgba(179,38,30,.14)" : "#FDECEA", borderRadius: 12,
         padding: "10px 12px" }}>{error}</div>}
