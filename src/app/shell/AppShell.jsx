@@ -968,7 +968,13 @@ export default function AppShell() {
         <SupportChatWidget
           user={user}
           DC={DC}
-          bottomOffset={showNav ? 88 : page === "detail" ? 92 : 18}
+          bottomOffset={
+            showNav
+              ? 88
+              : page === "detail" || /^\/professionals\/[^/]+/.test(location.pathname)
+                ? 92
+                : 18
+          }
         />
       )}
 
