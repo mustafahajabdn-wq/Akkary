@@ -26,7 +26,10 @@
     "workbox-core": "^7.0.0",
     "workbox-cacheable-response": "^7.0.0",
     "jszip": "^3.10.1",
-    "heic-to": "^1.6.7"
+    "heic-to": "^1.6.7",
+    "heic2any": "^0.0.4",
+    "heic-decode": "^2.1.0",
+    "jpeg-js": "^0.4.4"
   },
   "devDependencies": {
     "vite": "^5.4.10",
@@ -38,4 +41,3 @@
   },
   "packageManager": "npm@10.8.2"
 }
-
