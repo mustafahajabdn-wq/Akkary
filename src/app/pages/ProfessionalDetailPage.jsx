@@ -3,7 +3,7 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { C } from "../../shared/constants/colors.js";
 import { DS } from "./DetailPage.styles.js";
 import {
-  PRO, SPEC_ICON, fetchProfessional, intlNumber, waLink, proPhotos,
+  PRO, SPEC_ICON, fetchProfessional, intlNumber, waLink, proPhotos, proCardPhoto,
 } from "../components/ProfessionalsDiwan.jsx";
 import { ImageGallery } from "../../shared/components/common/ImageGallery.jsx";
 
@@ -65,13 +65,18 @@ export default function ProfessionalDetailPage({ DC }) {
   const proSoft = DC.isDark ? PRO.darkSoft : PRO.soft;
   const phoneLabel = p.phone || p.whatsapp || "";
   const photos = proPhotos(p);
-  const gallery = photos.length ? photos : (p.photo_url ? [p.photo_url] : []);
+  const cardPhoto = proCardPhoto(p);
+  // صورة الكرت الورقي واجهة التفاصيل أولاً، وصور الشغل معرض بعدها.
+  const gallery = [...new Set([cardPhoto, ...photos].filter(Boolean))];
+  const galleryImages = gallery.length ? gallery
+    : (p.photo_url ? [p.photo_url] : []);
   const rows = [
     ["الاسم", p.name],
     ["الاختصاصات", specs.map(s => `${SPEC_ICON[s] || "🛠️"} ${s}`).join(" · ") || "حرفة"],
     ["المدينة", p.city],
     ["المنطقة / الحي", p.district],
     ["الشعار", p.tagline],
+    ["صورة كرته", cardPhoto ? "🪪 موجودة" : ""],
     ["صور أعماله", photos.length ? `📷 ${photos.length}` : ""],
     ["الحالة", "🪪 مهني معتمد في حِرفتي"],
   ].filter(([, v]) => v);
@@ -98,8 +103,8 @@ export default function ProfessionalDetailPage({ DC }) {
       <div style={DS.scrollContent}>
         {/* الصورة العلوية كما في الإعلان */}
         <div style={DS.heroShell}>
-          {gallery.length ? (
-            <ImageGallery images={gallery} />
+          {galleryImages.length ? (
+            <ImageGallery images={galleryImages} />
           ) : (
             <div style={{ ...DS.heroFallback,
               background: `linear-gradient(135deg,${PRO.main},#4A1226)`,
