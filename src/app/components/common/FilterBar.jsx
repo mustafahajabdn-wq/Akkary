@@ -457,7 +457,7 @@ function NewSquare({ filters = {}, setFilters, DC = C }) {
       title="جديد"
       aria-label="جديد"
       aria-pressed={newActive}
-      onClick={() => setFilters(f => ({ ...f, _newOnly: !f._newOnly }))}
+      onClick={() => setFilters(f => ({ ...f, _newOnly: !f._newOnly, _hirftiOnly: undefined }))}
       style={squareButtonStyle(DC, newActive)}
     >
       ✨
@@ -465,23 +465,31 @@ function NewSquare({ filters = {}, setFilters, DC = C }) {
   );
 }
 
-// مربع «حِرفتي» — آخر مربعات الأنواع في الرئيسية، بلون بطاقة المهني العنابي
-// ليميّزه عن أنواع العقارات، ويفتح تبويب «ابحث عن حرفي».
-function HirftiSquare({ DC = C }) {
+// مربع «حِرفتي» — فئة عادية في صف الأنواع بالرئيسية: الضغط عليه يعرض
+// بطاقات المهنيين المعتمدين فقط في قائمة الرئيسية نفسها (لا انتقال لصفحة
+// منفصلة، ولا خلط مع الإعلانات)، والضغط عليه مجدداً أو على فئة أخرى
+// يرجع للإعلانات. بلون بطاقة المهني العنابي ليميّزه عن أنواع العقارات.
+function HirftiSquare({ filters = {}, setFilters, DC = C }) {
+  const active = !!filters._hirftiOnly;
   return (
     <button
       type="button"
-      title="حِرفتي — ابحث عن حرفي"
-      aria-label="حِرفتي — ابحث عن حرفي"
-      onClick={() => window.location.assign("/professionals?tab=search")}
+      title="حِرفتي — المهنيون المعتمدون"
+      aria-label="حِرفتي — المهنيون المعتمدون"
+      aria-pressed={active}
+      onClick={() => setFilters(f => ({
+        ...f,
+        _hirftiOnly: !f._hirftiOnly,
+        category: !f._hirftiOnly ? undefined : f.category
+      }))}
       style={{
-        ...squareButtonStyle(DC, false),
+        ...squareButtonStyle(DC, active),
         width: "auto",
         padding: "0 9px",
         gap: 5,
-        border: "1px solid #7A1F3D",
-        background: "rgba(122,31,61,0.08)",
-        color: "#7A1F3D",
+        border: active ? "2px solid #7A1F3D" : "1px solid #7A1F3D",
+        background: active ? "#7A1F3D" : "rgba(122,31,61,0.08)",
+        color: active ? "#fff" : "#7A1F3D",
         whiteSpace: "nowrap"
       }}
     >
@@ -520,12 +528,12 @@ function CategorySquares({ activeType, setActiveType, filters = {}, setFilters, 
             aria-pressed={active}
             onClick={() => {
               if (active) {
-                setFilters(p => ({ ...p, category: undefined }));
+                setFilters(p => ({ ...p, category: undefined, _hirftiOnly: undefined }));
               } else {
                 // لا نفرض «للبيع» على من يتصفح الإيجار أو المطلوب؛
                 // الافتراضي للبيع فقط عند عدم اختيار نوع.
                 if (getActiveTypeKey(activeType) === "all") setActiveType("للبيع");
-                setFilters(p => ({ ...p, category: cat.name }));
+                setFilters(p => ({ ...p, category: cat.name, _hirftiOnly: undefined }));
               }
             }}
             style={{
@@ -928,7 +936,7 @@ function FilterBar({
             size="md"
             active={normalizeCategoryKey(filters.category || "الكل") === normalizeCategoryKey(v)}
             onClick={() => {
-              setFilters(f => ({ ...f, category: v }));
+              setFilters(f => ({ ...f, category: v, _hirftiOnly: undefined }));
               closeSheet();
             }}
           >
@@ -1669,7 +1677,7 @@ function FilterBar({
             />
           )}
 
-          {showQuickFilters && showHirftiSquare && <HirftiSquare DC={DC} />}
+          {showQuickFilters && showHirftiSquare && <HirftiSquare filters={filters} setFilters={setFilters} DC={DC} />}
 
           {extraRight}
 
