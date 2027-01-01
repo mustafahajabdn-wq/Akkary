@@ -715,7 +715,7 @@ function ProfilePage({
     {
       icon: "🪪",
       label: "حِرفتي",
-      route: "/professionals?tab=card"
+      route: "/professionals"
     },
     {
       icon: "🔔",
