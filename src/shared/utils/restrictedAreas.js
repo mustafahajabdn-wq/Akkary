@@ -210,6 +210,12 @@ function matchesGovernorateContext(listing, governorate) {
 // أسماء مشتركة بين محافظات مختلفة (الحسينية، الحميدية، المرجة، الرميلة،
 // الكورنيش الجنوبي): الاسم وحده لا يحسم أيّها المقصود.
 const sharedAliasCache = new WeakMap();
+// أسماء أماكن مكررة في سوريا ولو بقيت منطقة واحدة منها في الخريطة:
+// الاسم وحده بلا محافظة/إحداثيات لا يحسم (الرميلة في جبلة وغيرها،
+// الحسينية في دمشق ووادي بردى وغيرهما).
+const KNOWN_SHARED_NAMES = new Set(
+  ["الحسينية", "الحميدية", "المرجة", "الرميلة", "الكورنيش الجنوبي"].map(normalizeArabicText)
+);
 function sharedInjusticeAliases(areas) {
   const list = Array.isArray(areas) ? areas : [];
   if (sharedAliasCache.has(list)) return sharedAliasCache.get(list);
@@ -222,9 +228,10 @@ function sharedInjusticeAliases(areas) {
       byAlias.get(key).add(normalizeArabicText(area?.governorate));
     }
   }
-  const shared = new Set(
-    [...byAlias.entries()].filter(([, govs]) => govs.size > 1).map(([alias]) => alias)
-  );
+  const shared = new Set([
+    ...[...byAlias.entries()].filter(([, govs]) => govs.size > 1).map(([alias]) => alias),
+    ...KNOWN_SHARED_NAMES,
+  ]);
   sharedAliasCache.set(list, shared);
   return shared;
 }
@@ -364,6 +371,13 @@ function injusticeAreaMatchState(listing, area, allAreas) {
       fieldMatchesName(listing?.location_detail, name)
   );
   if (!matchedNames.length) return "none";
+  // إحداثيات بعيدة جداً عن الدائرة وسياق محافظة غير حاسم: مكان آخر
+  // بالاسم نفسه ولو لم يعد الاسم مشتركاً في الخريطة (حسينية وادي بردى
+  // ليست حسينية دمشق المشبوهة). سياق المحافظة الموافق يحسم وحده.
+  if (distance !== null && context !== "match") {
+    const farLimit = Math.max(radius * 2, radius + 5000);
+    if (distance > farLimit) return "none";
+  }
   const shared = sharedInjusticeAliases(allAreas);
   const onlySharedNames = matchedNames.every((name) =>
     shared.has(normalizeArabicText(name))
