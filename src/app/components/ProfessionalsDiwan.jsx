@@ -751,15 +751,19 @@ export function JoinDiwanForm({ DC, user }) {
   const [mine, setMine] = useState(undefined);
   useEffect(() => { let on = true;
     const apply = session => { if (on) setAuthUser(session?.user || null); };
+    // getSession وحده يحسم أول مرة: حدث INITIAL_SESSION قد يصل بجلسة
+    // فارغة قبل استعادة الجلسة المحفوظة، فيومض طلب الدخول لحظياً.
     supabase.auth.getSession()
       .then(({ data }) => apply(data?.session))
       .catch(() => apply(null));
     const { data: sub } = supabase.auth.onAuthStateChange(
-      (_event, session) => apply(session));
+      (event, session) => { if (event !== "INITIAL_SESSION") apply(session); });
     return () => { on = false; sub?.subscription?.unsubscribe?.(); };
   }, []);
   useEffect(() => { let on = true;
     if (!authUser?.id) { setProfile(null); setMine(undefined); return; }
+    // حساب جديد/متبدل: لا كرت قديم ولا نموذج قبل جلب كرت صاحبه.
+    setProfile(null); setMine(undefined);
     supabase.from("profiles").select("name,phone").eq("id", authUser.id)
       .maybeSingle()
       .then(({ data }) => { if (on) setProfile(data || null); })
@@ -834,6 +838,11 @@ export function JoinDiwanForm({ DC, user }) {
     </div>);
 
   if (authUser === undefined) return (
+    <p style={{ textAlign: "center", padding: 24, fontSize: 13.5,
+      color: DC?.text3 || "#6B7A70" }}>جارٍ التحقق من حسابك…</p>);
+  // مسجل وجلب كرته لم يكتمل: تحقق فقط — لا نموذج انضمام يومض
+  // لجزء من الثانية قبل ظهور «كرتي» لمن له كرت أصلاً.
+  if (authUser?.id && mine === undefined) return (
     <p style={{ textAlign: "center", padding: 24, fontSize: 13.5,
       color: DC?.text3 || "#6B7A70" }}>جارٍ التحقق من حسابك…</p>);
   if (!authUser?.id) return (
