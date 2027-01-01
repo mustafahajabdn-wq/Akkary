@@ -156,7 +156,10 @@ export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
 
 // رفع صور الأعمال: نفس آلية صور الإعلانات تماماً (حاوية listing-images،
 // ضغط JPEG بلا علامة مائية وبلا EXIF، رفع في الخلفية عند الاختيار).
-function WorkPhotosEditor({ DC, userId, initial = [], onChange }) {
+// hasCardPhoto: صورة الكرت الورقي هي الواجهة إن وجدت، وصور الشغل
+// معرض بعدها فتُوسم الأولى «الأولى»؛ بلا كرت فالأولى هي الغلاف.
+function WorkPhotosEditor({ DC, userId, initial = [], onChange,
+  hasCardPhoto = false }) {
   const dark = DC?.isDark;
   const [items, setItems] = useState(() => initial.filter(Boolean).map((url, i) => ({
     id: `saved-${i}-${url}`, url, preview: url, status: "done", progress: 100,
@@ -207,8 +210,10 @@ function WorkPhotosEditor({ DC, userId, initial = [], onChange }) {
   return (
     <div style={{ display: "grid", gap: 8 }}>
       <div style={{ fontSize: 12, color: DC?.text3 || "#6B7A70", lineHeight: 1.8 }}>
-        حتى 10 صور من شغلك — الأولى غلاف بطاقتك، وكلها تظهر في صفحتك.
-        تُرفع فور اختيارها، بلا علامة مائية.
+        {hasCardPhoto
+          ? "حتى 10 صور من شغلك — صورة كرتك هي واجهة بطاقتك، وصور الشغل معرض بعدها في صفحتك."
+          : "حتى 10 صور من شغلك — الأولى غلاف بطاقتك، وكلها تظهر في صفحتك."}
+        {" "}تُرفع فور اختيارها، بلا علامة مائية.
       </div>
       {items.length > 0 && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
@@ -225,7 +230,7 @@ function WorkPhotosEditor({ DC, userId, initial = [], onChange }) {
                     objectFit: "cover", opacity: item.status === "done" ? 1 : .55 }} />)}
                 {i === 0 && <span style={{ position: "absolute", bottom: 0, right: 0, left: 0,
                   textAlign: "center", background: PRO.main, color: "#fff",
-                  fontSize: 10, fontWeight: 900, padding: "2px 0" }}>الغلاف</span>}
+                  fontSize: 10, fontWeight: 900, padding: "2px 0" }}>{hasCardPhoto ? "الأولى" : "الغلاف"}</span>}
                 {item.status === "uploading" && (
                   <span style={{ position: "absolute", top: 4, right: 4, background: "rgba(0,0,0,.65)",
                     color: "#fff", borderRadius: 999, fontSize: 11, fontWeight: 900,
@@ -537,7 +542,7 @@ function CardPhotoEditor({ DC, userId, initial = "", onChange }) {
               onClick={startCamera}>📷 صوّر كرتك من جديد</button>
             <button type="button" style={{ ...ghostBtn, color: "#B3261E" }}
               onClick={() => { setSavedUrl("");
-                setMsg("حُذفت صورة الكرت — ترجع بطاقتك للكرت المصمم بعد الحفظ بالأسفل."); }}>
+                setMsg("حُذفت صورة الكرت — تصير أول صورة شغل غلاف بطاقتك (أو الكرت المصمم إن لا صور) بعد الحفظ بالأسفل."); }}>
               🗑 حذف صورة الكرت</button>
           </div>
         </div>)}
@@ -1141,6 +1146,7 @@ export function JoinDiwanForm({ DC, user }) {
       <div>
         <label style={label}>📷 صور شغلك</label>
         <WorkPhotosEditor DC={DC} userId={authUser.id} initial={proPhotos(mine)}
+          hasCardPhoto={Boolean(myCardPhoto ?? proCardPhoto(mine))}
           onChange={(urls, busy) => { setMyPhotos(urls); setMyPhotosBusy(busy); }} />
         <button onClick={saveMyPhotos}
           disabled={savingPhotos || myPhotosBusy || myCardBusy}
@@ -1196,6 +1202,7 @@ export function JoinDiwanForm({ DC, user }) {
       <div>
         <label style={label}>📷 صور شغلك</label>
         <WorkPhotosEditor DC={DC} userId={authUser.id}
+          hasCardPhoto={Boolean(cardPhoto)}
           onChange={(urls, busy) => { setPhotos(urls); setPhotosBusy(busy); }} />
       </div>
       <div>
