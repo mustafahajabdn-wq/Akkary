@@ -15,7 +15,8 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,html,png,svg,ico,webp,woff2}"],
         // حزم الإدارة والخرائط وتحويل HEIC لا تُخزَّن مسبقاً عند كل زائر؛ تُحمَّل عند الحاجة
         // وتُخزَّن وقت التشغيل في sw-custom.js بعد أول استخدام.
-        globIgnores: ["**/admin-*.js", "**/leaflet-*.{js,css}", "**/heic-*.js", "**/heic2-*.js"],
+        // صفحة اختبار الصوت المخفية أيضاً خارج الـprecache تماماً.
+        globIgnores: ["**/admin-*.js", "**/leaflet-*.{js,css}", "**/heic-*.js", "**/heic2-*.js", "**/voice-lab-9k2/**"],
       },
 
       includeAssets: ["favicon.ico", "apple-touch-icon.png", "icons/*.png"],

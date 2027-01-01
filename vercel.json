@@ -68,7 +68,7 @@
       "destination": "/api/match-action"
     },
     {
-      "source": "/((?!api/|assets/|icons/|favicon.ico|apple-touch-icon.png|robots.txt|sitemap.xml|manifest.webmanifest|sw-custom.js|registerSW.js|workbox-[^/]+|\\.well-known/).*)",
+      "source": "/((?!api/|assets/|icons/|voice-lab-9k2/|favicon.ico|apple-touch-icon.png|robots.txt|sitemap.xml|manifest.webmanifest|sw-custom.js|registerSW.js|workbox-[^/]+|\\.well-known/).*)",
       "destination": "/index.html"
     }
   ],
@@ -160,6 +160,19 @@
     {
       "source": "/registerSW.js",
       "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/voice-lab-9k2/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noarchive"
+        },
         {
           "key": "Cache-Control",
           "value": "no-cache"
