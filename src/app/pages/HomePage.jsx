@@ -10,6 +10,7 @@ import { LoadMoreButton } from "../../shared/components/common/LoadMoreButton.js
 import { AdvertiserTypeFilter } from "../../shared/components/common/AdvertiserTypeFilter.jsx";
 import { FilterBar } from "../components/common/FilterBar.jsx";
 import InstallCard from "../components/InstallCard.jsx";
+import { ProfessionalCard, fetchProfessionals } from "../components/ProfessionalsDiwan.jsx";
 import { AddStoryModal } from "../components/modals.jsx";
 import { getCities, getDistricts as getDistrictsCache, getDistrictByName, getVillages } from "../services/geoCache.js";
 import { applyListingFilters } from "../../shared/utils/listingFilters.js";
@@ -239,6 +240,7 @@ function HomePage({
   const [savedSearches, setSavedSearches] = useState([]);
   const [toastMsg, setToastMsg] = useState("");
   const [ads, setAds] = useState([]);
+  const [homeProfessionals, setHomeProfessionals] = useState([]);
   const [adsInterval, setAdsInterval] = useState(10);
   const [adsSize, setAdsSize] = useState("normal");
   const [homeTypes, setHomeTypes] = useState([]);
@@ -808,6 +810,19 @@ function HomePage({
     if (listingSort === "area_asc") return items.sort((a, b) => areaValue(a) - areaValue(b));
     return items.sort((a, b) => dateValue(b) - dateValue(a));
   }, [filtered, listingSort]);
+
+  // بطاقات «حِرفتي» تتخلل أحدث الإعلانات كبطاقات الإعلانات العادية
+  // بتمييزها العنابي: بطاقة معتمدة كل ٦ إعلانات، بلا تكرار البطاقة نفسها.
+  useEffect(() => { let on = true;
+    fetchProfessionals({ limit: 200 })
+      .then(d => { if (on) setHomeProfessionals(d); })
+      .catch(() => {});
+    return () => { on = false; };
+  }, []);
+  const homeProfessionalsVisible = useMemo(() => homeProfessionals.filter(p =>
+    (activeCity === "الكل" || p.city === activeCity) &&
+    (activeDistrict === "الكل" || p.district === activeDistrict)),
+  [homeProfessionals, activeCity, activeDistrict]);
 
   const canLoadMoreHome = filtered.length > visibleCount || hasMoreListings;
 
@@ -1399,6 +1414,14 @@ function HomePage({
                 showTimeAgo: false
               }}
             />
+
+            {(index + 1) % 6 === 0 &&
+              homeProfessionalsVisible[Math.floor((index + 1) / 6) - 1] && (
+              <div style={{ marginBottom: 12 }}>
+                <ProfessionalCard DC={DC}
+                  p={homeProfessionalsVisible[Math.floor((index + 1) / 6) - 1]} />
+              </div>
+            )}
 
             {ads.length > 0 && (index + 1) % adsInterval === 0 && (() => {
               const currentAd = ads[Math.floor((index + 1) / adsInterval - 1) % ads.length];
