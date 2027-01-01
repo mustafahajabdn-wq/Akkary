@@ -12,7 +12,7 @@ export default function SmartAlertButton({ criteria, DC, onNeedLogin, onNotice, 
     let alive = true;
     fetchSmartAlertSettings()
       .then(s => { if (alive) setEnabled(s.enabled); })
-      .catch(() => { if (alive) setEnabled(true); });
+      .catch(() => { if (alive) setEnabled(false); }); // عند الشك يختفي، لا يظهر
     return () => { alive = false; };
   }, []);
 
