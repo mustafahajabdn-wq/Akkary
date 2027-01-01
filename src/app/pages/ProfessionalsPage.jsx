@@ -14,7 +14,6 @@ export default function ProfessionalsPage({ DC, user }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
-  const [joining, setJoining] = useState(false);
   const spec = params.get("spec") || "all";
   const city = params.get("city") || "all";
   const dark = DC?.isDark;
@@ -47,12 +46,6 @@ export default function ProfessionalsPage({ DC, user }) {
       : (DC?.white || (dark ? "#16241B" : "#fff")),
     color: active ? "#fff" : (DC?.text || "#17251D"),
   });
-  const joinBtn = {
-    border: "none", borderRadius: 9, padding: "10px 22px", cursor: "pointer",
-    fontFamily: "inherit", fontSize: 13.5, fontWeight: 800, color: "#fff",
-    background: DC?.primaryStrong || "#0B5C43", transition: "all 0.2s",
-  };
-
   return (
     <div dir="rtl" style={{ background: DC?.bg, minHeight: "100vh", paddingBottom: 90,
       color: DC?.text || "#17251D" }}>
@@ -67,14 +60,10 @@ export default function ProfessionalsPage({ DC, user }) {
           color: "rgba(255,255,255,0.85)" }}>
           مهنيو سوريا المعتمدون
         </p>
-        <button onClick={() => setJoining(true)} style={{ ...joinBtn, marginTop: 14,
-          background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.35)" }}>
-          🪪 أنت مهني؟ انضم إلى الديوان
-        </button>
       </header>
 
       <div style={{ maxWidth: 860, margin: "0 auto", padding: "14px 14px 0" }}>
-        {!joining && (<>
+        <>
         {/* بحث */}
         <div style={{ background: DC?.white || (dark ? "#16241B" : "#fff"),
           border: dark ? `1px solid ${DC?.border || "#26382D"}` : "none",
@@ -106,7 +95,7 @@ export default function ProfessionalsPage({ DC, user }) {
                 📍 {c}</button>))}
           </div>)}
 
-        </>)}
+        </>
         {loading ? (
           <p style={{ textAlign: "center", padding: 40, color: DC?.text3 || "#6B7A70",
             fontSize: 13.5 }}>جارٍ التحميل…</p>
@@ -133,7 +122,7 @@ export default function ProfessionalsPage({ DC, user }) {
           </>
         )}
 
-        {joining && (
+        {/* دخول الصفحة يعني أنه مهني: قسم الانضمام مباشرة بلا زر وسيط */}
           <section style={{ marginTop: 20, borderRadius: 16, padding: "18px 16px",
             background: DC?.white || (dark ? "#16241B" : "#fff"),
             border: `1px solid ${DC?.border || "#E6EDE8"}`,
@@ -143,8 +132,8 @@ export default function ProfessionalsPage({ DC, user }) {
             <div style={{ fontSize: 12.5, color: DC?.text3 || "#6B7A70", marginBottom: 14 }}>
               املأ بياناتك، وتظهر بطاقتك بعد اعتماد الإدارة
             </div>
-            <JoinDiwanForm DC={DC} user={user} onClose={() => setJoining(false)} />
-          </section>)}
+            <JoinDiwanForm DC={DC} user={user} />
+          </section>
       </div>
     </div>
   );
