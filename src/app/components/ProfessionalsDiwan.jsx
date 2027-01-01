@@ -10,6 +10,13 @@ export const SPECIALTIES = [...new Set(["صحية","كهرباء","تركيب ط
 export const SPEC_ICON = { "صحية":"🔧","كهرباء":"⚡","تركيب طاقة شمسية":"☀️","مهندس":"📐","دهان":"🎨","بلاط":"🧱","نجارة":"🪚","حدادة وألمنيوم":"🔩","تكييف":"❄️","بناء وإكساء":"🏗️","عزل":"🛡️","نقل عفش":"🚚","حدائق":"🌿" };
 const COLUMNS = "id,name,specialties,city,district,phone,whatsapp,description,tagline,photo_url";
 
+export async function fetchProfessional(id) {
+  if (!id) return null;
+  const { data, error } = await supabase.from("professionals").select(COLUMNS)
+    .eq("id", id).eq("status", "approved").maybeSingle();
+  return error ? null : data;
+}
+
 export async function fetchProfessionals({ city, district, limit = 200 } = {}) {
   let q = supabase.from("professionals").select(COLUMNS).eq("status", "approved")
     .order("created_at", { ascending: false }).limit(limit);
@@ -42,10 +49,13 @@ const initials = n => String(n || "؟").trim().split(/\s+/).slice(0, 2).map(w =>
 // كرت المهني مثل كرت إعلان العقار ببنيته تماماً (شريط علوي، مربع صورة،
 // عنوان، سطر مميز، شرائح، موقع) لكن بلون عنابي لا يستعمله أي نوع إعلان:
 // البيع أخضر، الإيجار أزرق، مطلوب الشراء ذهبي، مطلوب الإيجار بني.
-const PRO = { main: "#7A1F3D", soft: "#F9EEF2", darkMain: "#E0A3B8",
+export const PRO = { main: "#7A1F3D", soft: "#F9EEF2", darkMain: "#E0A3B8",
   darkSoft: "rgba(224,163,184,0.14)" };
-export function ProfessionalCard({ p, DC, compact = false }) {
+export function ProfessionalCard({ p, DC, compact = false, clickable = true }) {
+  const navigate = useNavigate();
   if (!DC) DC = C;
+  const canOpen = clickable && Boolean(p?.id);
+  const open = () => { if (canOpen) navigate(`/professionals/${p.id}`); };
   const place = [p.district, p.city].filter(Boolean).join(" — ");
   const specs = [...new Set(p.specialties || [])];
   const size = compact ? 104 : 130;
@@ -57,7 +67,11 @@ export function ProfessionalCard({ p, DC, compact = false }) {
     background: bg, color, fontFamily: "inherit", transition: "all 0.2s",
   });
   return (
-    <article dir="rtl" style={{ ...CC.listingCard(DC, true), border: `1px solid ${pro}`, marginBottom: 0, cursor: "default" }}>
+    <article dir="rtl" onClick={open} role={canOpen ? "link" : undefined}
+      tabIndex={canOpen ? 0 : undefined} aria-label={canOpen ? `فتح بطاقة ${p.name}` : undefined}
+      onKeyDown={canOpen ? e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } } : undefined}
+      style={{ ...CC.listingCard(DC, true), border: `1px solid ${pro}`, marginBottom: 0,
+        cursor: canOpen ? "pointer" : "default" }}>
       <div style={CC.listingTopBar(pro)} />
       <div style={{ display: "flex", height: size, overflow: "hidden" }}>
         <div style={{ width: size, height: size, background: proSoft, flexShrink: 0,
@@ -98,11 +112,11 @@ export function ProfessionalCard({ p, DC, compact = false }) {
       {(p.phone || p.whatsapp) && (
         <div style={{ display: "flex", gap: 8, padding: "0 10px 10px" }}>
           {p.phone && (
-            <a href={`tel:+${intlNumber(p.phone)}`} style={btn(PRO.main, "#fff")}>
+            <a href={`tel:+${intlNumber(p.phone)}`} onClick={e => e.stopPropagation()} style={btn(PRO.main, "#fff")}>
               📞 اتصال</a>)}
-          <a href={waLink(p)} target="_blank" rel="noreferrer"
+          <a href={waLink(p)} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}
             style={btn(proSoft, pro)}>💬 واتساب</a>
-          <a href={waLink(p, true)} target="_blank" rel="noreferrer"
+          <a href={waLink(p, true)} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}
             style={btn(proSoft, pro)}>🧾 عرض سعر</a>
         </div>)}
     </article>
@@ -293,7 +307,7 @@ export function JoinDiwanForm({ DC, user, onClose }) {
           : mine.status === "hidden"
             ? "🙈 مخفية — تواصل مع الدعم"
             : "⏳ بانتظار الاعتماد — هكذا ستظهر بطاقتك للزبائن بعد اعتماد الإدارة.")}
-      <ProfessionalCard DC={DC} p={mine} />
+      <ProfessionalCard DC={DC} p={mine} clickable={false} />
     </div>);
 
   if (done) return (
@@ -379,7 +393,7 @@ export function JoinDiwanForm({ DC, user, onClose }) {
           placeholder="ماذا تعمل، وأين، وما يميزك؟" />)}
       <div>
         <label style={label}>معاينة بطاقتك</label>
-        <ProfessionalCard DC={DC} p={{ name: accountName || "اسمك هنا",
+        <ProfessionalCard DC={DC} clickable={false} p={{ name: accountName || "اسمك هنا",
           specialties: f.specialties, city: f.city, district: f.district,
           phone, whatsapp: phone, tagline: f.tagline, description: f.description }} />
       </div>
