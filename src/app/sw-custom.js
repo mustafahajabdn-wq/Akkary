@@ -88,9 +88,9 @@ self.addEventListener('message', event => {
   );
 });
 
-// ── حزم الإدارة وLeaflet: لا precache، تُخزَّن بعد أول استخدام فعلي ──
+// ── حزم الإدارة وLeaflet وHEIC: لا precache، تُخزَّن بعد أول استخدام فعلي ──
 registerRoute(
-  ({ url }) => /^\/assets\/(admin|leaflet)-[^/]+\.(js|css)$/.test(url.pathname),
+  ({ url }) => /^\/assets\/(admin|leaflet|heic|heic2)-[^/]+\.(js|css)$/.test(url.pathname),
   new CacheFirst({
     cacheName: 'lazy-chunks-cache',
     plugins: [
