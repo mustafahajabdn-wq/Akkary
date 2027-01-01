@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   SPECIALTIES, SPEC_ICON, ProfessionalCard, fetchProfessionals, JoinDiwanForm,
@@ -15,7 +15,12 @@ export default function ProfessionalsPage({ DC, user }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
-  const tab = params.get("tab") === "card" ? "card" : "search";
+  // التبويب حالة محلية مستقرة: اختيار المستخدم لا يرجع وحده أبداً.
+  const [tab, setTabState] = useState(() => params.get("tab") === "card" ? "card" : "search");
+  const tabTouched = useRef(Boolean(params.get("tab")));
+  const setTab = v => { tabTouched.current = true; setTabState(v);
+    const next = new URLSearchParams(params); next.set("tab", v);
+    setParams(next, { replace: true }); };
   const spec = params.get("spec") || "all";
   const city = params.get("city") || "all";
   const dark = DC?.isDark;
@@ -29,17 +34,13 @@ export default function ProfessionalsPage({ DC, user }) {
   }, []);
 
   useEffect(() => { let on = true;
-    if (params.get("tab")) return;
+    if (tabTouched.current) return;
     supabase.auth.getSession().then(async ({ data }) => {
       const uid = data?.session?.user?.id;
       if (!uid || !on) return;
       const { data: mine } = await supabase.from("professionals")
         .select("id").eq("user_id", uid).limit(1);
-      if (on && mine?.length) {
-        const next = new URLSearchParams(params);
-        next.set("tab", "card");
-        setParams(next, { replace: true });
-      }
+      if (on && mine?.length && !tabTouched.current) setTabState("card");
     }).catch(() => {});
     return () => { on = false; };
     // مرة واحدة عند الفتح فقط
@@ -89,7 +90,7 @@ export default function ProfessionalsPage({ DC, user }) {
           border: `1px solid ${DC?.border || "#E6EDE8"}`,
           boxShadow: dark ? "none" : "0 2px 10px rgba(0,0,0,0.06)" }}>
           {[["search", "🔎 ابحث عن حرفي"], ["card", "🪪 كرتي"]].map(([v, t]) => (
-            <button key={v} onClick={() => setParam("tab", v === "search" ? "all" : v)}
+            <button key={v} onClick={() => setTab(v)}
               style={{ flex: 1, border: "none", borderRadius: 9, padding: "11px 8px",
                 cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 900,
                 transition: "all 0.2s",
