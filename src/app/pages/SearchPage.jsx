@@ -101,7 +101,12 @@ const FEATURES = {
   own_notary: ["كاتب عدل", "وكاله غير قابله للعزل", "وكالة غير قابلة للعزل"],
   own_court: ["حكم محكمه", "حكم محكمة"],
   own_share: ["سهم", "اسهم", "أسهم", "اكتتاب"],
-  price_negotiable: ["قابل للتفاوض", "قابل", "نقاش", "بزار", "تفاوض"]
+  price_negotiable: ["قابل للتفاوض", "قابل", "نقاش", "بزار", "تفاوض"],
+  ac: ["مكيف", "مكييف", "تكييف", "سبليت"],
+  garden: ["حديقه", "حديقة", "جنينه", "جنينة"],
+  basement: ["قبو", "بدروم", "سرداب"],
+  well: ["بير مي", "بئر ماء", "بير ماء", "جب مي"],
+  owner_direct: ["من المالك مباشرة", "من المالك مباشره", "من المالك", "المالك مباشرة", "بدون وسيط", "بلا وسيط", "صاحب العقار"]
 };
 
 const FEATURE_LABELS = {
@@ -117,14 +122,15 @@ const FEATURE_LABELS = {
   dir_east: "شرقي", dir_west: "غربي", dir_north: "شمالي", dir_south: "جنوبي",
   multi_facade: "واجهات متعددة", view_open: "إطلالة مفتوحة", own_green: "طابو أخضر",
   own_legal: "طابو نظامي", own_notary: "كاتب عدل", own_court: "حكم محكمة",
-  own_share: "أسهم", price_negotiable: "قابل للتفاوض"
+  own_share: "أسهم", price_negotiable: "قابل للتفاوض", ac: "مكيف",
+  garden: "حديقة", basement: "قبو", well: "بئر ماء", owner_direct: "من المالك"
 };
 
 // نوادي النفي
-const NEG_PREFIXES = ["بدون", "بلا", "غير", "ليس", "مافي", "ما في", "ما فيه", "بدون ما", "لا يوجد", "لا"];
+const NEG_PREFIXES = ["بدون", "بلا", "غير", "ليس", "مافي", "ما في", "ما فيه", "بدون ما", "لا يوجد", "لا", "مو", "مش", "ما بدي", "مابدي", "لا اريد", "ما اريد"];
 
 // مؤشرات النية
-const INTENT_MARKERS = ["ابحث عن", "اريد", "أريد", "دور على", "فتش على", "بدي", "محتاج", "عندي استفسار عن"];
+const INTENT_MARKERS = ["ابحث عن", "اريد", "أريد", "دور على", "فتش على", "بدي", "بدنا", "عايز", "محتاج", "دورلي على", "دورلي", "فتشلي على", "فتشلي", "لاقيلي", "جيبلي", "عندي استفسار عن"];
 
 function decodeAreaSlug(value = "") {
   try {
@@ -289,6 +295,9 @@ function extractCategories(text) {
   const found = Object.entries(CATEGORIES).filter(([, syns]) => has(n, syns)).map(([cat]) => cat);
   // «بيت عربي» وحده لا يعني «شقة»؛ كلمة «بيت» فيه جزء من اسم الفئة.
   // لا تبقى «شقة» معه إلا إن ذُكرت صراحة أو ذُكر «منزل» منفصلاً.
+  if (/(^|\s)ارض(?=$|\s)/.test(n) && !found.some(c => c.startsWith("أرض"))) {
+    found.push("أرض سكنية", "أرض زراعية");
+  }
   if (found.includes("بيت عربي") && found.includes("شقة")) {
     const rest = n.replace(/بيت عربي( قديم)?/g, " ").replace(/دار عربي/g, " ");
     if (!has(rest, CATEGORIES["شقة"])) return found.filter(cat => cat !== "شقة");
@@ -390,6 +399,50 @@ function normalizeListingType(value) {
 //  parse الاستعلام الكامل
 // ══════════════════════════════════════════════════════════════
 
+function placeKey(value = "") {
+  return norm(value).replace(/^ال/, "").replace(/\s+/g, "");
+}
+function editDistance(a, b) {
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      dp[i][j] = Math.min(
+        dp[i - 1][j] + 1,
+        dp[i][j - 1] + 1,
+        dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+      );
+    }
+  }
+  return dp[a.length][b.length];
+}
+// كشف مكان بتسامح مع أخطاء الكتابة والنطق: «جميلية» و«الجميلية»
+// و«جميلة» كلها تصل إلى الحي نفسه إن كان المرشح واضحاً وحده.
+function fuzzyPlace(text, names) {
+  const tokens = norm(text).split(" ").filter(t => t.length >= 3);
+  const grams = [];
+  for (let size = 1; size <= 3; size++) {
+    for (let i = 0; i + size <= tokens.length; i++) {
+      grams.push(tokens.slice(i, i + size).join(" "));
+    }
+  }
+  let best = null;
+  for (const name of names || []) {
+    const key = placeKey(name);
+    if (key.length < 4) continue;
+    for (const gram of grams) {
+      const g = placeKey(gram);
+      if (Math.abs(g.length - key.length) > 2) continue;
+      const d = editDistance(g, key);
+      const allowed = key.length >= 8 ? 2 : 1;
+      if (d <= allowed && (!best || d < best.d || (d === best.d && key.length > best.keyLength))) {
+        best = { name, d, keyLength: key.length };
+      }
+    }
+  }
+  return best?.name || null;
+}
+
 function parseQuery(query, allDistrictNames = []) {
   const clean = stripIntent(query);
   const n = norm(clean);
@@ -403,12 +456,12 @@ function parseQuery(query, allDistrictNames = []) {
   if (!city) {
     // الأطول أولاً حتى يسبق «ريف دمشق» كلمة «دمشق».
     city = [...(cities || [])].sort((a, b) => norm(b).length - norm(a).length)
-      .find(c => n.includes(norm(c))) || null;
+      .find(c => n.includes(norm(c))) || fuzzyPlace(clean, cities || []);
   }
 
   // كشف الحي من الكاش
   const district = [...allDistrictNames].sort((a, b) => norm(b).length - norm(a).length)
-    .find(d => d && n.includes(norm(d))) || null;
+    .find(d => d && n.includes(norm(d))) || fuzzyPlace(clean, allDistrictNames);
 
   // بحث رقم هاتف جزئي
   const phoneMatch = nd(clean).match(/0\d{3,}/);
@@ -547,59 +600,120 @@ function featureMatches(item, feat) {
       return has(ownN, FEATURES.own_share);
     case "price_negotiable":
       return has(blob, FEATURES.price_negotiable);
+    case "owner_direct":
+      return item.owner_direct === true || String(item.owner_direct) === "true" ||
+        norm(item.advertiser_type || "") === "مالك";
     default:
       return has(blob, FEATURES[feat] || [feat]);
   }
 }
-function hardPass(item, pq) {
+// الشروط الصارمة وحدها تُقصي: منتهٍ، فئة مختلفة، بيع/إيجار مختلف،
+// مدينة مختلفة، عملة مختلفة، أو ميزة قال المستخدم «بدونها» صراحة.
+// بقية الشروط (حي، مساحة، غرف، سعر، مصعد…) شروط ترتيب: المطابق
+// تماماً أولاً، ثم الأقرب مع بيان ما ينقصه، فلا يخرج صفر نتائج
+// لمجرد غياب شرط واحد كما طلب مصطفى.
+function baseHardPass(item, pq) {
   if (isExpiredListing(item)) return false;
-  // OR للفئات — «شقة»/«بيت»/«منزل» فئة واحدة، و«بيت عربي» مستقل
-  if (pq.categories?.length) {
-    const lc = normalizeCategoryGroup(item.category || "");
-    if (!pq.categories.some(cat => lc === normalizeCategoryGroup(cat))) return false;
-  }
   const allowedTypes = pq.listingTypes?.length ? pq.listingTypes : ["sell", "rent"];
   if (!allowedTypes.includes(normalizeListingType(item.type))) return false;
-  if (pq.city && norm(item.city || "") !== norm(pq.city)) return false;
   if (pq.currency && normalizeCurrency(item.currency) !== pq.currency) return false;
-  if (pq.district && !norm(item.district || "").includes(norm(pq.district))) return false;
-  const {
-    area,
-    rooms,
-    price
-  } = pq;
-  const areaValue = listingAreaValue(item);
-  if (area.exact != null && areaValue !== area.exact) return false;
-  if ((area.min != null || area.max != null) && !inRange(areaValue, area)) return false;
-  if (rooms.exact != null && Number(item.rooms) !== rooms.exact) return false;
-  if ((rooms.min != null || rooms.max != null) && !inRange(item.rooms, rooms)) return false;
-  if (pq.baths != null && Number(item.baths) !== pq.baths) return false;
-
-  // طابق — صارم، إعلان بدون طابق يُرفض
-  if (pq.floor != null) {
-    if (item.floor == null) return false;
-    if (pq.floor === 99) {
-      if (!item.total_floors) return false;
-      if (Number(item.floor) !== Number(item.total_floors)) return false;
-    } else {
-      if (Math.abs(Number(item.floor) - pq.floor) > 1) return false;
-    }
-  }
-  const priceVal = Number(item.priceNum ?? item.price ?? 0);
-  // «السعر عند التواصل» (0) لا يمر من أي حد أو سعر دقيق.
-  if ((price.min != null || price.max != null || price.exact != null) && priceVal <= 0) return false;
-  if (price.exact != null && priceVal !== price.exact) return false;
-  if ((price.min != null || price.max != null) && !inRange(priceVal, price)) return false;
-
-  // ميزات مطلوبة
-  for (const f of Object.keys(pq.features || {})) {
-    if (!featureMatches(item, f)) return false;
-  }
-  // ميزات مستبعدة
   for (const f of Object.keys(pq.excludedFeatures || {})) {
     if (featureMatches(item, f)) return false;
   }
   return true;
+}
+
+const FEATURE_WEIGHTS = {
+  elevator: 14, parking: 12, pool: 12, solar: 12, compound: 10,
+  balcony: 12, terrace: 10, furnished_yes: 12, furnished_no: 12,
+  own_green: 14, own_legal: 10, own_court: 12, own_notary: 8, own_share: 6,
+  owner_direct: 14, ac: 10, garden: 10
+};
+
+function evaluateListing(item, pq) {
+  const criteria = [];
+  const add = (label, weight, ok, closeness = 0) => {
+    criteria.push({ label, weight, ok: !!ok, closeness });
+  };
+
+  if (pq.categories?.length) {
+    const lc = normalizeCategoryGroup(item.category || "");
+    add(pq.categories.join(" أو "), 30,
+      pq.categories.some(cat => lc === normalizeCategoryGroup(cat)));
+  }
+  if (pq.city) {
+    add(pq.city, 26, norm(item.city || "") === norm(pq.city));
+  }
+  if (pq.district) {
+    add(pq.district, 26, norm(item.district || "").includes(norm(pq.district)));
+  }
+
+  const areaValue = listingAreaValue(item);
+  if (pq.area.exact != null) {
+    const d = areaValue == null ? Infinity : Math.abs(areaValue - pq.area.exact);
+    add(pq.area.exact + " م²", 20, d === 0,
+      d === 0 ? 20 : d <= 10 ? 13 : d <= 30 ? 7 : d <= 60 ? 3 : 0);
+  } else if (pq.area.min != null || pq.area.max != null) {
+    add("المساحة المطلوبة", 16, areaValue != null && inRange(areaValue, pq.area));
+  }
+
+  if (pq.rooms.exact != null) {
+    const d = item.rooms == null ? Infinity : Math.abs(Number(item.rooms) - pq.rooms.exact);
+    add(pq.rooms.exact + " غرف", 18, d === 0, d === 0 ? 18 : d === 1 ? 8 : 0);
+  } else if (pq.rooms.min != null || pq.rooms.max != null) {
+    add("عدد الغرف المطلوب", 14, item.rooms != null && inRange(item.rooms, pq.rooms));
+  }
+
+  if (pq.baths != null) {
+    add(pq.baths + " حمام", 8, Number(item.baths) === pq.baths);
+  }
+
+  if (pq.floor != null) {
+    let ok = false, closeness = 0;
+    if (item.floor != null) {
+      if (pq.floor === 99) {
+        ok = !!item.total_floors && Number(item.floor) === Number(item.total_floors);
+        closeness = ok ? 10 : 0;
+      } else {
+        const d = Math.abs(Number(item.floor) - pq.floor);
+        ok = d === 0;
+        closeness = d === 0 ? 10 : d === 1 ? 5 : 0;
+      }
+    }
+    add(pq.floor === 0 ? "طابق أرضي" : pq.floor === 99 ? "آخر طابق" : "طابق " + pq.floor,
+      10, ok, closeness);
+  }
+
+  const priceVal = Number(item.priceNum ?? item.price ?? 0);
+  if (pq.price.exact != null) {
+    const d = priceVal > 0 ? Math.abs(priceVal - pq.price.exact) : Infinity;
+    add("السعر المطلوب", 20, d === 0,
+      d === 0 ? 20 : d <= pq.price.exact * 0.1 ? 12 : d <= pq.price.exact * 0.2 ? 6 : 0);
+  } else if (pq.price.min != null || pq.price.max != null) {
+    let closeness = 0;
+    if (priceVal > 0 && pq.price.max != null && pq.price.min == null && priceVal > pq.price.max) {
+      const over = (priceVal - pq.price.max) / pq.price.max;
+      closeness = over <= 0.1 ? 8 : over <= 0.25 ? 4 : 0;
+    }
+    add("ضمن السعر المطلوب", 20,
+      priceVal > 0 && inRange(priceVal, pq.price), closeness);
+  }
+
+  for (const f of Object.keys(pq.features || {})) {
+    add(FEATURE_LABELS[f] || f, FEATURE_WEIGHTS[f] || 8, featureMatches(item, f));
+  }
+
+  const matched = criteria.filter(c => c.ok);
+  const missing = criteria.filter(c => !c.ok);
+  const weightScore = criteria.reduce(
+    (sum, c) => sum + (c.ok ? c.weight : (c.closeness || 0) - c.weight), 0);
+  return {
+    criteriaCount: criteria.length,
+    matchedCount: matched.length,
+    missingLabels: missing.map(c => c.label),
+    exact: missing.length === 0,
+    weightScore
+  };
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -628,10 +742,11 @@ function score(listing, pq) {
   const {
     area
   } = pq;
-  if (area.exact != null && listing.total_area != null) {
-    const d = Math.abs(Number(listing.total_area) - area.exact);
+  const areaValue = listingAreaValue(listing);
+  if (area.exact != null && areaValue != null) {
+    const d = Math.abs(areaValue - area.exact);
     if (d === 0) s += 20;else if (d <= 10) s += 14;else if (d <= 30) s += 8;else if (d <= 60) s += 3;
-  } else if ((area.min != null || area.max != null) && inRange(listing.total_area, area)) s += 12;
+  } else if ((area.min != null || area.max != null) && areaValue != null && inRange(areaValue, area)) s += 12;
 
   // غرف
   const {
@@ -719,7 +834,25 @@ function score(listing, pq) {
   return s;
 }
 function rankSearchRows(rows, pq) {
-  return (rows || []).filter(l => hardPass(l, pq)).map(l => ({ ...l, priceNum: Number(l.price || 0), _score: score(l, pq) })).sort((a, b) => b._score - a._score || new Date(b.created_at) - new Date(a.created_at));
+  return (rows || [])
+    .filter(l => baseHardPass(l, pq))
+    .map(l => {
+      const item = { ...l, priceNum: Number(l.price || 0) };
+      const ev = evaluateListing(item, pq);
+      return {
+        ...item,
+        _exact: ev.exact,
+        _criteriaCount: ev.criteriaCount,
+        _matchedCount: ev.matchedCount,
+        _missing: ev.missingLabels,
+        _score: ev.weightScore + score(item, pq)
+      };
+    })
+    .sort((a, b) =>
+      Number(b._exact) - Number(a._exact) ||
+      b._matchedCount - a._matchedCount ||
+      b._score - a._score ||
+      new Date(b.created_at) - new Date(a.created_at));
 }
 function mergeUniqueResults(current = [], next = []) {
   const seen = new Set(current.map(item => item?.id).filter(Boolean));
@@ -944,12 +1077,20 @@ export default function SearchPage({
   const [allDistricts, setAllDistricts] = useState([]);
   const [lastSearch, setLastSearch] = useState(loadLastSearch);
   const [parsedQuery, setParsedQuery] = useState(cachedSearch?.parsedQuery ?? null);
-  const [serverOffset, setServerOffset] = useState(cachedSearch?.serverOffset || 0);
-  const [serverHasMore, setServerHasMore] = useState(cachedSearch?.serverHasMore || false);
+  const [candidateRows, setCandidateRows] = useState(cachedSearch?.candidateRows || []);
+  const [broadQuery, setBroadQuery] = useState(cachedSearch?.broadQuery ?? null);
+  const [broadOffset, setBroadOffset] = useState(cachedSearch?.broadOffset || 0);
+  const [strictOffset, setStrictOffset] = useState(cachedSearch?.strictOffset || 0);
+  const [broadHasMore, setBroadHasMore] = useState(cachedSearch?.broadHasMore || false);
+  const [strictHasMore, setStrictHasMore] = useState(cachedSearch?.strictHasMore || false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [advertiserType, setAdvertiserType] = useState(cachedSearch?.advertiserType || "all");
   const [notice, setNotice] = useState(null);
   const [savingSearch, setSavingSearch] = useState(false);
+  const [voiceState, setVoiceState] = useState("idle"); // idle|confirm|loading|recording|finishing
+  const [voiceStatus, setVoiceStatus] = useState("");
+  const [voiceProgress, setVoiceProgress] = useState(null);
+  const voiceRef = React.useRef(null);
   const searchSeqRef = React.useRef(0);
   const PAGE_SIZE = 20;
   const SERVER_PAGE_SIZE = 60;
@@ -968,14 +1109,18 @@ export default function SearchPage({
       tags,
       visibleCount,
       parsedQuery,
-      serverOffset,
-      serverHasMore,
+      candidateRows,
+      broadQuery,
+      broadOffset,
+      strictOffset,
+      broadHasMore,
+      strictHasMore,
       advertiserType
     });
     if (searchStateCache.size > 5) {
       searchStateCache.delete(searchStateCache.keys().next().value);
     }
-  }, [location.pathname, query, results, tags, visibleCount, parsedQuery, serverOffset, serverHasMore, advertiserType]);
+  }, [location.pathname, query, results, tags, visibleCount, parsedQuery, candidateRows, broadQuery, broadOffset, strictOffset, broadHasMore, strictHasMore, advertiserType]);
 
   // عند فتح صفحة منطقة من روابط SEO مثل /real-estate/ريف-دمشق/يلدا/apartments-sale
   // نحول الرابط إلى بحث جاهز داخل نفس صفحة البحث دون إنشاء صفحات React كثيرة.
@@ -990,6 +1135,64 @@ export default function SearchPage({
     doSearch(autoQuery, { track: false });
   }, [location.pathname, allDistricts.length]);
 
+  useEffect(() => () => { voiceRef.current?.dispose(); }, []);
+
+  async function startVoice(forceDownload = false) {
+    if (voiceState === "recording" || voiceState === "loading" || voiceState === "finishing") return;
+    try {
+      const mod = await import("../services/voiceSearch.js");
+      if (!forceDownload && !(await mod.isVoiceModelCached())) {
+        setVoiceState("confirm");
+        return;
+      }
+      setVoiceState("loading");
+      setVoiceStatus("تجهيز البحث الصوتي…");
+      const session = mod.createVoiceSearch({
+        onPartial: text => { if (text) setQuery(text); },
+        onStatus: text => setVoiceStatus(text),
+        onProgress: (pct, text) => {
+          setVoiceProgress(pct);
+          if (text) setVoiceStatus(text);
+        }
+      });
+      voiceRef.current = session;
+      await session.prepareAndRecord({
+        contextTitle: "طابو أخضر، شقة، بيت عربي، محل تجاري، أرض، مزرعة، مصعد، بلكون، من المالك مباشرة، بدون وسيط، حكم محكمة، طابق، غرف، متر، دولار",
+        contextDescription: [...(cities || []), ...allDistricts].join("، ").slice(0, 6000)
+      });
+      setVoiceState("recording");
+    } catch (err) {
+      setVoiceState("idle");
+      setVoiceProgress(null);
+      if (err?.name !== "AbortError") {
+        setVoiceStatus("");
+        showNotice(err?.message || "تعذّر بدء البحث الصوتي", "error");
+      } else {
+        setVoiceStatus("");
+      }
+    }
+  }
+
+  async function stopVoice() {
+    const session = voiceRef.current;
+    if (!session) { setVoiceState("idle"); return; }
+    setVoiceState("finishing");
+    try {
+      const text = (await session.stop() || "").trim();
+      setVoiceState("idle");
+      setVoiceStatus("");
+      if (text) {
+        setQuery(text);
+        doSearch(text);
+      } else {
+        showNotice("لم أسمع شيئاً واضحاً، جرّب مرة أخرى", "error");
+      }
+    } catch {
+      setVoiceState("idle");
+      showNotice("تعذّر إنهاء التسجيل الصوتي", "error");
+    }
+  }
+
   const suggestions = ["شقة للبيع في دمشق بلكون مصعد", "بيت عربي في حلب 3 غرف", "أرض سكنية 500 م في ريف دمشق", "شقة للإيجار في اللاذقية مفروش", "فيلا في ريف دمشق مع مسبح طابو أخضر", "شقة أو فيلا سوبر ديلوكس دمشق بين 150 و 250 متر", "شقة 3 غرف بدون مصعد للإيجار"];
   function showNotice(text, type = "ok") {
     setNotice({ text, type });
@@ -1001,48 +1204,83 @@ export default function SearchPage({
     const q = String(rawQuery || "").trim();
     if (!q) return;
     const seq = ++searchSeqRef.current;
+    const advType = options.advertiserType ?? advertiserType;
 
     saveLastSearch(q);
     setLastSearch(q);
     setLoading(true);
     setResults(null);
+    setCandidateRows([]);
+    setBroadQuery(null);
     setVisibleCount(PAGE_SIZE);
-    setServerOffset(0);
-    setServerHasMore(false);
+    setBroadOffset(0);
+    setStrictOffset(0);
+    setBroadHasMore(false);
+    setStrictHasMore(false);
     setNotice(null);
 
     try {
       const pq = parseQuery(q, allDistricts);
       setParsedQuery(pq);
 
-      let offset = 0;
-      let final = [];
-      let hasMore = true;
+      // دفعتان معاً: صارمة تجلب المطابق تماماً ولو كان قديماً، وواسعة
+      // تجلب الأقرب من نفس الفئة/المدينة/النوع. الترتيب على العميل:
+      // مطابق أولاً ثم الأقرب، فلا صفر نتائج لغياب شرط واحد.
+      const [strictData, broadData] = await Promise.all([
+        searchListings(pq, { limit: SERVER_PAGE_SIZE, offset: 0, advertiserType: advType, strict: true }),
+        searchListings(pq, { limit: SERVER_PAGE_SIZE, offset: 0, advertiserType: advType, strict: false })
+      ]);
+      if (seq !== searchSeqRef.current) return;
 
-      while (final.length < PAGE_SIZE && offset < AUTO_FETCH_LIMIT && hasMore) {
+      let candidates = mergeUniqueResults(strictData, broadData);
+      let ranked = rankSearchRows(candidates, pq);
+      let nextBroadOffset = SERVER_PAGE_SIZE;
+      let nextBroadHasMore = broadData.length === SERVER_PAGE_SIZE;
+      const nextStrictHasMore = strictData.length === SERVER_PAGE_SIZE;
+
+      while (ranked.length < PAGE_SIZE && nextBroadHasMore && nextBroadOffset < AUTO_FETCH_LIMIT) {
         const data = await searchListings(pq, {
           limit: SERVER_PAGE_SIZE,
-          offset,
-          advertiserType: options.advertiserType ?? advertiserType
+          offset: nextBroadOffset,
+          advertiserType: advType,
+          strict: false
         });
-
         if (seq !== searchSeqRef.current) return;
-        const ranked = rankSearchRows(data, pq);
-        final = mergeUniqueResults(final, ranked);
-        hasMore = data.length === SERVER_PAGE_SIZE;
-        offset += SERVER_PAGE_SIZE;
+        candidates = mergeUniqueResults(candidates, data);
+        ranked = rankSearchRows(candidates, pq);
+        nextBroadHasMore = data.length === SERVER_PAGE_SIZE;
+        nextBroadOffset += SERVER_PAGE_SIZE;
+      }
+
+      // صفر حتى في الدفعة الواسعة؟ وسّع أكثر: نفس نوع العملية في أي
+      // مدينة/فئة، مرتباً بالأقرب وموسوماً بما ينقصه. لا صفر أبداً
+      // ما دام في الموقع إعلان من نوع العملية نفسه.
+      let usedBroadQuery = pq;
+      if (ranked.length === 0 && !pq.phoneQuery) {
+        const relaxed = { ...pq, categories: [], city: null, district: null };
+        const data = await searchListings(relaxed, {
+          limit: SERVER_PAGE_SIZE, offset: 0, advertiserType: advType, strict: false
+        });
+        if (seq !== searchSeqRef.current) return;
+        candidates = mergeUniqueResults(candidates, data);
+        ranked = rankSearchRows(candidates, pq);
+        usedBroadQuery = relaxed;
+        nextBroadOffset = SERVER_PAGE_SIZE;
+        nextBroadHasMore = data.length === SERVER_PAGE_SIZE;
       }
 
       if (seq !== searchSeqRef.current) return;
       setTags(buildTags(pq));
-      setResults(final);
-      setServerOffset(offset);
-      setServerHasMore(hasMore);
-      // عدد النتائج المعروضة؛ الصفر دقيق، والكبير قد يتوقف عند
-      // حد الجلب الأول فهو حد أدنى لا مجموع نهائي.
-      if (options.track !== false) trackVisitorSearch(q, final.length);
+      setBroadQuery(usedBroadQuery);
+      setCandidateRows(candidates);
+      setResults(ranked);
+      setBroadOffset(nextBroadOffset);
+      setStrictOffset(SERVER_PAGE_SIZE);
+      setBroadHasMore(nextBroadHasMore);
+      setStrictHasMore(usedBroadQuery === pq ? nextStrictHasMore : false);
+      if (options.track !== false) trackVisitorSearch(q, ranked.length);
       trackSearch(q, {
-        results_count: final.length,
+        results_count: ranked.length,
         city: pq.city || "",
         district: pq.district || "",
         content_category: pq.category || "",
@@ -1052,8 +1290,10 @@ export default function SearchPage({
       if (seq !== searchSeqRef.current) return;
       console.error("Search error:", err);
       setResults([]);
+      setCandidateRows([]);
       setTags([]);
-      setServerHasMore(false);
+      setBroadHasMore(false);
+      setStrictHasMore(false);
       showNotice("حدث خطأ أثناء البحث", "error");
     } finally {
       if (seq === searchSeqRef.current) setLoading(false);
@@ -1065,26 +1305,33 @@ export default function SearchPage({
       setVisibleCount(p => p + PAGE_SIZE);
       return;
     }
-
-    if (!parsedQuery || !serverHasMore || loadingMore) return;
+    if (!parsedQuery || (!broadHasMore && !strictHasMore) || loadingMore) return;
 
     const seq = searchSeqRef.current;
     setLoadingMore(true);
-
     try {
-      const data = await searchListings(parsedQuery, {
-        limit: SERVER_PAGE_SIZE,
-        offset: serverOffset,
-        advertiserType
-      });
-
+      const [strictData, broadData] = await Promise.all([
+        strictHasMore
+          ? searchListings(parsedQuery, { limit: SERVER_PAGE_SIZE, offset: strictOffset, advertiserType, strict: true })
+          : Promise.resolve([]),
+        broadHasMore
+          ? searchListings(broadQuery || parsedQuery, { limit: SERVER_PAGE_SIZE, offset: broadOffset, advertiserType, strict: false })
+          : Promise.resolve([])
+      ]);
       if (seq !== searchSeqRef.current) return;
-      const ranked = rankSearchRows(data, parsedQuery);
-
-      setResults(prev => mergeUniqueResults(prev || [], ranked));
+      const candidates = mergeUniqueResults(
+        mergeUniqueResults(candidateRows, strictData), broadData);
+      setCandidateRows(candidates);
+      setResults(rankSearchRows(candidates, parsedQuery));
       setVisibleCount(p => p + PAGE_SIZE);
-      setServerOffset(p => p + SERVER_PAGE_SIZE);
-      setServerHasMore(data.length === SERVER_PAGE_SIZE);
+      if (strictHasMore) {
+        setStrictOffset(p => p + SERVER_PAGE_SIZE);
+        setStrictHasMore(strictData.length === SERVER_PAGE_SIZE);
+      }
+      if (broadHasMore) {
+        setBroadOffset(p => p + SERVER_PAGE_SIZE);
+        setBroadHasMore(broadData.length === SERVER_PAGE_SIZE);
+      }
     } catch (err) {
       if (seq !== searchSeqRef.current) return;
       console.error("Load more search error:", err);
@@ -1131,8 +1378,10 @@ export default function SearchPage({
   const visibleResults = (results || []).slice(0, visibleCount);
   const canLoadMore = Boolean(
     results &&
-      (results.length > visibleCount || serverHasMore)
+      (results.length > visibleCount || broadHasMore || strictHasMore)
   );
+  const exactCount = (results || []).filter(item => item._exact).length;
+  const hasCriteria = (results || []).some(item => item._criteriaCount > 0);
 
   return (
     <div style={sx.s1(DC)} dir="rtl">
@@ -1152,9 +1401,47 @@ export default function SearchPage({
               onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); doSearch(query); } }}
             />
             <div style={sx.s7}>
-              <span style={sx.s8(DC)}>{lastSearch ? "آخر بحث: " + lastSearch : "اكتب وصف العقار المطلوب"}</span>
-              <button onClick={() => doSearch(query)} style={sx.s9(DC)} disabled={loading}>{loading ? "..." : "بحث"}</button>
+              <span style={sx.s8(DC)}>{lastSearch ? "آخر بحث: " + lastSearch : "اكتب أو قل وصف العقار المطلوب"}</span>
+              <span style={{ display: "flex", gap: 8 }}>
+                {voiceState === "recording" ? (
+                  <button onClick={stopVoice} style={{ ...sx.s9(DC), background: "#b3261e" }}>⏹️ إيقاف</button>
+                ) : (
+                  <button
+                    onClick={() => startVoice(false)}
+                    disabled={voiceState === "loading" || voiceState === "finishing"}
+                    style={{ ...sx.s9(DC), background: DC.primarySoft, color: DC.primary, border: "1px solid " + DC.primary }}
+                    aria-label="البحث الصوتي"
+                  >🎙️ صوتي</button>
+                )}
+                <button onClick={() => doSearch(query)} style={sx.s9(DC)} disabled={loading}>{loading ? "..." : "بحث"}</button>
+              </span>
             </div>
+            {voiceState === "confirm" && (
+              <div style={{ padding: "0 12px 12px", fontSize: 12, color: DC.text2, lineHeight: 1.7 }}>
+                البحث الصوتي ينزّل نموذجاً عربياً نحو <b>34MB</b> مرة واحدة فقط ثم يُحفظ على جهازك،
+                وصوتك يُفرَّغ على جهازك نفسه ولا يُرفع لأي خادم. يُفضَّل Wi-Fi.
+                <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                  <button onClick={() => startVoice(true)} style={sx.s9(DC)}>⬇️ نزّل وابدأ</button>
+                  <button onClick={() => setVoiceState("idle")} style={{ ...sx.s9(DC), background: DC.white, color: DC.text2, border: "1px solid " + DC.border }}>إلغاء</button>
+                </div>
+              </div>
+            )}
+            {(voiceState === "loading" || voiceState === "recording" || voiceState === "finishing") && (
+              <div style={{ padding: "0 12px 12px", fontSize: 12, fontWeight: 700, color: voiceState === "recording" ? "#b3261e" : DC.primary }}>
+                {voiceStatus}
+                {voiceProgress != null && (
+                  <div style={{ height: 6, background: DC.primarySoft, borderRadius: 99, marginTop: 6, overflow: "hidden" }}>
+                    <div style={{ height: "100%", width: voiceProgress + "%", background: DC.primary, transition: "width .2s" }} />
+                  </div>
+                )}
+                {voiceState === "loading" && (
+                  <button
+                    onClick={() => voiceRef.current?.cancelDownload()}
+                    style={{ marginTop: 8, background: "none", border: "none", color: DC.text3, fontFamily: "inherit", fontSize: 12, textDecoration: "underline", cursor: "pointer", padding: 0 }}
+                  >إلغاء التنزيل</button>
+                )}
+              </div>
+            )}
           </div>
         </div>
         <Wave fill={DC.bg} />
@@ -1179,7 +1466,35 @@ export default function SearchPage({
             {query && <button onClick={handleSaveSearch} disabled={savingSearch} style={sx.s19(DC)}>{savingSearch ? "..." : "🔔 حفظ"}</button>}
           </div>
 
-          {visibleResults.length > 0 ? visibleResults.map(item => <ListingCard key={item.id} item={item} favs={favs} toggleFav={toggleFav} DC={DC} highlightViewed onClick={() => { if (openDetail) openDetail(item, "search"); else { setDetail(item); setDetailPrevPage("search"); setPage("detail"); } }} />) : <div style={sx.s13(DC)}>لم نجد إعلاناً مطابقاً. جرّب توسيع البحث أو حذف بعض الشروط.<div style={sx.s22}><button onClick={() => { setQuery(""); setResults(null); setTags([]); }} style={sx.s20(DC)}>بحث جديد</button></div></div>}
+          {results.length > 0 && hasCriteria && (
+            <div style={{ fontSize: 12, fontWeight: 700, color: DC.text2, marginBottom: 10 }}>
+              {exactCount > 0
+                ? `✓ ${exactCount} مطابق تماماً لطلبك أولاً، وبعده الأقرب إليه`
+                : "لا يوجد مطابق تماماً؛ هذه أقرب النتائج لطلبك، وكل بطاقة مكتوب ما ينقصها"}
+            </div>
+          )}
+
+          {visibleResults.length > 0 ? visibleResults.map(item => (
+            <div key={item.id}>
+              {item._criteriaCount > 0 && (
+                <div style={{
+                  fontSize: 11,
+                  fontWeight: 800,
+                  color: item._exact ? DC.primary : "#8a5a00",
+                  background: item._exact ? DC.primarySoft : "#fff3d6",
+                  border: "1px solid " + (item._exact ? DC.primary : "#ecd9a8"),
+                  borderRadius: 8,
+                  padding: "4px 9px",
+                  marginBottom: 5
+                }}>
+                  {item._exact
+                    ? "✓ مطابق لطلبك"
+                    : `قريب من طلبك — ينقصه: ${(item._missing || []).join("، ")}`}
+                </div>
+              )}
+              <ListingCard item={item} favs={favs} toggleFav={toggleFav} DC={DC} highlightViewed onClick={() => { if (openDetail) openDetail(item, "search"); else { setDetail(item); setDetailPrevPage("search"); setPage("detail"); } }} />
+            </div>
+          )) : <div style={sx.s13(DC)}>لا توجد إعلانات من هذا النوع في هذه المدينة أصلاً. جرّب مدينة أو نوعاً آخر.<div style={sx.s22}><button onClick={() => { setQuery(""); setResults(null); setTags([]); }} style={sx.s20(DC)}>بحث جديد</button></div></div>}
 
           {canLoadMore && <LoadMoreButton loading={loadingMore} onPress={handleLoadMore} label="تحميل المزيد" />}
           {results.length > 0 && !canLoadMore && (

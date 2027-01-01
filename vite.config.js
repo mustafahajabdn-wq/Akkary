@@ -16,7 +16,7 @@ export default defineConfig({
         // حزم الإدارة والخرائط وتحويل HEIC لا تُخزَّن مسبقاً عند كل زائر؛ تُحمَّل عند الحاجة
         // وتُخزَّن وقت التشغيل في sw-custom.js بعد أول استخدام.
         // صفحة اختبار الصوت المخفية أيضاً خارج الـprecache تماماً.
-        globIgnores: ["**/admin-*.js", "**/leaflet-*.{js,css}", "**/heic-*.js", "**/heic2-*.js", "**/voice-lab-9k2/**"],
+        globIgnores: ["**/admin-*.js", "**/leaflet-*.{js,css}", "**/heic-*.js", "**/heic2-*.js", "**/voice-*.js", "**/voice-lab-9k2/**"],
       },
 
       includeAssets: ["favicon.ico", "apple-touch-icon.png", "icons/*.png"],
@@ -72,6 +72,9 @@ export default defineConfig({
           }
           if (ids.some((id) => id.includes("node_modules/jszip/"))) {
             return "assets/admin-jszip-[hash].js";
+          }
+          if (facade.endsWith("/src/app/services/voiceSearch.js")) {
+            return "assets/voice-[name]-[hash].js";
           }
           return "assets/[name]-[hash].js";
         },

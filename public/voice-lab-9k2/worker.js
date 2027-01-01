@@ -41,10 +41,16 @@ function create(make, lang) {
   if (!p) throw new Error(e || "could not start recognition");
   return p;
 }
-function setContext(setter, handle, context) {
-  if (!context || !setter) return;
-  const title = cstr(context);
-  try { setter(handle, title[0], 0, 0, 0); } finally { free(title); }
+function setContext(setter, handle, context, description) {
+  if ((!context && !description) || !setter) return;
+  const title = context ? cstr(context) : null;
+  const desc = description ? cstr(description) : null;
+  try {
+    setter(handle, title ? title[0] : 0, desc ? desc[0] : 0, 0, 0);
+  } finally {
+    if (title) free(title);
+    if (desc) free(desc);
+  }
 }
 function stopSession() {
   if (!session) return;
@@ -88,7 +94,7 @@ onmessage = async (ev) => {
         (l, err, n) => x.tinyasr_session_new(models, l, x.tinyasr_clock(), m.beam || 4, 0, err, n),
         m.lang
       );
-      setContext(x.tinyasr_session_set_context, session, m.context);
+      setContext(x.tinyasr_session_set_context, session, m.context, m.contextDescription);
       postMessage({ type: "started", lang: str(x.tinyasr_session_lang(session)) });
     } else if (m.type === "audio") {
       if (session) {
@@ -107,7 +113,7 @@ onmessage = async (ev) => {
       const t = performance.now();
       const totalSec = m.x.length / 16000;
       const f = create((l, err, n) => x.tinyasr_file_new(models, l, m.beam || 4, err, n), m.lang);
-      setContext(x.tinyasr_file_set_context, f, m.context);
+      setContext(x.tinyasr_file_set_context, f, m.context, m.contextDescription);
       const drain = () => {
         let r;
         while ((r = x.tinyasr_file_next(f))) {

@@ -61,7 +61,7 @@ function mapSearchRow(row) {
  * بناء استعلام Supabase بالفلاتر التي يمكن تطبيقها على مستوى الخادم
  * (الفلاتر النصية المعقدة تُطبَّق لاحقاً على مستوى العميل في الصفحة)
  */
-function applyServerFilters(qb, pq) {
+function applyServerFilters(qb, pq, strict = true) {
   let q = qb;
   // المنتهي لا يظهر؛ الفارغ غير منتهٍ.
   const today = new Date().toISOString().slice(0, 10);
@@ -75,12 +75,15 @@ function applyServerFilters(qb, pq) {
     .flatMap(type => TYPE_VALUES[type] || [type]);
   q = q.in("type", types);
   if (pq.city)     q = q.eq("city", pq.city);
-  if (pq.district) q = q.ilike("district", `%${pq.district}%`);
+  // البحث المرن (strict=false): الحي والمساحة والغرف والسعر والميزات
+  // شروط ترتيب لا إقصاء، حتى لا يخرج صفر نتائج لغياب مصعد مثلاً.
+  // تبقى صارمة: الفئة، نوع العملية، المدينة، العملة، الهاتف، المنتهي.
+  if (strict && pq.district) q = q.ilike("district", `%${pq.district}%`);
   // المساحة في أي عمود مساحة فعلي، لا total_area فقط حتى لا تضيع الأراضي.
   const areaCols = ["total_area", "land_area", "net_area", "build_area"];
-  if (pq.area.exact != null) {
+  if (strict && pq.area.exact != null) {
     q = q.or(areaCols.map(c => `${c}.eq.${pq.area.exact}`).join(","));
-  } else if (pq.area.min != null || pq.area.max != null) {
+  } else if (strict && (pq.area.min != null || pq.area.max != null)) {
     q = q.or(areaCols.map(c => {
       const parts = [];
       if (pq.area.min != null) parts.push(`${c}.${pq.area.minExclusive ? "gt" : "gte"}.${pq.area.min}`);
@@ -88,17 +91,17 @@ function applyServerFilters(qb, pq) {
       return parts.length === 1 ? parts[0] : `and(${parts.join(",")})`;
     }).join(","));
   }
-  if (pq.rooms.exact != null) q = q.eq("rooms", pq.rooms.exact);
-  if (pq.rooms.min != null) q = pq.rooms.minExclusive ? q.gt("rooms", pq.rooms.min) : q.gte("rooms", pq.rooms.min);
-  if (pq.rooms.max != null) q = pq.rooms.maxExclusive ? q.lt("rooms", pq.rooms.max) : q.lte("rooms", pq.rooms.max);
+  if (strict && pq.rooms.exact != null) q = q.eq("rooms", pq.rooms.exact);
+  if (strict && pq.rooms.min != null) q = pq.rooms.minExclusive ? q.gt("rooms", pq.rooms.min) : q.gte("rooms", pq.rooms.min);
+  if (strict && pq.rooms.max != null) q = pq.rooms.maxExclusive ? q.lt("rooms", pq.rooms.max) : q.lte("rooms", pq.rooms.max);
   if (pq.currency) q = q.eq("currency", pq.currency);
-  // «السعر عند التواصل» (0) لا يمر من أي حد أو سعر دقيق.
-  if (pq.price.min != null || pq.price.max != null || pq.price.exact != null) q = q.gt("price", 0);
-  if (pq.price.exact != null) q = q.eq("price", pq.price.exact);
-  if (pq.price.min != null) q = pq.price.minExclusive ? q.gt("price", pq.price.min) : q.gte("price", pq.price.min);
-  if (pq.price.max != null) q = pq.price.maxExclusive ? q.lt("price", pq.price.max) : q.lte("price", pq.price.max);
+  // «السعر عند التواصل» (0) لا يمر من أي حد أو سعر دقيق في الدفعة الصارمة.
+  if (strict && (pq.price.min != null || pq.price.max != null || pq.price.exact != null)) q = q.gt("price", 0);
+  if (strict && pq.price.exact != null) q = q.eq("price", pq.price.exact);
+  if (strict && pq.price.min != null) q = pq.price.minExclusive ? q.gt("price", pq.price.min) : q.gte("price", pq.price.min);
+  if (strict && pq.price.max != null) q = pq.price.maxExclusive ? q.lt("price", pq.price.max) : q.lte("price", pq.price.max);
   for (const f of ["elevator", "parking", "pool", "solar"]) {
-    if (pq.features?.[f]) q = q.eq(f, true);
+    if (strict && pq.features?.[f]) q = q.eq(f, true);
     // الاستبعاد يُفحص على العميل حتى لا يُسقط الخادم من قيمته null مجهولة.
   }
   // بحث الهاتف في الرقمين، على الخادم دون إرجاع الرقم في الحمولة.
@@ -125,7 +128,7 @@ export async function searchListings(parsedQuery, options = {}) {
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
 
-  query = applyServerFilters(query, parsedQuery);
+  query = applyServerFilters(query, parsedQuery, options.strict !== false);
   query = applyAdvertiserTypeQuery(query, options.advertiserType);
 
   const { data, error } = await query;
