@@ -223,11 +223,20 @@ export function JoinDiwanForm({ DC, user, onClose }) {
     color: DC?.text || "#17251D" };
   const field = (text, node) => (
     <div><label style={label}>{text}</label>{node}</div>);
+  // عنوان التبويب بحسب الحالة: «كرتي» وسطر حالته لمن له كرت،
+  // وعنوان الانضمام لمن لا كرت له فقط.
+  const heading = (title, sub) => (
+    <div>
+      <h2 style={{ margin: "0 0 4px", fontSize: 17, fontWeight: 900 }}>{title}</h2>
+      {sub && <div style={{ fontSize: 12.5, color: DC?.text3 || "#6B7A70" }}>{sub}</div>}
+    </div>);
 
   if (authUser === undefined) return (
     <p style={{ textAlign: "center", padding: 24, fontSize: 13.5,
       color: DC?.text3 || "#6B7A70" }}>جارٍ التحقق من حسابك…</p>);
   if (!authUser?.id) return (
+    <div style={{ display: "grid", gap: 12 }}>
+      {heading("انضم إلى حِرفتي", "املأ بياناتك، وتظهر بطاقتك بعد اعتماد الإدارة")}
     <div style={{ textAlign: "center", padding: "20px 14px" }}>
       <div style={{ fontSize: 36 }}>🪪</div>
       <p style={{ fontSize: 13.5, lineHeight: 1.9, color: DC?.text3 || "#6B7A70" }}>
@@ -237,6 +246,7 @@ export function JoinDiwanForm({ DC, user, onClose }) {
         padding: "11px 26px", cursor: "pointer", fontFamily: "inherit", fontSize: 13.5,
         fontWeight: 800, color: "#fff", background: DC?.primaryStrong || "#0B5C43" }}>
         تسجيل الدخول</button>
+    </div>
     </div>);
 
   async function submit() {
@@ -277,30 +287,18 @@ export function JoinDiwanForm({ DC, user, onClose }) {
 
   if (mine) return (
     <div style={{ display: "grid", gap: 12 }}>
-      <div style={{ textAlign: "center" }}>
-        <span style={{ display: "inline-block", borderRadius: 20, padding: "6px 14px",
-          fontSize: 13, fontWeight: 800,
-          color: mine.status === "approved" ? "#fff" : "#7A4A00",
-          background: mine.status === "approved"
-            ? (DC?.primaryStrong || "#0B5C43") : "#FFF3D6",
-          border: mine.status === "approved" ? "none" : "1px solid #E7C65A" }}>
-          {mine.status === "approved"
-            ? "✅ معتمدة وظاهرة"
-            : mine.status === "hidden"
-              ? "🙈 مخفية — تواصل مع الدعم"
-              : "⏳ بانتظار الاعتماد"}
-        </span>
-        <p style={{ fontSize: 12.5, lineHeight: 1.9, margin: "8px 0 0",
-          color: DC?.text3 || "#6B7A70" }}>
-          {mine.status === "approved"
-            ? "هكذا يرى الزبائن بطاقتك في حِرفتي وبجانب إعلانات منطقتك."
-            : "هكذا ستظهر بطاقتك للزبائن بعد اعتماد الإدارة."}
-        </p>
-      </div>
+      {heading("كرتي",
+        mine.status === "approved"
+          ? "✅ معتمدة وظاهرة — هكذا يرى الزبائن بطاقتك في حِرفتي وبجانب إعلانات منطقتك."
+          : mine.status === "hidden"
+            ? "🙈 مخفية — تواصل مع الدعم"
+            : "⏳ بانتظار الاعتماد — هكذا ستظهر بطاقتك للزبائن بعد اعتماد الإدارة.")}
       <ProfessionalCard DC={DC} p={mine} />
     </div>);
 
   if (done) return (
+    <div style={{ display: "grid", gap: 12 }}>
+      {heading("كرتي", "⏳ بانتظار الاعتماد")}
     <div style={{ textAlign: "center", padding: "24px 14px" }}>
       <div style={{ fontSize: 40 }}>✅</div>
       <h3 style={{ fontSize: 18, fontWeight: 900, margin: "10px 0 6px" }}>وصل طلبك</h3>
@@ -310,10 +308,12 @@ export function JoinDiwanForm({ DC, user, onClose }) {
       {onClose && <button onClick={onClose} style={{ border: "none", borderRadius: 9, padding: "10px 24px",
         cursor: "pointer", fontFamily: "inherit", fontSize: 13.5, fontWeight: 800, color: "#fff",
         background: DC?.primaryStrong || "#0B5C43" }}>إغلاق</button>}
+    </div>
     </div>);
 
   return (
     <div style={{ display: "grid", gap: 12 }}>
+      {heading("انضم إلى حِرفتي", "املأ بياناتك، وتظهر بطاقتك بعد اعتماد الإدارة")}
       <div style={{ fontSize: 13, lineHeight: 1.9, color: DC?.text3 || "#6B7A70",
         background: dark ? "rgba(255,255,255,0.06)" : "#F4F8F5", borderRadius: 12,
         padding: "10px 12px" }}>
