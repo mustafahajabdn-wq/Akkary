@@ -3,8 +3,11 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { C } from "../../shared/constants/colors.js";
 import { DS } from "./DetailPage.styles.js";
 import {
-  PRO, SPEC_ICON, fetchProfessional, intlNumber, waLink, proPhotos, proCardPhoto,
+  PRO, fetchProfessional, intlNumber, waLink, proPhotos, proCardPhoto,
 } from "../components/ProfessionalsDiwan.jsx";
+import {
+  SPEC_ICON, cleanSpecialties,
+} from "../../shared/services/professionalSpecialties.js";
 import { ImageGallery } from "../../shared/components/common/ImageGallery.jsx";
 
 // تفاصيل المهني بنفس شكل صفحة تفاصيل الإعلان العادية تماماً:
@@ -59,7 +62,7 @@ export default function ProfessionalDetailPage({ DC }) {
       </div>
     </div>);
 
-  const specs = [...new Set(p.specialties || [])];
+  const specs = cleanSpecialties(p.specialties);
   const place = [p.district, p.city].filter(Boolean).join(" — ");
   const pro = DC.isDark ? PRO.darkMain : PRO.main;
   const proSoft = DC.isDark ? PRO.darkSoft : PRO.soft;
