@@ -37,7 +37,7 @@ export default function ProfessionalDetailPage({ DC }) {
 
   const goBack = () => {
     if (location.key && location.key !== "default") navigate(-1);
-    else navigate("/professionals?tab=search");
+    else navigate("/");
   };
 
   if (p === undefined) return (
@@ -54,8 +54,8 @@ export default function ProfessionalDetailPage({ DC }) {
         <div style={DS.icon48Mb12}>🪪</div>
         <div style={DS.errorTitle(DC)}>البطاقة غير موجودة</div>
         <div style={DS.errorText}>ربما لم تُعتمد بعد أو حُذفت.</div>
-        <button onClick={() => navigate("/professionals?tab=search")}
-          style={DS.homeButton}>ابحث عن حرفي</button>
+        <button onClick={() => navigate("/")}
+          style={DS.homeButton}>ابحث عن حرفي من الرئيسية</button>
       </div>
     </div>);
 
