@@ -206,6 +206,11 @@ export function buildAlertDeliveryLog(alert, notifications = [], deliveries = []
         ? (e.delivery.sent_at || e.delivery.created_at || null)
         : null,
       whatsapp_skip_reason: e.delivery?.skip_reason || null,
+      // هوية التسليم المحجوز لزرّي الإرسال داخل خلية الواتساب بالجدول
+      delivery_id: e.delivery?.id ?? null,
+      whatsapp_phone: e.delivery?.phone || "",
+      whatsapp_message: e.delivery?.message || "",
+      whatsapp_token: e.delivery?.token || "",
     })),
   };
 }
