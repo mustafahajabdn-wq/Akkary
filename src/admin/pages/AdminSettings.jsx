@@ -1,7 +1,7 @@
 import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import { Navigate } from "react-router-dom";
 import React, { useState, useEffect } from "react";
-import { fetchAppSettings, updateAppSetting, fetchPendingAlertDeliveries, markAlertDeliverySent } from "../services/adminService.js";
+import { fetchAppSettings, updateAppSetting } from "../services/adminService.js";
 import { C } from "../../shared/constants/colors.js";
 import { IslamicPattern, Wave } from "../../shared/components/icons.jsx";
 import { S } from "../../shared/styles/primitives.js";
@@ -159,7 +159,6 @@ export default function AdminSettings({
   const [saved, setSaved] = useState(null);
   const [forcingRefresh, setForcingRefresh] = useState(false);
   const [forceMessage, setForceMessage] = useState("");
-  const [alertDeliveries, setAlertDeliveries] = useState([]);
 
   useEffect(() => {
     load();
@@ -170,7 +169,6 @@ export default function AdminSettings({
     const data = await fetchAppSettings();
     setSettings(mergeDefaultSettings(data));
     setLoading(false);
-    fetchPendingAlertDeliveries().then(setAlertDeliveries).catch(() => {});
   }
 
   async function save(key, value) {
@@ -482,41 +480,6 @@ export default function AdminSettings({
               );
             })}
 
-            {alertDeliveries.length > 0 && (
-              <div style={{ marginBottom: 16 }}>
-                <div style={{ fontSize: 12, fontWeight: 800, color: DC?.text3 || "#8A9E90", marginBottom: 8 }}>
-                  💬 تنبيهات واتساب بانتظار الإرسال ({alertDeliveries.length})
-                </div>
-                <div style={{ background: DC?.white || "#fff", borderRadius: 12, border: "1.5px solid " + (DC?.border || "#DDE8E1"), overflow: "hidden" }}>
-                  {alertDeliveries.map(d => {
-                    const links = ["more", "stop", "delete"].map(a =>
-                      `https://www.blabladar.com/api/match-action?d=${d.id}&a=alert_${a}&t=${d.token}`);
-                    const text = d.message + "\n\nخياراتك:\nالمزيد: " + links[0] +
-                      "\nإيقاف: " + links[1] + "\nاحذف رقمي: " + links[2];
-                    return (
-                      <div key={d.id} style={{ padding: "12px 16px", borderBottom: "1px solid " + (DC?.border || "#DDE8E1") }}>
-                        <div style={{ fontSize: 12, whiteSpace: "pre-wrap", color: DC?.text || "#1A2E20", marginBottom: 8 }}>{d.message}</div>
-                        <div style={{ display: "flex", gap: 8 }}>
-                          <a href={`https://wa.me/${d.phone}?text=${encodeURIComponent(text)}`}
-                            target="_blank" rel="noopener noreferrer"
-                            style={{ padding: "7px 14px", borderRadius: 9, background: "#128C4B", color: "#fff", fontSize: 11, fontWeight: 800, textDecoration: "none" }}>
-                            💬 إرسال واتساب
-                          </a>
-                          <button type="button"
-                            onClick={async () => {
-                              await markAlertDeliverySent(d.id);
-                              setAlertDeliveries(p => p.filter(x => x.id !== d.id));
-                            }}
-                            style={{ padding: "7px 14px", borderRadius: 9, border: "1.5px solid " + (DC?.border || "#DDE8E1"), background: "transparent", color: DC?.text2 || "#64748B", fontSize: 11, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>
-                            ✓ تم الإرسال
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
           </>
         )}
       </div>
