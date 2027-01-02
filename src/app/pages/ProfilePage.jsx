@@ -712,7 +712,7 @@ function ProfilePage({
       action: "favs"
     },
     ...(smartAlertsEnabled ? [{
-      icon: "🔔",
+      icon: "⭐",
       label: "تنبيهاتي",
       count: savedSearchCount ? String(savedSearchCount) : null,
       action: "savedSearches"
