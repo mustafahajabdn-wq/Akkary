@@ -7,11 +7,13 @@ import {
   fetchAdminAlerts,
   setAdminAlertStatus,
   deleteAdminAlert,
+  fetchPendingAlertDeliveries,
+  markAlertDeliverySent,
 } from "../services/adminService.js";
 
 // صفحة «🔔 التنبيهات» المستقلة: من فعّل التنبيهات الذكية وإدارتها
 // (بحث، فلترة بالحالة، عدّادات، دمج المكرر، إيقاف/تشغيل/حذف).
-// ضوابط الميزة نفسها تبقى في الإعدادات العامة.
+// قائمة واتساب بانتظار الإرسال أعلى الصفحة؛ ضوابط الميزة في الإعدادات العامة.
 const FILTERS = [
   { key: "all", label: "الكل" },
   { key: "active", label: "✅ مفعّل" },
@@ -91,15 +93,38 @@ export default function AdminAlertsPage({ setPage, DC, user }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [openLogs, setOpenLogs] = useState({});
+  const [pendingDeliveries, setPendingDeliveries] = useState([]);
+  const [sendingId, setSendingId] = useState(null);
 
   async function load() {
     setLoading(true);
     try {
-      setAlerts(await fetchAdminAlerts());
+      const [alertRows, deliveries] = await Promise.all([
+        fetchAdminAlerts(),
+        fetchPendingAlertDeliveries().catch(() => []),
+      ]);
+      setAlerts(alertRows);
+      setPendingDeliveries(Array.isArray(deliveries) ? deliveries : []);
     } catch {
       setAlerts([]);
+      setPendingDeliveries([]);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function markSent(d) {
+    if (sendingId) return;
+    setSendingId(d.id);
+    try {
+      await markAlertDeliverySent(d.id);
+      setPendingDeliveries(p => p.filter(x => x.id !== d.id));
+      // حدّث سجل الإرسال في صف التنبيه ليعكس «أُرسل» فوراً
+      setAlerts(await fetchAdminAlerts());
+    } catch (error) {
+      alert(error?.message || "تعذر تسجيل الإرسال");
+    } finally {
+      setSendingId(null);
     }
   }
 
@@ -287,6 +312,131 @@ export default function AdminAlertsPage({ setPage, DC, user }) {
           <div style={S.emptyStateCentered}>⏳</div>
         ) : (
           <>
+            <div style={{ ...card, overflow: "hidden", marginBottom: 12 }}>
+              <div
+                style={{
+                  padding: "12px 16px",
+                  fontSize: 13,
+                  fontWeight: 900,
+                  color: DC?.text || "#1A2E20",
+                  borderBottom: "1px solid " + border,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                💬 تنبيهات واتساب بانتظار الإرسال
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 900,
+                    color: pendingDeliveries.length ? "#fff" : (DC?.text2 || "#64748B"),
+                    background: pendingDeliveries.length ? "#128C4B" : (DC?.bg || "#F2F5F3"),
+                    borderRadius: 999,
+                    padding: "2px 10px",
+                  }}
+                >
+                  {pendingDeliveries.length}
+                </span>
+              </div>
+              {pendingDeliveries.length === 0 ? (
+                <div
+                  style={{
+                    padding: "14px 16px",
+                    fontSize: 12,
+                    color: DC?.text2 || "#64748B",
+                    textAlign: "center",
+                  }}
+                >
+                  لا رسائل بانتظار الإرسال
+                </div>
+              ) : (
+                pendingDeliveries.map(d => {
+                  const links = ["more", "stop", "delete"].map(a =>
+                    `https://www.blabladar.com/api/match-action?d=${d.id}&a=alert_${a}&t=${d.token}`);
+                  const text = d.message + "\n\nخياراتك:\nالمزيد: " + links[0] +
+                    "\nإيقاف: " + links[1] + "\nاحذف رقمي: " + links[2];
+                  return (
+                    <div
+                      key={d.id}
+                      style={{
+                        padding: "12px 16px",
+                        borderBottom: "1px solid " + border,
+                      }}
+                    >
+                      <div
+                        style={{
+                          fontSize: 13,
+                          fontWeight: 800,
+                          color: DC?.text || "#1A2E20",
+                        }}
+                      >
+                        {d.account_name || "حساب بلا اسم"}
+                        {" · "}
+                        <span dir="ltr">{d.phone}</span>
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 12,
+                          color: DC?.text2 || "#64748B",
+                          marginTop: 3,
+                          lineHeight: 1.8,
+                        }}
+                      >
+                        {d.listing_id ? (
+                          <a
+                            href={`/listing/${d.listing_id}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{
+                              color: "#1A4A2E",
+                              fontWeight: 800,
+                              textDecoration: "none",
+                            }}
+                          >
+                            {d.listing_title || `إعلان ${d.listing_id}`}
+                          </a>
+                        ) : (
+                          d.listing_title || ""
+                        )}
+                        {d.created_at ? ` · ${fmtDateTime(d.created_at)}` : ""}
+                      </div>
+                      <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+                        <a
+                          href={`https://wa.me/${d.phone}?text=${encodeURIComponent(text)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            padding: "7px 14px",
+                            borderRadius: 9,
+                            background: "#128C4B",
+                            color: "#fff",
+                            fontSize: 11,
+                            fontWeight: 800,
+                            textDecoration: "none",
+                          }}
+                        >
+                          💬 إرسال واتساب
+                        </a>
+                        <button
+                          type="button"
+                          disabled={sendingId === d.id}
+                          onClick={() => markSent(d)}
+                          style={{
+                            ...btn,
+                            color: DC?.text2 || "#64748B",
+                            cursor: sendingId === d.id ? "wait" : "pointer",
+                          }}
+                        >
+                          {sendingId === d.id ? "⏳" : "✓ تم الإرسال"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
             <div
               style={{
                 display: "grid",
