@@ -41,6 +41,11 @@ assert.equal(alertMatchesListing(alert, { ...listing, user_id: "u1" }), false);
 assert.equal(alertMatchesListing({ ...alert, status: "paused" }, listing), false);
 assert.equal(alertMatchesListing({ ...alert, expires_at: "2020-01-01" }, listing), false);
 assert.equal(alertLabel(alert), "للبيع · شقة · الجميلية · حلب · 3 غرف · حتى 25,000$");
+// تفاصيل البحث كاملة: الحقل الناقص لا يظهر، ولا تسمية عامة بدل التفاصيل
+assert.equal(alertLabel({ operation_type: "rent", category: "شقة", city: "حلب" }), "للإيجار · شقة · حلب");
+assert.equal(alertLabel({ district: "الجميلية", village: "كفر حمرة", city: "حلب", max_price: 5000000, currency: "SYP" }), "الجميلية · كفر حمرة · حلب · حتى 5,000,000 ل.س");
+assert.equal(alertLabel({ query: "بحث محفوظ" }), "بلا معايير محددة");
+assert.equal(alertLabel({ city: "حمص", query: "قرب الجامعة" }), "حمص · «قرب الجامعة»");
 assert.equal(normalizeWhatsappPhone("0999999999"), "");
 assert.equal(normalizeWhatsappPhone("0912345678"), "963912345678");
 const msg = buildAlertWhatsappMessage(alert, listing, { more: "M", stop: "S", delete: "D" });
