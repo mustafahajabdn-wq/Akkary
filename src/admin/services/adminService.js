@@ -500,62 +500,6 @@ function numberRangeMatches({ min, max, value }) {
   return true;
 }
 
-function savedSearchHasStructuredFilters(search) {
-  return [
-    "city",
-    "district",
-    "village",
-    "type",
-    "category",
-    "min_price",
-    "max_price",
-    "min_area",
-    "max_area",
-    "currency",
-    "floor",
-    "facing",
-    "beds",
-    "ownership_type"
-  ].some(key => hasSavedSearchValue(search?.[key]));
-}
-
-function savedSearchMatchesListing(search, listing) {
-  if (!search?.user_id || search.notif === false || search.notif === "false") return false;
-  if (!savedSearchHasStructuredFilters(search)) return false;
-
-  if (!textFilterMatches(search.city, listing.city)) return false;
-  if (!textFilterMatches(search.district, listing.district)) return false;
-  if (!textFilterMatches(search.village, listing.village)) return false;
-  if (!textFilterMatches(search.category, listing.category)) return false;
-  if (!textFilterMatches(search.currency, listing.currency)) return false;
-
-  const searchType = normalizeListingTypeForMatch(search.type);
-  const listingType = normalizeListingTypeForMatch(listing.type);
-  if (searchType && searchType !== "الكل" && searchType !== listingType) return false;
-
-  const listingPrice = toFiniteNumber(listing.price ?? listing.priceNum);
-  if (!numberRangeMatches({ min: search.min_price, max: search.max_price, value: listingPrice })) return false;
-
-  const listingArea = getListingAreaForMatch(listing);
-  if (!numberRangeMatches({ min: search.min_area, max: search.max_area, value: listingArea })) return false;
-
-  if (!floorFilterMatches(search.floor, listing)) return false;
-  if (!facingFilterMatches(search.facing, listing)) return false;
-  if (!ownershipFilterMatches(search.ownership_type, listing)) return false;
-
-  if (hasSavedSearchValue(search.beds)) {
-    const wantedBeds = String(search.beds).trim();
-    const listingRooms = toFiniteNumber(listing.rooms ?? listing.beds);
-    if (wantedBeds === "5+") {
-      if (listingRooms === null || listingRooms < 5) return false;
-    } else if (listingRooms !== toFiniteNumber(wantedBeds)) {
-      return false;
-    }
-  }
-
-  return true;
-}
-
 function listingTypeArabic(type) {
   const t = normalizeListingTypeForMatch(type);
   if (t === "sell") return "للبيع";
@@ -563,26 +507,6 @@ function listingTypeArabic(type) {
   if (t === "want_buy") return "مطلوب شراء";
   if (t === "want_rent") return "مطلوب للإيجار";
   return "";
-}
-
-function buildListingMatchNotification(search, listing) {
-  const listingTitle = listing?.title || [listingTypeArabic(listing?.type), listing?.category, listing?.city, listing?.district]
-    .filter(Boolean)
-    .join(" · ") || "إعلان جديد";
-  const queryTitle = search?.query ? `«${String(search.query).slice(0, 80)}»` : "بحثك المحفوظ";
-  const text = `🔔 إعلان جديد يطابق ${queryTitle}: ${listingTitle}`;
-
-  return {
-    user_id: search.user_id,
-    type: "listing_match",
-    text: text.slice(0, 280),
-    is_read: false,
-    data: {
-      listing_id: listing.id,
-      saved_search_id: search.id || null,
-      url: `/listing/${listing.id}`
-    }
-  };
 }
 
 function isAdminMissingColumnError(error) {
@@ -791,27 +715,16 @@ async function notifySavedSearchMatchesForListing(listing) {
   const settings = await fetchSmartAlertSettingsAdmin();
   if (!settings.enabled) return { matched: 0, inserted: 0, disabled: true };
 
-  let alerts = null;
-  try {
-    alerts = await adminGetAll(
-      "/rest/v1/alerts?status=eq.active&select=*&order=created_at.asc"
-    );
-  } catch {
-    alerts = null; // جدول alerts غير موجود بعد
-  }
-
-  if (!Array.isArray(alerts)) {
-    const savedSearches = await adminGetAll("/rest/v1/saved_searches?notif=eq.true&select=*&order=id.asc");
-    alerts = (Array.isArray(savedSearches) ? savedSearches : [])
-      .filter(search => savedSearchMatchesListing(search, listing))
-      .map(search => ({ ...search, operation_type: search.type, legacy: true }));
-  } else {
-    alerts = alerts.filter(alert => alertMatchesListing(alert, listing));
-  }
+  // النجمة والتنبيهات نظام واحد: alerts فقط، لا مصدر قديم ثانٍ.
+  let alerts = await adminGetAll(
+    "/rest/v1/alerts?status=eq.active&select=*&order=created_at.asc"
+  );
+  alerts = (Array.isArray(alerts) ? alerts : [])
+    .filter(alert => alertMatchesListing(alert, listing));
   if (!alerts.length) return { matched: 0, inserted: 0 };
 
   // الحد اليومي لكل تنبيه + منع تكرار نفس الإعلان لنفس التنبيه
-  const realAlerts = alerts.filter(a => !a.legacy);
+  const realAlerts = alerts;
   if (realAlerts.length) {
     const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
     let today = [];
@@ -855,8 +768,8 @@ async function notifySavedSearchMatchesForListing(listing) {
         }
       });
     } catch { /* تعذر قراءة الإشعارات: يبقى فحص التسليمات */ }
-    alerts = alerts.filter(a => a.legacy ||
-      (!seenPair.has(a.id) && (countByAlert[a.id] || 0) < settings.dailyLimit));
+    alerts = alerts.filter(a =>
+      !seenPair.has(a.id) && (countByAlert[a.id] || 0) < settings.dailyLimit);
     if (!alerts.length) return { matched: 0, inserted: 0, dailyLimit: true };
   }
 
@@ -867,8 +780,7 @@ async function notifySavedSearchMatchesForListing(listing) {
     is_read: false,
     data: {
       listing_id: listing.id,
-      alert_id: alert.legacy ? null : alert.id,
-      saved_search_id: alert.legacy ? alert.id : null,
+      alert_id: alert.id,
       url: `/listing/${listing.id}`
     }
   }));
@@ -879,7 +791,7 @@ async function notifySavedSearchMatchesForListing(listing) {
   // في سجل الإرسال بالإدارة ولا يختفي من بلا رقم. وlast_notified_at
   // يُحدَّث دائماً بعد إشعار الموقع، لا عند تفعيل الواتساب فقط.
   let whatsappQueued = 0;
-  const waAlerts = alerts.filter(a => !a.legacy);
+  const waAlerts = alerts;
   if (waAlerts.length) {
     try {
       const userIds = [...new Set(waAlerts.map(a => a.user_id))];
