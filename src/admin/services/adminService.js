@@ -708,14 +708,14 @@ export async function fetchAdminAlerts() {
   try {
     deliveries = await adminGetAll(
       `/rest/v1/alert_deliveries?alert_id=in.(${alertIds})` +
-      `&select=alert_id,listing_id,status,skip_reason,created_at,sent_at&order=created_at.desc`
+      `&select=id,alert_id,listing_id,status,skip_reason,phone,message,token,created_at,sent_at&order=created_at.desc`
     );
   } catch {
     try {
       // عمود skip_reason قد لا يكون منفذاً بعد في قاعدة البيانات
       deliveries = await adminGetAll(
         `/rest/v1/alert_deliveries?alert_id=in.(${alertIds})` +
-        `&select=alert_id,listing_id,status,created_at,sent_at&order=created_at.desc`
+        `&select=id,alert_id,listing_id,status,phone,message,token,created_at,sent_at&order=created_at.desc`
       );
     } catch (error) {
       console.warn("fetchAdminAlerts deliveries failed", error);
