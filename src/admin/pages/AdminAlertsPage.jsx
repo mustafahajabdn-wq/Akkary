@@ -36,6 +36,39 @@ const STATE_LABELS = {
   expired: "⏳ منتهي",
 };
 
+function fmtDateTime(v) {
+  if (!v) return "";
+  const d = new Date(v);
+  return Number.isNaN(d.getTime())
+    ? ""
+    : d.toLocaleString("ar-SY", {
+        day: "numeric", month: "short", hour: "numeric", minute: "2-digit",
+      });
+}
+
+// حالة واتساب آخر تسليم لهذا التنبيه
+function whatsappLogLabel(a) {
+  const log = a.delivery_log || {};
+  switch (log.whatsapp_status) {
+    case "pending":
+      return "💬 واتساب: محجوز بانتظار الإرسال";
+    case "sent":
+      return `💬 واتساب: أُرسل${log.whatsapp_at ? " · " + fmtDateTime(log.whatsapp_at) : ""}`;
+    case "skipped":
+      if (log.whatsapp_skip_reason === "blocked")
+        return "💬 واتساب: لم يُرسل (الرقم أوقف الرسائل)";
+      if (log.whatsapp_skip_reason === "whatsapp_disabled")
+        return "💬 واتساب: لم يُرسل (الواتساب معطّل بالإعدادات)";
+      return a.whatsapp_number
+        ? "💬 واتساب: لم يُرسل (كان بلا رقم)"
+        : "💬 واتساب: لا رقم";
+    case "no_number":
+      return "💬 واتساب: لا رقم";
+    default:
+      return "💬 واتساب: لا رسالة بعد";
+  }
+}
+
 // مفتاح التكرار: نفس الحساب ونفس وصف التنبيه
 function dupKey(a) {
   return `${a.user_id || a.account_name || ""}|${String(a.description || "").trim()}`;
@@ -446,6 +479,54 @@ export default function AdminAlertsPage({ setPage, DC, user }) {
                         {a.expires_at
                           ? ` · حتى ${new Date(a.expires_at).toLocaleDateString("ar-SY")}`
                           : ""}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 11,
+                          color: DC?.text2 || "#64748B",
+                          marginTop: 6,
+                          paddingTop: 6,
+                          borderTop: "1px dashed " + border,
+                          lineHeight: 1.9,
+                        }}
+                      >
+                        {a.delivery_log?.count > 0 ? (
+                          <>
+                            <div>
+                              📨 آخر إشعار موقع:{" "}
+                              {fmtDateTime(a.delivery_log.last_at)}
+                              {a.delivery_log.last_listing_id ? (
+                                <>
+                                  {" · "}
+                                  <a
+                                    href={`/listing/${a.delivery_log.last_listing_id}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    style={{
+                                      color: "#1A4A2E",
+                                      fontWeight: 800,
+                                      textDecoration: "none",
+                                    }}
+                                  >
+                                    {a.delivery_log.last_listing_title ||
+                                      `إعلان ${a.delivery_log.last_listing_id}`}
+                                  </a>
+                                </>
+                              ) : null}
+                              {` · المرسلة: ${a.delivery_log.count}`}
+                              {a.delivery_log.last_read === true
+                                ? " · قرأها"
+                                : a.delivery_log.last_read === false
+                                  ? " · لم تُقرأ بعد"
+                                  : ""}
+                            </div>
+                            <div>{whatsappLogLabel(a)}</div>
+                          </>
+                        ) : (
+                          <div>
+                            📨 لم يُرسل إشعار بعد · {whatsappLogLabel(a)}
+                          </div>
+                        )}
                       </div>
                       <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
                         <button
