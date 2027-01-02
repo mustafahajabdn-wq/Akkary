@@ -92,7 +92,8 @@ export function alertMatchesListing(alert, listing) {
   if (alert.expires_at && new Date(alert.expires_at) <= new Date()) return false;
   if (listing.user_id && listing.user_id === alert.user_id) return false;
   const hasCriteria = alert.city || alert.district || alert.village ||
-    alert.operation_type || alert.category || alert.max_price || alert.rooms;
+    alert.operation_type || alert.category || alert.max_price ||
+    alert.min_price || alert.rooms;
   if (!hasCriteria) return false;
   if (alert.city && normText(alert.city) !== normText(listing.city)) return false;
   const place = alert.district || alert.village;
@@ -105,6 +106,17 @@ export function alertMatchesListing(alert, listing) {
     if (!Number.isFinite(price) || price <= 0 || price > Number(alert.max_price)) return false;
     if (alert.currency && listing.currency &&
         normText(alert.currency) !== normText(listing.currency)) return false;
+  }
+  if (alert.min_price) {
+    const price = Number(listing.price);
+    if (!Number.isFinite(price) || price < Number(alert.min_price)) return false;
+  }
+  if (alert.min_area || alert.max_area) {
+    const area = Number(listing.area);
+    if (Number.isFinite(area) && area > 0) {
+      if (alert.min_area && area < Number(alert.min_area)) return false;
+      if (alert.max_area && area > Number(alert.max_area)) return false;
+    }
   }
   if (alert.rooms) {
     const rooms = Number(listing.rooms);
