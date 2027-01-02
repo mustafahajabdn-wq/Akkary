@@ -47,6 +47,12 @@ create index if not exists alert_deliveries_pending_idx
 create index if not exists alert_deliveries_alert_day_idx
   on public.alert_deliveries (alert_id, created_at desc);
 
+-- سجل التسليم صار لكل مطابقة لا للواتساب فقط: من بلا رقم/المحظور/
+-- الواتساب المعطّل صف status='skipped' مع سبب صريح يظهر في /admin/alerts.
+alter table public.alert_deliveries
+  add column if not exists skip_reason text
+  check (skip_reason in ('no_number','blocked','whatsapp_disabled'));
+
 -- إعدادات افتراضية (لا تدهس ما ضبطه المدير)
 insert into public.app_settings (key, value) values
   ('smart_alerts_enabled', 'true'),
