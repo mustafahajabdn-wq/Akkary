@@ -143,6 +143,14 @@ export function buildAdminProfileMenu(user, counts = {}) {
       countColor: "#DC2626"
     },
     {
+      icon: "🔔",
+      label: "التنبيهات",
+      action: "adminAlerts",
+      show: isFullAdmin,
+      count: formatCount(counts.alertsActiveCount),
+      countColor: "#1A4A2E"
+    },
+    {
       icon: "🚩",
       label: "البلاغات",
       action: "adminReports",
