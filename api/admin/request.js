@@ -43,7 +43,6 @@ const ALLOWED_REST_TABLES = new Set([
   "property_types",
   "push_subscriptions",
   "reports",
-  "saved_searches",
   "stories",
   "villages",
   "visitor_page_views",
