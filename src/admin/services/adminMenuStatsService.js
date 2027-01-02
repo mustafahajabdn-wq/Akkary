@@ -12,7 +12,8 @@ export async function fetchAdminDashboardCounts() {
     pendingUpgradeRequests,
     supportUnread,
     advertiserAccessPending,
-    professionalsPending
+    professionalsPending,
+    alertsActive
   ] = await Promise.all([
     adminCount("/rest/v1/listings?admin_status=eq.pending&select=id"),
     adminCount("/rest/v1/reports?status=eq.pending&select=id"),
@@ -33,6 +34,10 @@ export async function fetchAdminDashboardCounts() {
     // دويرة طلبات انضمام المهنيين بانتظار الاعتماد بجانب «المهنيون»؛
     // إن تعذّر العدّ يعود صفراً ولا يكسر بقية عدّادات قائمة الإدارة.
     adminCount("/rest/v1/professionals?status=eq.pending&select=id")
+      .catch(() => 0),
+    // عدّاد التنبيهات المفعّلة بجانب «التنبيهات»؛ إن تعذّر العدّ يعود
+    // صفراً ولا يكسر بقية عدّادات قائمة الإدارة.
+    adminCount("/rest/v1/alerts?status=eq.active&select=id")
       .catch(() => 0)
   ]);
 
@@ -45,6 +50,7 @@ export async function fetchAdminDashboardCounts() {
     pendingUpgradeRequestsCount: pendingUpgradeRequests || 0,
     supportUnreadCount: supportUnread || 0,
     advertiserAccessPendingCount: advertiserAccessPending || 0,
-    professionalsPendingCount: professionalsPending || 0
+    professionalsPendingCount: professionalsPending || 0,
+    alertsActiveCount: alertsActive || 0
   };
 }
