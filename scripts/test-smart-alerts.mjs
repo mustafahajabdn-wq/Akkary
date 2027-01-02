@@ -73,4 +73,15 @@ assert.equal(buildAlertDeliveryLog(logAlert, [], [], {}, true).whatsapp_status, 
 assert.equal(buildAlertDeliveryLog(logAlert, [], [
   { alert_id: "a1", listing_id: 9, status: "sent", created_at: "2027-01-01T09:00:00Z", sent_at: "2027-01-01T09:05:00Z" },
 ], {}, true).whatsapp_status, "sent");
+// قائمة كل الإشعارات: مرتبة من الأحدث مع قراءة وواتساب كل مطابقة
+assert.equal(log.events.length, 2);
+assert.equal(log.events[0].listing_id, 11);
+assert.equal(log.events[0].listing_title, "شقة للإيجار بحلب");
+assert.equal(log.events[0].is_read, false);
+assert.equal(log.events[0].whatsapp_status, "skipped");
+assert.equal(log.events[0].whatsapp_skip_reason, "no_number");
+assert.equal(log.events[1].listing_id, 10);
+assert.equal(log.events[1].is_read, true);
+assert.equal(log.events[1].whatsapp_status, "no_number");
+assert.deepEqual(buildAlertDeliveryLog(logAlert, [], [], {}, true).events, []);
 console.log("smart-alerts tests ok");
