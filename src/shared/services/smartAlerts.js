@@ -193,5 +193,19 @@ export function buildAlertDeliveryLog(alert, notifications = [], deliveries = []
       ? (latestDelivery.sent_at || latestDelivery.created_at || null)
       : null,
     whatsapp_skip_reason: latestDelivery?.skip_reason || null,
+    // كل الإشعارات مرتبة من الأحدث: مطابقة واحدة لكل إعلان
+    events: list.map(e => ({
+      at: e.site_at || e.delivery?.created_at || null,
+      listing_id: e.listing_id ?? null,
+      listing_title: listingTitles[String(e.listing_id)] || e.text || "",
+      is_read: e.site_at ? !!e.is_read : null,
+      whatsapp_status: e.delivery
+        ? e.delivery.status
+        : (hasNumber ? "none" : "no_number"),
+      whatsapp_at: e.delivery
+        ? (e.delivery.sent_at || e.delivery.created_at || null)
+        : null,
+      whatsapp_skip_reason: e.delivery?.skip_reason || null,
+    })),
   };
 }
