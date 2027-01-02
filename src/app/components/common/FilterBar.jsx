@@ -1,7 +1,7 @@
 import React from "react";
 import { C, getListingTypeStyle } from "../../../shared/constants/colors.js";
 import { S, mergeStyles } from "../../../shared/styles/primitives.js";
-import { updateSavedSearchNotif, deleteSavedSearch } from "../../services/savedSearchService.js";
+import { setAlertStatus, renewAlert, deleteAlert } from "../../services/alertService.js";
 import { CC } from "../../../shared/styles/componentStyles.js";
 import ListingsCalendarButton from "../ListingsCalendar.jsx";
 import { fetchLocationCounts } from "../../services/listingService.js";
@@ -1515,7 +1515,13 @@ function FilterBar({
                       onClick={async () => {
                         const newNotif = !s.notif;
                         setSavedSearches(p => p.map(x => x.id === s.id ? { ...x, notif: newNotif } : x));
-                        await updateSavedSearchNotif(s.id, newNotif);
+                        // مفتاح النجمة يفعّل/يوقف التنبيه نفسه في alerts،
+                        // وإعادة تشغيل منتهٍ تجدّده بمدة الإعدادات.
+                        if (newNotif && s.expires_at && new Date(s.expires_at) <= new Date()) {
+                          await renewAlert({ id: s.id });
+                        } else {
+                          await setAlertStatus({ id: s.id }, newNotif ? "active" : "paused");
+                        }
                       }}
                       style={CC.toggleSwitch(DC, s.notif)}
                     >
@@ -1527,7 +1533,7 @@ function FilterBar({
                         onClick={async e => {
                           e.stopPropagation();
                           setSavedSearches(p => p.filter(x => x.id !== s.id));
-                          await deleteSavedSearch(s.id);
+                          await deleteAlert({ id: s.id });
                         }}
                         style={CC.deleteSavedSearch(DC)}
                       >✕</button>
