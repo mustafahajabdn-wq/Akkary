@@ -20,6 +20,7 @@ import { assertListingAreaAllowedAsync } from "../../shared/services/restrictedA
 import {
   SMART_ALERT_SETTING_KEYS, parseSmartAlertSettings, alertMatchesListing,
   alertLabel, buildAlertWhatsappMessage, normalizeWhatsappPhone,
+  buildAlertDeliveryLog,
 } from "../../shared/services/smartAlerts.js";
 
 const LISTING_IMAGES_BUCKET = "listing-images";
@@ -673,6 +674,57 @@ export async function fetchAdminAlerts() {
     );
   } catch { profiles = []; }
   const byId = Object.fromEntries((profiles || []).map(pr => [pr.id, pr]));
+  // سجل الإرسال: إشعارات الموقع + تسليمات الواتساب لكل تنبيه
+  const alertIds = alerts.map(a => a.id).join(",");
+  let deliveries = [];
+  try {
+    deliveries = await adminGetAll(
+      `/rest/v1/alert_deliveries?alert_id=in.(${alertIds})` +
+      `&select=alert_id,listing_id,status,skip_reason,created_at,sent_at&order=created_at.desc`
+    );
+  } catch {
+    try {
+      // عمود skip_reason قد لا يكون منفذاً بعد في قاعدة البيانات
+      deliveries = await adminGetAll(
+        `/rest/v1/alert_deliveries?alert_id=in.(${alertIds})` +
+        `&select=alert_id,listing_id,status,created_at,sent_at&order=created_at.desc`
+      );
+    } catch (error) {
+      console.warn("fetchAdminAlerts deliveries failed", error);
+      deliveries = [];
+    }
+  }
+  let siteNotifications = [];
+  try {
+    siteNotifications = await adminGetAll(
+      `/rest/v1/notifications?type=eq.listing_match&user_id=in.(${userIds.join(",")})` +
+      `&select=user_id,text,data,created_at,is_read&order=created_at.desc`
+    );
+  } catch (error) {
+    console.warn("fetchAdminAlerts notifications failed", error);
+    siteNotifications = [];
+  }
+  const listingIds = [...new Set([
+    ...(deliveries || []).map(d => d.listing_id),
+    ...(siteNotifications || []).map(n => {
+      let data = n?.data;
+      if (typeof data === "string") {
+        try { data = JSON.parse(data); } catch { data = null; }
+      }
+      return data?.listing_id;
+    }),
+  ].filter(v => v !== null && v !== undefined && v !== ""))];
+  let listingTitles = {};
+  if (listingIds.length) {
+    try {
+      const rows = await adminGetAll(
+        `/rest/v1/listings?id=in.(${listingIds.join(",")})&select=id,title&order=id.asc`
+      );
+      listingTitles = Object.fromEntries(
+        (rows || []).map(r => [String(r.id), r.title || ""])
+      );
+    } catch { listingTitles = {}; }
+  }
   return alerts.map(a => {
     const pr = byId[a.user_id] || {};
     const whatsapp = normalizeWhatsappPhone(pr.whatsapp)
@@ -685,6 +737,9 @@ export async function fetchAdminAlerts() {
       account_name: pr.name || "حساب بلا اسم",
       whatsapp_number: whatsapp,
       description: alertLabel(a),
+      delivery_log: buildAlertDeliveryLog(
+        a, siteNotifications, deliveries, listingTitles, !!whatsapp
+      ),
     };
   });
 }
@@ -744,6 +799,34 @@ async function notifySavedSearchMatchesForListing(listing) {
       countByAlert[d.alert_id] = (countByAlert[d.alert_id] || 0) + 1;
       if (String(d.listing_id) === String(listing.id)) seenPair.add(d.alert_id);
     });
+    // إشعارات موقع اليوم أيضاً: من بلا رقم لا سجل تسليم واتساب له تاريخياً،
+    // فبدونها يتكرر إشعاره لنفس الإعلان ويتجاوز الحد اليومي.
+    try {
+      const todayNotifs = await adminGetAll(
+        `/rest/v1/notifications?type=eq.listing_match` +
+        `&created_at=gte.${encodeURIComponent(dayStart.toISOString())}` +
+        `&user_id=in.(${[...new Set(realAlerts.map(a => a.user_id))].join(",")})` +
+        `&select=data,created_at&order=created_at.asc`
+      );
+      const counted = new Set();
+      (Array.isArray(todayNotifs) ? todayNotifs : []).forEach(n => {
+        let data = n?.data;
+        if (typeof data === "string") {
+          try { data = JSON.parse(data); } catch { data = null; }
+        }
+        const alertId = data?.alert_id;
+        if (!alertId) return;
+        if (String(data.listing_id) === String(listing.id)) seenPair.add(alertId);
+        const key = `${alertId}|${data.listing_id}`;
+        if (!counted.has(key) &&
+            !(Array.isArray(today) ? today : []).some(d =>
+              String(d.alert_id) === String(alertId) &&
+              String(d.listing_id) === String(data.listing_id))) {
+          counted.add(key);
+          countByAlert[alertId] = (countByAlert[alertId] || 0) + 1;
+        }
+      });
+    } catch { /* تعذر قراءة الإشعارات: يبقى فحص التسليمات */ }
     alerts = alerts.filter(a => a.legacy ||
       (!seenPair.has(a.id) && (countByAlert[a.id] || 0) < settings.dailyLimit));
     if (!alerts.length) return { matched: 0, inserted: 0, dailyLimit: true };
@@ -763,10 +846,13 @@ async function notifySavedSearchMatchesForListing(listing) {
   }));
   const insertResult = await insertListingMatchNotifications(rows);
 
-  // حجز رسائل واتساب (رقم الحساب، مع احترام «احذف رقمي»)
+  // سجل تسليم لكل تنبيه حقيقي مطابق: رسالة واتساب محجوزة إن أمكن،
+  // وإلا صف skipped بسبب صريح (لا رقم/محظور/واتساب معطّل) حتى يظهر
+  // في سجل الإرسال بالإدارة ولا يختفي من بلا رقم. وlast_notified_at
+  // يُحدَّث دائماً بعد إشعار الموقع، لا عند تفعيل الواتساب فقط.
   let whatsappQueued = 0;
   const waAlerts = alerts.filter(a => !a.legacy);
-  if (settings.whatsappEnabled && waAlerts.length) {
+  if (waAlerts.length) {
     try {
       const userIds = [...new Set(waAlerts.map(a => a.user_id))];
       const profiles = await adminGetAll(
@@ -782,29 +868,46 @@ async function notifySavedSearchMatchesForListing(listing) {
         );
         blocked = new Set((optouts || []).map(o => normalizeWhatsappPhone(o.phone)).filter(Boolean));
       } catch { /* جدول الإيقافات غير جاهز */ }
-      const deliveries = waAlerts
-        .map(alert => ({ alert, phone: phoneByUser[alert.user_id] || "" }))
-        .filter(({ phone }) => phone && !blocked.has(phone))
-        .map(({ alert, phone }) => ({
+      const deliveries = waAlerts.map(alert => {
+        const phone = phoneByUser[alert.user_id] || "";
+        const skipReason = !settings.whatsappEnabled
+          ? "whatsapp_disabled"
+          : !phone
+            ? "no_number"
+            : blocked.has(phone)
+              ? "blocked"
+              : null;
+        return {
           alert_id: alert.id,
           user_id: alert.user_id,
           listing_id: listing.id,
-          phone,
+          phone: phone || null,
           message: buildAlertWhatsappMessage(alert, listing),
-          status: "pending",
-        }));
-      if (deliveries.length) {
-        await adminPost("/rest/v1/alert_deliveries", deliveries, { prefer: "return=minimal" });
-        whatsappQueued = deliveries.length;
+          status: skipReason ? "skipped" : "pending",
+          skip_reason: skipReason,
+        };
+      });
+      try {
+        await adminPost("/rest/v1/alert_deliveries", deliveries, {
+          prefer: "return=minimal,resolution=ignore-duplicates",
+        });
+      } catch {
+        // عمود skip_reason قد لا يكون منفذاً بعد: أعد بلا العمود
+        await adminPost(
+          "/rest/v1/alert_deliveries",
+          deliveries.map(({ skip_reason, ...row }) => row),
+          { prefer: "return=minimal,resolution=ignore-duplicates" }
+        );
       }
-      await Promise.allSettled(waAlerts.map(alert =>
-        adminPatch(`/rest/v1/alerts?id=eq.${alert.id}`, {
-          last_notified_at: new Date().toISOString(),
-        })
-      ));
+      whatsappQueued = deliveries.filter(d => d.status === "pending").length;
     } catch (error) {
-      console.warn("alert whatsapp queue skipped", error);
+      console.warn("alert delivery log skipped", error);
     }
+    await Promise.allSettled(waAlerts.map(alert =>
+      adminPatch(`/rest/v1/alerts?id=eq.${alert.id}`, {
+        last_notified_at: new Date().toISOString(),
+      })
+    ));
   }
 
   const pushResults = await Promise.allSettled(
