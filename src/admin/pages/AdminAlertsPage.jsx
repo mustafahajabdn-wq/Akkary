@@ -80,6 +80,11 @@ function whatsappEventLabel(a, ev) {
   return whatsappLabel(ev.whatsapp_status, ev.whatsapp_at, ev.whatsapp_skip_reason, !!a.whatsapp_number);
 }
 
+// داخل عمود الواتساب بالجدول: الحالة فقط، فالعنوان يحمل «💬 إشعارات الواتساب»
+function whatsappCellLabel(a, ev) {
+  return whatsappEventLabel(a, ev).replace(/^💬 واتساب: /, "");
+}
+
 // مفتاح التكرار: نفس الحساب ونفس وصف التنبيه
 function dupKey(a) {
   return `${a.user_id || a.account_name || ""}|${String(a.description || "").trim()}`;
@@ -699,54 +704,104 @@ export default function AdminAlertsPage({ setPage, DC, user }) {
                             overflow: "hidden",
                           }}
                         >
-                          {events.map((ev, i) => (
-                            <div
-                              key={`${ev.listing_id ?? "x"}-${ev.at ?? i}`}
-                              style={{
-                                padding: "8px 12px",
-                                fontSize: 11,
-                                color: DC?.text2 || "#64748B",
-                                lineHeight: 1.9,
-                                borderBottom:
-                                  i < events.length - 1
-                                    ? "1px solid " + border
-                                    : "none",
-                                background:
-                                  i % 2
-                                    ? "transparent"
-                                    : (DC?.bg || "#F8FAF9"),
-                              }}
-                            >
-                              <div>
-                                📨 {fmtDateTime(ev.at)}
-                                {ev.listing_id ? (
-                                  <>
-                                    {" · "}
-                                    <a
-                                      href={`/listing/${ev.listing_id}`}
-                                      target="_blank"
-                                      rel="noreferrer"
+                          {/* جدول متزامن: كل صف مطابقة واحدة،
+                              عمود إشعارات الموقع وعمود إشعارات الواتساب */}
+                          <table
+                            style={{
+                              width: "100%",
+                              borderCollapse: "collapse",
+                              tableLayout: "fixed",
+                            }}
+                          >
+                            <thead>
+                              <tr
+                                style={{
+                                  background: DC?.bg || "#F2F5F3",
+                                  color: DC?.text || "#1A2E20",
+                                  fontSize: 11,
+                                  fontWeight: 900,
+                                }}
+                              >
+                                <th
+                                  style={{
+                                    width: "55%",
+                                    padding: "8px 10px",
+                                    textAlign: "right",
+                                    borderBottom: "1px solid " + border,
+                                  }}
+                                >
+                                  📨 إشعارات الموقع
+                                </th>
+                                <th
+                                  style={{
+                                    width: "45%",
+                                    padding: "8px 10px",
+                                    textAlign: "right",
+                                    borderBottom: "1px solid " + border,
+                                    borderInlineStart: "1px solid " + border,
+                                  }}
+                                >
+                                  💬 إشعارات الواتساب
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {events.map((ev, i) => {
+                                const cell = {
+                                  padding: "8px 10px",
+                                  fontSize: 11,
+                                  color: DC?.text2 || "#64748B",
+                                  lineHeight: 1.8,
+                                  verticalAlign: "top",
+                                  overflowWrap: "anywhere",
+                                  borderBottom:
+                                    i < events.length - 1
+                                      ? "1px solid " + border
+                                      : "none",
+                                  background:
+                                    i % 2
+                                      ? "transparent"
+                                      : (DC?.bg || "#F8FAF9"),
+                                };
+                                return (
+                                  <tr key={`${ev.listing_id ?? "x"}-${ev.at ?? i}`}>
+                                    <td style={cell}>
+                                      <div>{fmtDateTime(ev.at)}</div>
+                                      {ev.listing_id ? (
+                                        <a
+                                          href={`/listing/${ev.listing_id}`}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          style={{
+                                            color: "#1A4A2E",
+                                            fontWeight: 800,
+                                            textDecoration: "none",
+                                          }}
+                                        >
+                                          {ev.listing_title || `إعلان ${ev.listing_id}`}
+                                        </a>
+                                      ) : ev.listing_title ? (
+                                        <div>{ev.listing_title}</div>
+                                      ) : null}
+                                      {ev.is_read === true ? (
+                                        <div>✅ قرأها</div>
+                                      ) : ev.is_read === false ? (
+                                        <div>⏳ لم تُقرأ بعد</div>
+                                      ) : null}
+                                    </td>
+                                    <td
                                       style={{
-                                        color: "#1A4A2E",
-                                        fontWeight: 800,
-                                        textDecoration: "none",
+                                        ...cell,
+                                        borderInlineStart: "1px solid " + border,
                                       }}
                                     >
-                                      {ev.listing_title || `إعلان ${ev.listing_id}`}
-                                    </a>
-                                  </>
-                                ) : ev.listing_title ? (
-                                  ` · ${ev.listing_title}`
-                                ) : null}
-                                {ev.is_read === true
-                                  ? " · ✅ قرأها"
-                                  : ev.is_read === false
-                                    ? " · ⏳ لم تُقرأ بعد"
-                                    : ""}
-                              </div>
-                              <div>{whatsappEventLabel(a, ev)}</div>
-                            </div>
-                          ))}
+                                      {whatsappCellLabel(a, ev)}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
                         </div>
                       )}
                       <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
