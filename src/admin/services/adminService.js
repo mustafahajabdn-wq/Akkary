@@ -653,6 +653,48 @@ export async function markAlertDeliverySent(id) {
   });
 }
 
+// «من فعّل التنبيهات» للإدارة فقط: كل تنبيه مع اسم حسابه ورقم واتسابه
+// (profiles.whatsapp ثم phone، والوهمي 0999999999 = لا رقم).
+export async function fetchAdminAlerts() {
+  let alerts;
+  try {
+    alerts = await adminGetAll("/rest/v1/alerts?select=*&order=created_at.desc");
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(alerts) || !alerts.length) return [];
+  const userIds = [...new Set(alerts.map(a => a.user_id).filter(Boolean))];
+  let profiles = [];
+  try {
+    profiles = await adminGetAll(
+      `/rest/v1/profiles?id=in.(${userIds.join(",")})&select=id,name,phone,whatsapp&order=id.asc`
+    );
+  } catch { profiles = []; }
+  const byId = Object.fromEntries((profiles || []).map(pr => [pr.id, pr]));
+  return alerts.map(a => {
+    const pr = byId[a.user_id] || {};
+    const whatsapp = normalizeWhatsappPhone(pr.whatsapp)
+      ? String(pr.whatsapp).trim()
+      : normalizeWhatsappPhone(pr.phone)
+        ? String(pr.phone).trim()
+        : "";
+    return {
+      ...a,
+      account_name: pr.name || "حساب بلا اسم",
+      whatsapp_number: whatsapp,
+      description: alertLabel(a),
+    };
+  });
+}
+
+export async function setAdminAlertStatus(id, status) {
+  return adminPatch(`/rest/v1/alerts?id=eq.${encodeURIComponent(id)}`, { status });
+}
+
+export async function deleteAdminAlert(id) {
+  return adminDelete(`/rest/v1/alerts?id=eq.${encodeURIComponent(id)}`);
+}
+
 async function notifySavedSearchMatchesForListing(listing) {
   if (!listing?.id) return { matched: 0, inserted: 0 };
 
