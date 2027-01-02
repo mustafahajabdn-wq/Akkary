@@ -613,8 +613,8 @@ async function insertListingMatchNotifications(rows) {
 // التنبيهات الذكية: عند اعتماد إعلان نظيف (active+approved فقط، فالمعلّق
 // والمشبوه area_review لا يُنبَّه عنهما) تُفحص التنبيهات المفعّلة غير
 // المنتهية، ضمن الحد اليومي من الإعدادات العامة، فيصل إشعار داخل الموقع
-// وPush، وتُحجز رسالة واتساب في alert_deliveries للإرسال من الإعدادات
-// العامة (نفس قناة واتساب اليدوية الحالية؛ لا API إرسال آلي عندنا).
+// وPush، وتُحجز رسالة واتساب في alert_deliveries للإرسال من صفحة
+// التنبيهات /admin/alerts (نفس قناة واتساب اليدوية الحالية؛ لا API إرسال آلي عندنا).
 // إخفاء الميزة من الإعدادات يوقف كل شيء. قبل تنفيذ SQL يعود المحرك
 // إلى البحوث المحفوظة القديمة كما كان.
 async function fetchSmartAlertSettingsAdmin() {
@@ -638,10 +638,38 @@ export async function fetchPendingAlertDeliveries() {
   if (!settings.enabled) return [];
   try {
     const rows = await adminGet(
-      "/rest/v1/alert_deliveries?status=eq.pending&select=id,phone,message,token,listing_id,created_at&order=created_at.asc&limit=100",
+      "/rest/v1/alert_deliveries?status=eq.pending&select=id,alert_id,phone,message,token,listing_id,created_at&order=created_at.asc&limit=100",
       []
     );
-    return Array.isArray(rows) ? rows : [];
+    if (!Array.isArray(rows) || !rows.length) return [];
+    // إثراء كل رسالة باسم صاحب التنبيه وعنوان الإعلان لعرض مقروء
+    // في قسم الانتظار أعلى صفحة /admin/alerts.
+    const alertIds = [...new Set(rows.map(r => r.alert_id).filter(Boolean))];
+    const listingIds = [...new Set(rows.map(r => r.listing_id).filter(v => v !== null && v !== undefined && v !== ""))];
+    let alertRows = [];
+    let listingRows = [];
+    try {
+      if (alertIds.length)
+        alertRows = await adminGetAll(`/rest/v1/alerts?id=in.(${alertIds.join(",")})&select=id,user_id&order=id.asc`);
+    } catch { alertRows = []; }
+    try {
+      if (listingIds.length)
+        listingRows = await adminGetAll(`/rest/v1/listings?id=in.(${listingIds.join(",")})&select=id,title&order=id.asc`);
+    } catch { listingRows = []; }
+    const userIds = [...new Set((alertRows || []).map(a => a.user_id).filter(Boolean))];
+    let profiles = [];
+    try {
+      if (userIds.length)
+        profiles = await adminGetAll(`/rest/v1/profiles?id=in.(${userIds.join(",")})&select=id,name&order=id.asc`);
+    } catch { profiles = []; }
+    const nameByUser = Object.fromEntries((profiles || []).map(pr => [pr.id, pr.name || ""]));
+    const userByAlert = Object.fromEntries((alertRows || []).map(a => [a.id, a.user_id]));
+    const titleByListing = Object.fromEntries((listingRows || []).map(r => [String(r.id), r.title || ""]));
+    return rows.map(r => ({
+      ...r,
+      account_name: nameByUser[userByAlert[r.alert_id]] || "حساب بلا اسم",
+      listing_title: titleByListing[String(r.listing_id)] || "",
+    }));
   } catch {
     return [];
   }
