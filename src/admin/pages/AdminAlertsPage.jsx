@@ -85,6 +85,15 @@ function whatsappCellLabel(a, ev) {
   return whatsappEventLabel(a, ev).replace(/^💬 واتساب: /, "");
 }
 
+// نص رسالة الواتساب مع روابط المزيد/إيقاف/احذف رقمي — واحد لقائمة
+// الانتظار أعلى الصفحة ولزر الإرسال داخل خلية الجدول.
+function whatsappSendText(id, message, token) {
+  const links = ["more", "stop", "delete"].map(a =>
+    `https://www.blabladar.com/api/match-action?d=${id}&a=alert_${a}&t=${token}`);
+  return (message || "") + "\n\nخياراتك:\nالمزيد: " + links[0] +
+    "\nإيقاف: " + links[1] + "\nاحذف رقمي: " + links[2];
+}
+
 // مفتاح التكرار: نفس الحساب ونفس وصف التنبيه
 function dupKey(a) {
   return `${a.user_id || a.account_name || ""}|${String(a.description || "").trim()}`;
@@ -357,10 +366,7 @@ export default function AdminAlertsPage({ setPage, DC, user }) {
                 </div>
               ) : (
                 pendingDeliveries.map(d => {
-                  const links = ["more", "stop", "delete"].map(a =>
-                    `https://www.blabladar.com/api/match-action?d=${d.id}&a=alert_${a}&t=${d.token}`);
-                  const text = d.message + "\n\nخياراتك:\nالمزيد: " + links[0] +
-                    "\nإيقاف: " + links[1] + "\nاحذف رقمي: " + links[2];
+                  const text = whatsappSendText(d.id, d.message, d.token);
                   return (
                     <div
                       key={d.id}
@@ -795,7 +801,58 @@ export default function AdminAlertsPage({ setPage, DC, user }) {
                                         borderInlineStart: "1px solid " + border,
                                       }}
                                     >
-                                      {whatsappCellLabel(a, ev)}
+                                      <div>{whatsappCellLabel(a, ev)}</div>
+                                      {ev.whatsapp_status === "pending" &&
+                                        ev.delivery_id && (
+                                          <div
+                                            style={{
+                                              display: "flex",
+                                              gap: 6,
+                                              marginTop: 6,
+                                              flexWrap: "wrap",
+                                            }}
+                                          >
+                                            <a
+                                              href={`https://wa.me/${String(ev.whatsapp_phone || a.whatsapp_number || "").replace(/\D/g, "")}?text=${encodeURIComponent(whatsappSendText(ev.delivery_id, ev.whatsapp_message, ev.whatsapp_token))}`}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              style={{
+                                                padding: "6px 10px",
+                                                borderRadius: 8,
+                                                background: "#128C4B",
+                                                color: "#fff",
+                                                fontSize: 11,
+                                                fontWeight: 800,
+                                                textDecoration: "none",
+                                                whiteSpace: "nowrap",
+                                              }}
+                                            >
+                                              💬 إرسال
+                                            </a>
+                                            <button
+                                              type="button"
+                                              disabled={sendingId === ev.delivery_id}
+                                              onClick={() =>
+                                                markSent({ id: ev.delivery_id })
+                                              }
+                                              style={{
+                                                ...btn,
+                                                padding: "6px 10px",
+                                                borderRadius: 8,
+                                                color: DC?.text2 || "#64748B",
+                                                whiteSpace: "nowrap",
+                                                cursor:
+                                                  sendingId === ev.delivery_id
+                                                    ? "wait"
+                                                    : "pointer",
+                                              }}
+                                            >
+                                              {sendingId === ev.delivery_id
+                                                ? "⏳"
+                                                : "✓ تم الإرسال"}
+                                            </button>
+                                          </div>
+                                        )}
                                     </td>
                                   </tr>
                                 );
