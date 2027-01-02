@@ -2,6 +2,7 @@ import assert from "node:assert";
 import {
   parseSmartAlertSettings, alertMatchesListing, alertLabel,
   buildAlertWhatsappMessage, normalizeWhatsappPhone, hasWhatsappNumber,
+  buildAlertDeliveryLog,
 } from "../src/shared/services/smartAlerts.js";
 
 const s = parseSmartAlertSettings({
@@ -51,4 +52,25 @@ assert.equal(hasWhatsappNumber({ phone: "+963912345678" }), true);
 assert.equal(hasWhatsappNumber({ whatsapp: "", phone: "" }), false);
 assert.equal(hasWhatsappNumber({ phone: "0999999999" }), false);
 assert.equal(hasWhatsappNumber(null), false);
+// سجل الإرسال: اتحاد إشعار الموقع وتسليم الواتساب بالإعلان المطابق
+const logAlert = { id: "a1" };
+const log = buildAlertDeliveryLog(logAlert, [
+  { text: "قديم", data: { alert_id: "a1", listing_id: 10 }, created_at: "2027-01-01T10:00:00Z", is_read: true },
+  { text: "جديد", data: JSON.stringify({ alert_id: "a1", listing_id: 11 }), created_at: "2027-01-02T10:00:00Z", is_read: false },
+  { text: "غيره", data: { alert_id: "a2", listing_id: 12 }, created_at: "2027-01-02T11:00:00Z", is_read: false },
+], [
+  { alert_id: "a1", listing_id: 11, status: "skipped", skip_reason: "no_number", created_at: "2027-01-02T10:00:05Z" },
+], { 11: "شقة للإيجار بحلب" }, false);
+assert.equal(log.count, 2);
+assert.equal(log.last_listing_id, 11);
+assert.equal(log.last_listing_title, "شقة للإيجار بحلب");
+assert.equal(log.last_read, false);
+assert.equal(log.whatsapp_status, "skipped");
+assert.equal(log.whatsapp_skip_reason, "no_number");
+// بلا أي إرسال: لا رقم يظهر صراحة، وبوجود رقم «لا رسالة بعد»
+assert.equal(buildAlertDeliveryLog(logAlert, [], [], {}, false).whatsapp_status, "no_number");
+assert.equal(buildAlertDeliveryLog(logAlert, [], [], {}, true).whatsapp_status, "none");
+assert.equal(buildAlertDeliveryLog(logAlert, [], [
+  { alert_id: "a1", listing_id: 9, status: "sent", created_at: "2027-01-01T09:00:00Z", sent_at: "2027-01-01T09:05:00Z" },
+], {}, true).whatsapp_status, "sent");
 console.log("smart-alerts tests ok");
