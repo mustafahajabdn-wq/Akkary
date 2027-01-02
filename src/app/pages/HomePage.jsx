@@ -17,7 +17,7 @@ import { applyListingFilters } from "../../shared/utils/listingFilters.js";
 import { findOrCreateConversation, sendConversationText } from "../services/messaging.js";
 import { fetchPropertyTypes, fetchPropertyFieldOptions, fetchAppSettings } from "../services/propertyService.js";
 import { fetchActiveAds } from "../services/adService.js";
-import { fetchUserSavedSearches, createSavedSearch, deleteSavedSearch } from "../services/savedSearchService.js";
+import { fetchMyAlerts, createAlert, deleteAlert, alertToSavedSearch } from "../services/alertService.js";
 import { getCurrentUserId } from "../services/authService.js";
 import { incrementAdImpressions, fetchListingDetail } from "../services/listingService.js";
 import { S } from "../../shared/styles/primitives.js";
@@ -583,8 +583,10 @@ function HomePage({
   useEffect(() => {
     if (!user?.id) return;
 
-    fetchUserSavedSearches(user.id).then(data => {
-      if (data?.length) setSavedSearches((data || []).slice(0, 10));
+    // النجوم هي التنبيهات نفسها (alerts): ما يُنشأ من البحث/الإعلان
+    // يظهر هنا نجمةً، وما يُحفظ هنا يظهر في «تنبيهاتي» والإدارة.
+    fetchMyAlerts(user.id).then(rows => {
+      setSavedSearches((rows || []).map(alertToSavedSearch).slice(0, 10));
     });
   }, [user?.id]);
 
@@ -1030,12 +1032,11 @@ function HomePage({
       filters.ownership && filters.ownership !== "الكل" ? filters.ownership : null
     ].filter(Boolean).join(" · ") || "بحث محفوظ";
 
-    const { data: inserted, error } = await createSavedSearch({
-      user_id: userId,
+    const { data: inserted, error, duplicate } = await createAlert(userId, {
       query: label,
       city: activeCity !== "الكل" ? activeCity : null,
       district: activeDistrict !== "الكل" ? activeDistrict : null,
-      type: activeType !== "الكل" ? getDbTypeFromActiveType(activeType) : null,
+      operation_type: activeType !== "الكل" ? getDbTypeFromActiveType(activeType) : null,
       category: filters.category && filters.category !== "الكل" ? filters.category : null,
       min_price: filters.minPrice || null,
       max_price: filters.maxPrice || null,
@@ -1045,33 +1046,22 @@ function HomePage({
       floor: hasActiveFilterValue(filters.floor) ? filterLabelList(filters.floor) : null,
       facing: hasActiveFilterValue(filters.facing) ? filterLabelList(filters.facing) : null,
       ownership_type: filters.ownership && filters.ownership !== "الكل" ? filters.ownership : null,
-      notif: true
     });
 
-    if (!error) {
-      setSavedSearches(p => [inserted || {
-        id: Date.now(),
-        query: label
-      }, ...p]);
-
-      showToast("🔔 تم حفظ البحث!");
+    if (!error && inserted) {
+      setSavedSearches(p => duplicate
+        ? p
+        : [alertToSavedSearch(inserted), ...p.filter(s => s.id !== inserted.id)]);
+      showToast(duplicate ? "⭐ هذا البحث محفوظ مسبقاً" : "⭐ تم الحفظ — سيصلك تنبيه عند المطابقة");
     } else {
       console.error("saveSearch error:", error);
-
-      const msg =
-        error.code === "42501"
-          ? "⚠️ خطأ صلاحيات (RLS) — تحقق من سياسات Supabase"
-          : error.code === "23505"
-            ? "⚠️ هذا البحث محفوظ مسبقاً"
-            : "⚠️ خطأ: " + (error.message || error.code || "غير معروف");
-
-      showToast(msg);
+      showToast("⚠️ " + (error?.message || "تعذّر الحفظ"));
     }
   }, [user, activeCity, activeDistrict, activeType, filters, setPage, showToast]);
 
   const deleteSearch = useCallback(async id => {
     setSavedSearches(p => p.filter(s => s.id !== id));
-    await deleteSavedSearch(id);
+    await deleteAlert({ id });
   }, []);
 
   const clearFilters = useCallback(() => {
