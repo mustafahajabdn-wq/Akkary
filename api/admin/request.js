@@ -14,6 +14,10 @@ const ALLOWED_METHODS = new Set(["GET", "HEAD", "POST", "PATCH", "DELETE"]);
 
 const ALLOWED_REST_TABLES = new Set([
   "ad_codes",
+  // التنبيهات الذكية: قائمة «من فعّل التنبيهات» وإدارتها وقائمة واتساب
+  // المعلّقة ومحرك الإشعار عند اعتماد إعلان — كلها عبر وسيط الإدارة.
+  "alerts",
+  "alert_deliveries",
   "ads",
   "admin_queries",
   "app_settings",
@@ -163,6 +167,17 @@ function assertAllowedAdminRequest({ path, method, role, allowedPages }) {
     // - role_permissions يبقى للمدير الكامل فقط
     // - باقي مفاتيح app_settings (مثل property_types) يحتاج صلاحية adminPropertyFields
     // جدول إيقاف/حذف أرقام التطابقات: الكتابة بنفس صلاحية إعدادات التطبيق.
+    // التنبيهات الذكية: القراءة للإدارة، والإيقاف/التشغيل/الحذف وإرسال
+    // واتساب المعلّق بنفس صلاحية إعدادات التطبيق.
+    if (
+      (tableName === "alerts" || tableName === "alert_deliveries") &&
+      upperMethod !== "GET" &&
+      !isFullAdmin
+    ) {
+      if (!hasAllowedPage(allowedPages, "adminPropertyFields", "adminSettings")) {
+        fail(403, "Managing smart alerts requires the settings permission");
+      }
+    }
     if (tableName === "match_optouts" && upperMethod !== "GET" && !isFullAdmin) {
       if (!hasAllowedPage(allowedPages, "adminPropertyFields", "adminSettings")) {
         fail(403, "Updating match opt-outs requires the property fields permission");
