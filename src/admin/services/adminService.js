@@ -659,7 +659,9 @@ export async function fetchAdminAlerts() {
   let alerts;
   try {
     alerts = await adminGetAll("/rest/v1/alerts?select=*&order=created_at.desc");
-  } catch {
+  } catch (error) {
+    // لا تبتلع الخطأ بصمت: قائمة فارغة كاذبة أخفت رفض وسيط الإدارة
+    console.warn("fetchAdminAlerts failed", error);
     return [];
   }
   if (!Array.isArray(alerts) || !alerts.length) return [];
