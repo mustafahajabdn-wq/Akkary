@@ -107,7 +107,7 @@ begin
     if auth.uid() is not null and v_count >= v_max then
       raise exception 'smart_alerts_max_per_user';
     end if;
-    new.status := 'active';
+    new.status := coalesce(new.status, 'active'); -- ترحيل نجمة موقوفة يبقى موقوفاً
     new.expires_at := now() + make_interval(days => v_days);
   else
     new.user_id := old.user_id;
@@ -167,6 +167,57 @@ exception when others then
   raise notice 'saved_searches migration skipped: %', sqlerrm;
 end;
 $mig$;
+
+
+-- توحيد النجمة ⭐ والتنبيهات 🔔: alerts المصدر الوحيد.
+-- أعمدة فلاتر النجمة الإضافية حتى لا يضيع معيار عند الحفظ بالنجمة.
+alter table public.alerts add column if not exists min_price numeric;
+alter table public.alerts add column if not exists min_area numeric;
+alter table public.alerts add column if not exists max_area numeric;
+alter table public.alerts add column if not exists floor text;
+alter table public.alerts add column if not exists facing text;
+alter table public.alerts add column if not exists ownership_type text;
+
+-- مزامنة حالة التفعيل والفلاتر الإضافية من النجوم القديمة المرحّلة،
+-- وترحيل ما بقي منها (أُنشئ بعد الترحيل الأول) بلا تكرار وبلا فقدان.
+do $uni$
+begin
+  if to_regclass('public.saved_searches') is null then return; end if;
+  execute $q$
+    insert into public.alerts
+      (user_id, query, city, district, operation_type, category,
+       min_price, max_price, ownership_type, status)
+    select s.user_id, s.query, s.city, s.district,
+      case when s.type in ('sell','rent') then s.type else null end,
+      s.category, s.min_price, s.max_price, s.ownership_type,
+      case when s.notif then 'active' else 'paused' end
+    from public.saved_searches s
+    where s.user_id is not null
+      and not exists (
+        select 1 from public.alerts a
+        where a.user_id = s.user_id
+          and coalesce(a.query,'') = coalesce(s.query,'')
+          and coalesce(a.city,'') = coalesce(s.city,'')
+          and coalesce(a.district,'') = coalesce(s.district,'')
+      )
+  $q$;
+  execute $q$
+    update public.alerts a set
+      status = case when s.notif then 'active' else 'paused' end,
+      min_price = coalesce(a.min_price, s.min_price),
+      ownership_type = coalesce(a.ownership_type, s.ownership_type)
+    from public.saved_searches s
+    where a.user_id = s.user_id
+      and coalesce(a.query,'') = coalesce(s.query,'')
+      and coalesce(a.city,'') = coalesce(s.city,'')
+      and coalesce(a.district,'') = coalesce(s.district,'')
+      and a.last_notified_at is null
+      and abs(extract(epoch from (a.updated_at - a.created_at))) < 120
+  $q$;
+exception when others then
+  raise notice 'star unification skipped: %', sqlerrm;
+end;
+$uni$;
 
 select
   (select count(*) from public.alerts) as alerts,
