@@ -6,7 +6,7 @@ import { fetchMyAlerts, setAlertStatus, renewAlert, deleteAlert, fetchSmartAlert
 import { alertLabel } from "../../shared/services/smartAlerts.js";
 import { S } from "../../shared/styles/primitives.js";
 
-// «تنبيهاتي» — كانت «أبحاثي المحفوظة»، دُمجت في التنبيهات الذكية.
+// ⭐ «تنبيهاتي» — النجمة والتنبيهات نظام واحد: نفس صفوف alerts.
 function SavedSearchesPage({ setPage, DC, user }) {
   if (!DC) DC = C;
   const [alerts, setAlerts] = useState([]);
@@ -54,7 +54,7 @@ function SavedSearchesPage({ setPage, DC, user }) {
         </div>
         <div style={S.relZ1}>
           <div style={{ fontSize: 11, color: "rgba(255,255,255,0.5)", marginBottom: 4, letterSpacing: 1 }}>حسابي</div>
-          <div style={{ fontSize: 20, fontWeight: 900, color: "white", marginBottom: 4 }}>🔔 تنبيهاتي</div>
+          <div style={{ fontSize: 20, fontWeight: 900, color: "white", marginBottom: 4 }}>⭐ تنبيهاتي</div>
           {alerts.length > 0 && (
             <div style={{ fontSize: 12, color: "rgba(255,255,255,0.7)", fontWeight: 700 }}>
               {alerts.length} تنبيه
@@ -79,10 +79,10 @@ function SavedSearchesPage({ setPage, DC, user }) {
           </div>
         ) : alerts.length === 0 ? (
           <div style={{ textAlign: "center", padding: 60 }}>
-            <div style={{ fontSize: 52, marginBottom: 12 }}>🔔</div>
+            <div style={{ fontSize: 52, marginBottom: 12 }}>⭐</div>
             <div style={{ fontSize: 16, fontWeight: 900, color: DC.text, marginBottom: 8 }}>لا تنبيهات بعد</div>
             <div style={{ fontSize: 13, color: DC.text3, lineHeight: 1.6, marginBottom: 20 }}>
-              ابحث واضغط «🔔 نبّهني» ليصلك كل إعلان مطابق فور نزوله.
+              ابحث واضغط «⭐ حفظ» أو «🔔 نبّهني» ليصلك كل إعلان مطابق فور نزوله.
             </div>
             <button onClick={() => setPage("search")} style={btn(C.primary, "white")}>🔍 ابدأ البحث</button>
           </div>
@@ -98,7 +98,7 @@ function SavedSearchesPage({ setPage, DC, user }) {
                   opacity: busy[a.id] ? 0.6 : 1,
                 }}>
                   <div style={{ fontSize: 14, fontWeight: 800, color: DC.text, marginBottom: 4 }}>
-                    🔔 {alertLabel(a)}
+                    ⭐ {alertLabel(a)}
                   </div>
                   <div style={{ fontSize: 11, color: DC.text3, marginBottom: 10 }}>
                     {expired ? "⏳ انتهى — جدّده ليعود"
@@ -108,9 +108,7 @@ function SavedSearchesPage({ setPage, DC, user }) {
                       ` · حتى ${new Date(a.expires_at).toLocaleDateString("ar-SY")}`}
                   </div>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    {!a.legacy && (
-                      <button onClick={() => renew(a)} style={btn(C.primary, "white")}>🔄 تجديد</button>
-                    )}
+                    <button onClick={() => renew(a)} style={btn(C.primary, "white")}>🔄 تجديد</button>
                     <button onClick={() => toggle(a)}
                       style={btn("transparent", DC.text2, "1.5px solid " + DC.border)}>
                       {a.status === "active" ? "⏸️ إيقاف" : "▶️ تشغيل"}
