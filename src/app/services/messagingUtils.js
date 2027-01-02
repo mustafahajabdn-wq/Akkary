@@ -8,6 +8,11 @@ export const SEND_RATE_LIMIT = { max: 20, windowMs: 30000 };
 export const MESSAGES_PAGE_SIZE = 50;
 // بادئة محتوى رسالة الصورة: الرابط وحده بعد البادئة، فيبقى متوافقاً مع عمود content الحالي.
 export const IMAGE_MESSAGE_PREFIX = "📷 ";
+// بادئة محتوى الرسالة الصوتية: «🎙️ الرابط|المدة_بالثواني» ثم سطر جديد
+// يليه التفريغ النصي إن وُجد — متوافق مع عمود content الحالي بلا جدول جديد.
+export const VOICE_MESSAGE_PREFIX = "🎙️ ";
+export const MAX_VOICE_SECONDS = 120;
+export const MAX_VOICE_TRANSCRIPT_LENGTH = 1500;
 
 const ARABIC_DIACRITICS = /[ً-ٰٟۖ-ۭ]/g;
 const TATWEEL = /ـ/g;
@@ -91,9 +96,46 @@ export function buildImageMessage(url) {
   return `${IMAGE_MESSAGE_PREFIX}${url}`;
 }
 
+/** هل محتوى الرسالة صوتية؟ يُرجع { url, durationSec, transcript } أو null. */
+export function parseVoiceMessage(content) {
+  const text = String(content || "").trim();
+  if (!text.startsWith(VOICE_MESSAGE_PREFIX)) return null;
+  const rest = text.slice(VOICE_MESSAGE_PREFIX.length);
+  const newline = rest.indexOf("\n");
+  const head = (newline === -1 ? rest : rest.slice(0, newline)).trim();
+  const transcript = newline === -1 ? "" : rest.slice(newline + 1).trim();
+  const match = head.match(/^(https?:\/\/\S+?)(?:\|(\d{1,4}))?$/);
+  if (!match) return null;
+  return {
+    url: match[1],
+    durationSec: match[2] ? Number(match[2]) : 0,
+    transcript,
+  };
+}
+
+export function buildVoiceMessage({ url, durationSec = 0, transcript = "" } = {}) {
+  const seconds = Math.max(0, Math.min(MAX_VOICE_SECONDS, Math.round(Number(durationSec) || 0)));
+  const head = `${VOICE_MESSAGE_PREFIX}${url}${seconds ? `|${seconds}` : ""}`;
+  const text = String(transcript || "").trim().slice(0, MAX_VOICE_TRANSCRIPT_LENGTH);
+  return text ? `${head}\n${text}` : head;
+}
+
+/** مدة الرسالة الصوتية بصيغة واتساب: 0:07 أو 1:23. */
+export function formatVoiceDuration(totalSeconds) {
+  const seconds = Math.max(0, Math.round(Number(totalSeconds) || 0));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
 /** نص معاينة آخر رسالة في القائمة والإشعار. */
 export function messagePreview(content, maxLength = 60) {
   if (parseImageMessage(content)) return "📷 صورة";
+  const voice = parseVoiceMessage(content);
+  if (voice) {
+    const label = voice.transcript
+      ? `🎙️ ${voice.transcript.replace(/\s+/g, " ").trim()}`
+      : `🎙️ رسالة صوتية${voice.durationSec ? ` ${formatVoiceDuration(voice.durationSec)}` : ""}`;
+    return label.length > maxLength ? `${label.slice(0, maxLength)}…` : label;
+  }
   const text = String(content || "").replace(/\s+/g, " ").trim();
   return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text;
 }

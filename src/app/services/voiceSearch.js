@@ -117,7 +117,7 @@ function wordsText(words) {
   return out;
 }
 
-export function createVoiceSearch({ onPartial, onStatus, onProgress } = {}) {
+export function createVoiceSearch({ onPartial, onStatus, onProgress, onStream } = {}) {
   let worker = null;
   let ready = false;
   let recording = null;
@@ -242,6 +242,8 @@ registerProcessor("p",P)`;
   return {
     async prepareAndRecord({ contextTitle = "", contextDescription = "" } = {}) {
       const stream = await getMicStream();
+      // صندوق الرسائل يسجّل الرسالة الصوتية من نفس التيار بالتوازي مع التفريغ.
+      onStream?.(stream);
       try {
         await ensureEngine();
       } catch (err) {

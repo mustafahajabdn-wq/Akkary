@@ -7,6 +7,7 @@ import {
   findBannedWord,
   messagePreview,
   parseImageMessage,
+  parseVoiceMessage,
   relativeTimeLabel,
 } from "./messagingUtils.js";
 
@@ -75,6 +76,7 @@ export function mapMessageRow(row, userId) {
     from: row.sender_id === userId ? 'me' : 'them',
     text: row.content,
     imageUrl,
+    voice: parseVoiceMessage(row.content),
     time: new Date(row.created_at).toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit' }),
     created_at: row.created_at,
     sender_id: row.sender_id,

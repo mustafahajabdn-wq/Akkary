@@ -5,7 +5,8 @@ import { ReportModal } from "../components/modals.jsx";
 import { blockUser, unblockUser, isUserBlocked } from "../services/blockService.js";
 import { fetchBannedWords } from "../services/messaging.js";
 import { fetchListingDetail } from "../services/listingService.js";
-import { MAX_MESSAGE_LENGTH, groupMessagesByDay } from "../services/messagingUtils.js";
+import { MAX_MESSAGE_LENGTH, formatVoiceDuration, groupMessagesByDay } from "../services/messagingUtils.js";
+import WhatsAppComposer from "../components/WhatsAppComposer.jsx";
 const reportStorageKey = (userId, itemType, itemId) => userId && itemId ? `report_sent:${userId}:${itemType}:${itemId}` : "";
 const DEFAULT_QUICK_REPLIES = [
   "السلام عليكم، هل الإعلان ما زال متوفراً؟",
@@ -43,7 +44,6 @@ function ChatPage({
   const [quickReplies, setQuickReplies] = useState(() => loadQuickReplies(user?.id));
   const [editingReplies, setEditingReplies] = useState(false);
   const [listingPreview, setListingPreview] = useState(null);
-  const fileInputRef = useRef(null);
   const showToast = msg => {
     setToast(msg);
     setTimeout(() => setToast(""), 2500);
@@ -64,6 +64,7 @@ function ChatPage({
     sendMessage,
     retryMessage,
     sendImage,
+    sendVoice,
     notifyTyping,
     loadOlderMessages,
     deleteMessageById,
@@ -296,29 +297,6 @@ function ChatPage({
       textAlign: "center",
       zIndex: 5
     }),
-    s24: DC => ({
-      flex: 1,
-      padding: "11px 14px",
-      borderRadius: 22,
-      border: `1.5px solid ${DC.border}`,
-      fontSize: 14,
-      fontFamily: "inherit",
-      background: DC.bg,
-      color: DC.text,
-      outline: "none",
-      minWidth: 0
-    }),
-    s25: (text, DC) => ({
-      width: 44,
-      height: 44,
-      borderRadius: "50%",
-      border: "none",
-      background: text.trim() ? DC.primaryStrong : DC.border,
-      color: "white",
-      fontSize: 20,
-      cursor: text.trim() ? "pointer" : "default",
-      flexShrink: 0
-    }),
     s26: {
       position: "fixed",
       inset: 0,
@@ -466,16 +444,6 @@ function ChatPage({
       fontFamily: "inherit",
       whiteSpace: "nowrap"
     }),
-    attachBtn: DC => ({
-      width: 44,
-      height: 44,
-      borderRadius: "50%",
-      border: `1.5px solid ${DC.border}`,
-      background: DC.bg,
-      fontSize: 18,
-      cursor: "pointer",
-      flexShrink: 0
-    }),
     typing: DC => ({
       alignSelf: "flex-end",
       background: DC.white,
@@ -585,9 +553,10 @@ function ChatPage({
     if (!result?.ok && rawText === undefined) {
       setText(current => current || content);
     }
+    return result;
   };
   const copyMessage = async message => {
-    const value = message.imageUrl && !message.text ? message.imageUrl : message.text;
+    const value = message.voice?.transcript || (message.imageUrl && !message.text ? message.imageUrl : message.text);
     try {
       await navigator.clipboard.writeText(value || "");
       showToast("✅ تم نسخ الرسالة");
@@ -719,7 +688,7 @@ function ChatPage({
           }),
           s2: (m, DC, C) => ({
             maxWidth: "75%",
-            padding: m.imageUrl ? 6 : "10px 14px",
+            padding: m.imageUrl || m.voice ? 6 : "10px 14px",
             borderRadius: m.from === "me" ? "18px 18px 18px 4px" : "18px 18px 4px 18px",
             background: m.from === "me" ? DC.white : DC.primaryStrong,
             color: m.from === "me" ? DC.text : "white",
@@ -747,7 +716,7 @@ function ChatPage({
             fontSize: 10,
             opacity: 0.75,
             marginTop: 4,
-            padding: m.imageUrl ? "0 8px 4px" : 0,
+            padding: m.imageUrl || m.voice ? "0 8px 4px" : 0,
             textAlign: m.from === "me" ? "left" : "right",
             display: "flex",
             alignItems: "center",
@@ -773,7 +742,13 @@ function ChatPage({
             clearTimeout(longPressTimerRef.current);
             longPressTimerRef.current = setTimeout(() => setSelectedMsg(m), 500);
           }} onTouchEnd={() => clearTimeout(longPressTimerRef.current)} onTouchCancel={() => clearTimeout(longPressTimerRef.current)} style={bubbleSx.s2(m, DC, C)}>
-              {m.imageUrl ? <img src={m.imageUrl} alt="صورة مرسلة" onClick={() => window.open(m.imageUrl, "_blank", "noopener,noreferrer")} style={{ width: "100%", maxWidth: 240, borderRadius: 12, display: "block", cursor: "pointer" }} /> : m.text?.startsWith("↩️ رد على حالتك:") ? <div>
+              {m.voice ? <div style={{ minWidth: 220, maxWidth: 270, padding: "2px 4px 0" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ fontSize: 12, fontWeight: 800, whiteSpace: "nowrap" }}>🎙️ {formatVoiceDuration(m.voice.durationSec)}</span>
+                    <audio controls preload="metadata" src={m.voice.url} style={{ flex: 1, minWidth: 0, height: 36 }} />
+                  </div>
+                  {m.voice.transcript && <div style={{ marginTop: 6, padding: "0 4px", lineHeight: 1.6 }}>{m.voice.transcript}</div>}
+                </div> : m.imageUrl ? <img src={m.imageUrl} alt="صورة مرسلة" onClick={() => window.open(m.imageUrl, "_blank", "noopener,noreferrer")} style={{ width: "100%", maxWidth: 240, borderRadius: 12, display: "block", cursor: "pointer" }} /> : m.text?.startsWith("↩️ رد على حالتك:") ? <div>
                   <div style={bubbleSx.s3}>
                     <span>{"📸"}</span>
                     <span style={bubbleSx.s4}>رد على حالة</span>
@@ -795,31 +770,26 @@ function ChatPage({
       {!blocked && quickReplies.length > 0 && <div style={sx.quickWrap(DC)}>
           {quickReplies.map(reply => <button key={reply} onClick={() => handleSend(reply)} style={sx.quickChip(DC)}>{reply}</button>)}
         </div>}
-      <div style={sx.s20(DC)}>
-        {blocked ? <div style={sx.s21(DC)}>{"🚫 حظرت هذا المستخدم —"}{""}
-              <button onClick={unblockUserHandler} style={sx.s22(DC)}>فك الحظر</button>
-            </div> : <>
-              {warnMsg && <div style={sx.s23(DC)}>
-                  {warnMsg}
-                </div>}
-              <input ref={fileInputRef} type="file" accept="image/*" style={{ display: "none" }} onChange={e => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (file) sendImage(file);
-          }} />
-              <button onClick={() => fileInputRef.current?.click()} title="إرسال صورة" style={sx.attachBtn(DC)}>📷</button>
-              <input value={text} maxLength={MAX_MESSAGE_LENGTH} onChange={e => {
-            setText(e.target.value);
-            if (e.target.value.trim()) notifyTyping();
-          }} onKeyDown={e => {
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            handleSend();
-          }
-        }} placeholder="اكتب رسالة..." style={sx.s24(DC)} />
-              <button onClick={() => handleSend()} style={sx.s25(text, DC)}>↑</button>
-            </>}
-      </div>
+      {blocked ? <div style={sx.s20(DC)}>
+          <div style={sx.s21(DC)}>{"🚫 حظرت هذا المستخدم —"}{""}
+            <button onClick={unblockUserHandler} style={sx.s22(DC)}>فك الحظر</button>
+          </div>
+        </div> : <div style={{ position: "relative", flexShrink: 0 }}>
+          {warnMsg && <div style={sx.s23(DC)}>
+              {warnMsg}
+            </div>}
+          <WhatsAppComposer
+            DC={DC}
+            text={text}
+            onTextChange={setText}
+            onSendText={handleSend}
+            onSendImage={sendImage}
+            onSendVoice={sendVoice}
+            notifyTyping={notifyTyping}
+            maxLength={MAX_MESSAGE_LENGTH}
+            onNotice={showToast}
+          />
+        </div>}
       {selectedMsg && <div style={sx.s26} onClick={() => setSelectedMsg(null)}>
           <div style={sx.s27(DC)} onClick={e => e.stopPropagation()}>
             <div style={sx.s28(DC)}>خيارات الرسالة</div>

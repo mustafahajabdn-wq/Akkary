@@ -20,6 +20,8 @@ import {
   createSendRateLimiter,
   findBannedWord,
   mergeMessages,
+  buildVoiceMessage,
+  MAX_VOICE_TRANSCRIPT_LENGTH,
 } from "../services/messagingUtils.js";
 import { uploadToListingImages } from "../services/mediaService.js";
 
@@ -365,6 +367,72 @@ export function useChatMessages({ conversation, user, bannedWords = [] }) {
     }
   }, [conversationId, performSend, receiverId, showWarning, user?.isSuspended, userId]);
 
+
+  // رسالة صوتية: تُرفع كملف صوت إلى نفس حاوية الصور، ويُحفظ رابطها
+  // ومدتها وتفريغها النصي في محتوى الرسالة نفسه (بلا جدول جديد).
+  const sendVoice = useCallback(async ({ blob, transcript = "", durationSec = 0 } = {}) => {
+    if (!blob || !conversationId || !userId || !receiverId) return { ok: false };
+    if (user?.isSuspended) {
+      showWarning("🚫 حسابك موقوف — لا يمكنك إرسال رسائل");
+      return { ok: false, reason: "suspended" };
+    }
+    if (!String(blob.type || "").startsWith("audio/")) {
+      showWarning("تعذّر تسجيل الصوت — حاول مجدداً");
+      return { ok: false, reason: "not-audio" };
+    }
+    if (blob.size > 8 * 1024 * 1024) {
+      showWarning("الرسالة الصوتية كبيرة جداً — الحد الأقصى 8 ميغابايت");
+      return { ok: false, reason: "too-large" };
+    }
+    const cleanTranscript = String(transcript || "").trim().slice(0, MAX_VOICE_TRANSCRIPT_LENGTH);
+    if (cleanTranscript && findBannedWord(cleanTranscript, bannedWords)) {
+      showWarning("⚠️ رسالتك تحتوي على كلام غير لائق");
+      return { ok: false, reason: "banned-word" };
+    }
+    const rate = rateLimiterRef.current.tryAcquire();
+    if (!rate.ok) {
+      showWarning("ترسل بسرعة كبيرة — انتظر لحظات ثم حاول مجدداً");
+      return { ok: false, reason: "rate-limited" };
+    }
+    const clientId = createClientId();
+    const nowIso = new Date().toISOString();
+    const localUrl = typeof URL !== "undefined" && URL.createObjectURL ? URL.createObjectURL(blob) : null;
+    setMessages((prev) => [...prev, {
+      id: `temp-${clientId}`,
+      clientId,
+      from: "me",
+      text: "",
+      imageUrl: null,
+      voice: { url: localUrl, durationSec, transcript: cleanTranscript },
+      time: new Date(nowIso).toLocaleTimeString("ar", { hour: "2-digit", minute: "2-digit" }),
+      created_at: nowIso,
+      sender_id: userId,
+      is_read: false,
+      pending: true,
+      failed: false,
+    }]);
+    let builtContent = "";
+    try {
+      const ext = blob.type.includes("mp4") ? "m4a"
+        : blob.type.includes("ogg") ? "ogg"
+        : blob.type.includes("mpeg") ? "mp3" : "webm";
+      const path = `chat/${userId}/voice-${Date.now()}-${clientId}.${ext}`;
+      const url = await uploadToListingImages(path, blob, { contentType: blob.type });
+      builtContent = buildVoiceMessage({ url, durationSec, transcript: cleanTranscript });
+      await performSend(builtContent, clientId);
+      return { ok: true };
+    } catch (sendError) {
+      console.error("send voice failed", sendError);
+      setMessages((prev) => prev.map((item) => (
+        item.clientId === clientId
+          ? { ...item, pending: false, failed: true, text: builtContent || item.text }
+          : item
+      )));
+      showWarning(sendError?.message || "فشل إرسال الرسالة الصوتية — حاول مرة أخرى");
+      return { ok: false, reason: "send-failed" };
+    }
+  }, [bannedWords, conversationId, performSend, receiverId, showWarning, user?.isSuspended, userId]);
+
   const deleteMessageById = useCallback(async (messageId) => {
     if (!messageId) return false;
     const previous = messages;
@@ -465,6 +533,7 @@ export function useChatMessages({ conversation, user, bannedWords = [] }) {
     sendMessage,
     retryMessage,
     sendImage,
+    sendVoice,
     notifyTyping,
     loadOlderMessages,
     deleteMessageById,

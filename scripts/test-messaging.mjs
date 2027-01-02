@@ -6,6 +6,9 @@ import {
   findBannedWord,
   parseImageMessage,
   buildImageMessage,
+  parseVoiceMessage,
+  buildVoiceMessage,
+  formatVoiceDuration,
   messagePreview,
   createSendRateLimiter,
   dayLabel,
@@ -59,6 +62,17 @@ check("image message: بناء وقراءة ومعاينة", () => {
   assert.equal(parseImageMessage("📷 ليس رابطاً"), null);
   assert.equal(messagePreview(content), "📷 صورة");
   assert.equal(messagePreview("  مرحبا   بالعالم  "), "مرحبا بالعالم");
+});
+
+// الرسائل الصوتية
+check("voice message: بناء وقراءة ومعاينة", () => {
+  const content = buildVoiceMessage({ url: "https://example.com/a.webm", durationSec: 7, transcript: "هل الشقة متوفرة؟" });
+  assert.deepEqual(parseVoiceMessage(content), { url: "https://example.com/a.webm", durationSec: 7, transcript: "هل الشقة متوفرة؟" });
+  assert.equal(parseVoiceMessage("🎙️ ليس رابطاً"), null);
+  assert.equal(parseVoiceMessage("نص عادي"), null);
+  assert.equal(messagePreview(content), "🎙️ هل الشقة متوفرة؟");
+  assert.equal(messagePreview(buildVoiceMessage({ url: "https://example.com/a.webm", durationSec: 83 })), "🎙️ رسالة صوتية 1:23");
+  assert.equal(formatVoiceDuration(7), "0:07");
 });
 
 // حد معدل الإرسال
