@@ -1,7 +1,7 @@
 import { BackButton } from "../../shared/components/common/BackButton.jsx";
 import { Navigate } from "react-router-dom";
 import React, { useState, useEffect } from "react";
-import { fetchAppSettings, updateAppSetting, fetchPendingAlertDeliveries, markAlertDeliverySent } from "../services/adminService.js";
+import { fetchAppSettings, updateAppSetting, fetchPendingAlertDeliveries, markAlertDeliverySent, fetchAdminAlerts, setAdminAlertStatus, deleteAdminAlert } from "../services/adminService.js";
 import { C } from "../../shared/constants/colors.js";
 import { IslamicPattern, Wave } from "../../shared/components/icons.jsx";
 import { S } from "../../shared/styles/primitives.js";
@@ -160,6 +160,8 @@ export default function AdminSettings({
   const [forcingRefresh, setForcingRefresh] = useState(false);
   const [forceMessage, setForceMessage] = useState("");
   const [alertDeliveries, setAlertDeliveries] = useState([]);
+  const [adminAlerts, setAdminAlerts] = useState([]);
+  const [alertBusyId, setAlertBusyId] = useState(null);
 
   useEffect(() => {
     load();
@@ -171,6 +173,7 @@ export default function AdminSettings({
     setSettings(mergeDefaultSettings(data));
     setLoading(false);
     fetchPendingAlertDeliveries().then(setAlertDeliveries).catch(() => {});
+    fetchAdminAlerts().then(setAdminAlerts).catch(() => {});
   }
 
   async function save(key, value) {
@@ -193,6 +196,35 @@ export default function AdminSettings({
     } catch (error) {
       console.error("save app setting error:", error);
       alert(error?.message || "تعذر حفظ الإعداد");
+    }
+  }
+
+
+  async function toggleAdminAlert(a) {
+    if (alertBusyId) return;
+    const next = a.status === "active" ? "paused" : "active";
+    setAlertBusyId(a.id);
+    try {
+      await setAdminAlertStatus(a.id, next);
+      setAdminAlerts(p => p.map(x => x.id === a.id ? { ...x, status: next } : x));
+    } catch (error) {
+      alert(error?.message || "تعذر تغيير حالة التنبيه");
+    } finally {
+      setAlertBusyId(null);
+    }
+  }
+
+  async function removeAdminAlert(a) {
+    if (alertBusyId) return;
+    if (!window.confirm(`حذف تنبيه «${a.description}» لحساب ${a.account_name} نهائياً؟`)) return;
+    setAlertBusyId(a.id);
+    try {
+      await deleteAdminAlert(a.id);
+      setAdminAlerts(p => p.filter(x => x.id !== a.id));
+    } catch (error) {
+      alert(error?.message || "تعذر حذف التنبيه");
+    } finally {
+      setAlertBusyId(null);
     }
   }
 
@@ -474,6 +506,55 @@ export default function AdminSettings({
                       );
                     })}
                   </div>
+
+                  {groupLabel === "🔔 التنبيهات الذكية" && (
+                    <div style={{ marginTop: 10 }}>
+                      <div style={{ fontSize: 12, fontWeight: 800, color: DC?.text3 || "#8A9E90", marginBottom: 8 }}>
+                        👥 من فعّل التنبيهات ({adminAlerts.length})
+                      </div>
+                      <div style={{ background: DC?.white || "#fff", borderRadius: 12, border: "1.5px solid " + (DC?.border || "#DDE8E1"), overflow: "hidden" }}>
+                        {adminAlerts.length === 0 ? (
+                          <div style={{ padding: "12px 16px", fontSize: 12, color: DC?.text2 || "#64748B" }}>
+                            لا تنبيهات بعد
+                          </div>
+                        ) : adminAlerts.map(a => {
+                          const expired = a.expires_at && new Date(a.expires_at) <= new Date();
+                          const state = expired ? "⏳ منتهي" : a.status === "active" ? "✅ مفعّل" : "⏸️ موقوف";
+                          const busy = alertBusyId === a.id;
+                          return (
+                            <div key={a.id} style={{ padding: "12px 16px", borderBottom: "1px solid " + (DC?.border || "#DDE8E1") }}>
+                              <div style={{ fontSize: 13, fontWeight: 800, color: DC?.text || "#1A2E20" }}>
+                                {a.account_name}
+                                {" · "}
+                                {a.whatsapp_number
+                                  ? <span dir="ltr">{a.whatsapp_number}</span>
+                                  : "لا رقم"}
+                              </div>
+                              <div style={{ fontSize: 12, color: DC?.text2 || "#64748B", marginTop: 3 }}>
+                                🔔 {a.description}
+                              </div>
+                              <div style={{ fontSize: 11, color: DC?.text2 || "#64748B", marginTop: 3 }}>
+                                {state}
+                                {a.expires_at ? ` · حتى ${new Date(a.expires_at).toLocaleDateString("ar-SY")}` : ""}
+                              </div>
+                              <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                                <button type="button" disabled={busy}
+                                  onClick={() => toggleAdminAlert(a)}
+                                  style={{ padding: "7px 14px", borderRadius: 9, border: "1.5px solid " + (DC?.border || "#DDE8E1"), background: "transparent", color: DC?.text || "#1A2E20", fontSize: 11, fontWeight: 800, cursor: busy ? "wait" : "pointer", fontFamily: "inherit" }}>
+                                  {a.status === "active" ? "⏸️ إيقاف" : "▶️ تشغيل"}
+                                </button>
+                                <button type="button" disabled={busy}
+                                  onClick={() => removeAdminAlert(a)}
+                                  style={{ padding: "7px 14px", borderRadius: 9, border: "1.5px solid #FECACA", background: "transparent", color: "#DC2626", fontSize: 11, fontWeight: 800, cursor: busy ? "wait" : "pointer", fontFamily: "inherit" }}>
+                                  🗑 حذف
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}
