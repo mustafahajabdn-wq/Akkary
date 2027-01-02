@@ -46,9 +46,9 @@ function fmtDateTime(v) {
       });
 }
 
-// حالة واتساب آخر تسليم لهذا التنبيه
-function whatsappLogLabel(a) {
-  const log = a.delivery_log || {};
+// حالة واتساب تسليم واحد (آخر تسليم أو مطابقة بعينها في القائمة)
+function whatsappLabel(status, at, skipReason, hasNumber) {
+  const log = { whatsapp_status: status, whatsapp_at: at, whatsapp_skip_reason: skipReason };
   switch (log.whatsapp_status) {
     case "pending":
       return "💬 واتساب: محجوز بانتظار الإرسال";
@@ -59,7 +59,7 @@ function whatsappLogLabel(a) {
         return "💬 واتساب: لم يُرسل (الرقم أوقف الرسائل)";
       if (log.whatsapp_skip_reason === "whatsapp_disabled")
         return "💬 واتساب: لم يُرسل (الواتساب معطّل بالإعدادات)";
-      return a.whatsapp_number
+      return hasNumber
         ? "💬 واتساب: لم يُرسل (كان بلا رقم)"
         : "💬 واتساب: لا رقم";
     case "no_number":
@@ -67,6 +67,15 @@ function whatsappLogLabel(a) {
     default:
       return "💬 واتساب: لا رسالة بعد";
   }
+}
+
+function whatsappLogLabel(a) {
+  const log = a.delivery_log || {};
+  return whatsappLabel(log.whatsapp_status, log.whatsapp_at, log.whatsapp_skip_reason, !!a.whatsapp_number);
+}
+
+function whatsappEventLabel(a, ev) {
+  return whatsappLabel(ev.whatsapp_status, ev.whatsapp_at, ev.whatsapp_skip_reason, !!a.whatsapp_number);
 }
 
 // مفتاح التكرار: نفس الحساب ونفس وصف التنبيه
@@ -81,6 +90,7 @@ export default function AdminAlertsPage({ setPage, DC, user }) {
   const [merging, setMerging] = useState(false);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
+  const [openLogs, setOpenLogs] = useState({});
 
   async function load() {
     setLoading(true);
@@ -421,6 +431,8 @@ export default function AdminAlertsPage({ setPage, DC, user }) {
                   const state = stateOf(a);
                   const busy = busyId === a.id;
                   const dup = dupCounts[dupKey(a)] || 0;
+                  const events = a.delivery_log?.events || [];
+                  const logOpen = !!openLogs[a.id];
                   return (
                     <div
                       key={a.id}
@@ -528,7 +540,82 @@ export default function AdminAlertsPage({ setPage, DC, user }) {
                           </div>
                         )}
                       </div>
-                      <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                      {logOpen && events.length > 0 && (
+                        <div
+                          style={{
+                            marginTop: 8,
+                            border: "1px solid " + border,
+                            borderRadius: 10,
+                            overflow: "hidden",
+                          }}
+                        >
+                          {events.map((ev, i) => (
+                            <div
+                              key={`${ev.listing_id ?? "x"}-${ev.at ?? i}`}
+                              style={{
+                                padding: "8px 12px",
+                                fontSize: 11,
+                                color: DC?.text2 || "#64748B",
+                                lineHeight: 1.9,
+                                borderBottom:
+                                  i < events.length - 1
+                                    ? "1px solid " + border
+                                    : "none",
+                                background:
+                                  i % 2
+                                    ? "transparent"
+                                    : (DC?.bg || "#F8FAF9"),
+                              }}
+                            >
+                              <div>
+                                📨 {fmtDateTime(ev.at)}
+                                {ev.listing_id ? (
+                                  <>
+                                    {" · "}
+                                    <a
+                                      href={`/listing/${ev.listing_id}`}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      style={{
+                                        color: "#1A4A2E",
+                                        fontWeight: 800,
+                                        textDecoration: "none",
+                                      }}
+                                    >
+                                      {ev.listing_title || `إعلان ${ev.listing_id}`}
+                                    </a>
+                                  </>
+                                ) : ev.listing_title ? (
+                                  ` · ${ev.listing_title}`
+                                ) : null}
+                                {ev.is_read === true
+                                  ? " · ✅ قرأها"
+                                  : ev.is_read === false
+                                    ? " · ⏳ لم تُقرأ بعد"
+                                    : ""}
+                              </div>
+                              <div>{whatsappEventLabel(a, ev)}</div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          disabled={events.length === 0}
+                          onClick={() =>
+                            setOpenLogs(p => ({ ...p, [a.id]: !p[a.id] }))
+                          }
+                          style={{
+                            ...btn,
+                            borderColor: logOpen ? "#1A4A2E" : border,
+                            color: logOpen ? "#1A4A2E" : DC?.text || "#1A2E20",
+                            opacity: events.length === 0 ? 0.5 : 1,
+                            cursor: events.length === 0 ? "default" : "pointer",
+                          }}
+                        >
+                          📨 كل الإشعارات ({events.length}) {logOpen ? "▲" : "▼"}
+                        </button>
                         <button
                           type="button"
                           disabled={busy || merging}
