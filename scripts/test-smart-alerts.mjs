@@ -84,4 +84,13 @@ assert.equal(log.events[1].listing_id, 10);
 assert.equal(log.events[1].is_read, true);
 assert.equal(log.events[1].whatsapp_status, "no_number");
 assert.deepEqual(buildAlertDeliveryLog(logAlert, [], [], {}, true).events, []);
+// المحجوز بانتظار الإرسال يحمل هويته لزرّي الإرسال داخل الجدول
+const pendingLog = buildAlertDeliveryLog(logAlert, [], [
+  { id: "d1", alert_id: "a1", listing_id: 11, status: "pending", phone: "963912345678", message: "نص", token: "tok", created_at: "2027-01-02T10:00:05Z" },
+], {}, true);
+assert.equal(pendingLog.events[0].whatsapp_status, "pending");
+assert.equal(pendingLog.events[0].delivery_id, "d1");
+assert.equal(pendingLog.events[0].whatsapp_phone, "963912345678");
+assert.equal(pendingLog.events[0].whatsapp_message, "نص");
+assert.equal(pendingLog.events[0].whatsapp_token, "tok");
 console.log("smart-alerts tests ok");
