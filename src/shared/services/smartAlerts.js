@@ -53,16 +53,30 @@ export function alertOperationLabel(type) {
   return "";
 }
 
+// وصف التنبيه كاملاً بسطر واحد من حقول alerts نفسها: العملية، النوع،
+// الحي، القرية، المدينة، الغرف، السعر الأقصى وعملته — والحقل الناقص
+// لا يظهر. نص البحث الحر يظهر إن كان ذا معنى، ولا تظهر تسمية عامة
+// مثل «بحث محفوظ» بدل التفاصيل.
+const GENERIC_ALERT_QUERIES = ["بحث محفوظ", "تنبيه عقاري", "بحث", "تنبيه"];
 export function alertLabel(alert = {}) {
+  const currency = alert.currency === "USD" ? "$"
+    : alert.currency === "SYP" ? " ل.س"
+    : alert.currency ? " " + alert.currency : "";
   const parts = [
     alertOperationLabel(alert.operation_type),
     alert.category,
-    alert.district || alert.village,
+    alert.district,
+    alert.village && alert.village !== alert.district ? alert.village : "",
     alert.city,
     alert.rooms ? `${alert.rooms} غرف` : "",
-    alert.max_price ? `حتى ${Number(alert.max_price).toLocaleString("en-US")}${alert.currency === "USD" ? "$" : alert.currency ? " " + alert.currency : ""}` : "",
+    alert.max_price ? `حتى ${Number(alert.max_price).toLocaleString("en-US")}${currency}` : "",
   ].filter(Boolean);
-  return parts.join(" · ") || alert.query || "تنبيه عقاري";
+  const query = String(alert.query || "").trim();
+  if (query && !GENERIC_ALERT_QUERIES.includes(query) &&
+      !parts.some(part => query.includes(part) || part.includes(query))) {
+    parts.push(`«${query}»`);
+  }
+  return parts.join(" · ") || "بلا معايير محددة";
 }
 
 function normText(v) {
