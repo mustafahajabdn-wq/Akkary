@@ -1,8 +1,8 @@
-// التنبيهات الذكية — طبقة بيانات المستخدم (جدول alerts).
-// قبل تنفيذ SQL يرجع إنشاء التنبيه إلى البحوث المحفوظة القديمة
-// فلا ينكسر الزر، ويُرحَّل الصف عند تنفيذ SQL.
+// التنبيهات الذكية والنجمة ⭐ نظام واحد متزامن: جدول alerts هو
+// المصدر الوحيد. الحفظ بالنجمة ينشئ تنبيهاً، ومفتاحها يفعّل/يوقف
+// التنبيه نفسه، وحذفها يحذفه؛ وإنشاء تنبيه يظهر نجمة محفوظة.
 import { getSupabase } from "../../shared/services/supabaseClient.js";
-import { parseSmartAlertSettings, hasWhatsappNumber } from "../../shared/services/smartAlerts.js";
+import { parseSmartAlertSettings, hasWhatsappNumber, alertLabel } from "../../shared/services/smartAlerts.js";
 
 // إعدادات التنبيهات تُقرأ طازجة دائماً من الخادم
 // (/api/match-action?a=smart_alert_settings) لا من app_settings
@@ -31,11 +31,6 @@ export function fetchSmartAlertSettings() {
       .finally(() => { smartAlertSettingsPromise = null; });
   }
   return smartAlertSettingsPromise;
-}
-
-function isMissingAlertsTable(error) {
-  const t = `${error?.code || ""} ${error?.message || ""}`;
-  return /PGRST205|42P01|alerts/.test(t) && /exist|schema|find|relation/i.test(t);
 }
 
 async function resolveLocationIds(row) {
@@ -69,8 +64,14 @@ export async function createAlert(userId, criteria = {}) {
     operation_type: ["sell", "rent"].includes(criteria.operation_type) ? criteria.operation_type : null,
     category: criteria.category || null,
     max_price: criteria.max_price ? Number(criteria.max_price) : null,
+    min_price: criteria.min_price ? Number(criteria.min_price) : null,
     currency: criteria.currency || null,
     rooms: criteria.rooms ? Number(criteria.rooms) : null,
+    min_area: criteria.min_area ? Number(criteria.min_area) : null,
+    max_area: criteria.max_area ? Number(criteria.max_area) : null,
+    floor: criteria.floor || null,
+    facing: criteria.facing || null,
+    ownership_type: criteria.ownership_type || null,
   });
   // منع التكرار بنفس المعايير
   const { data: mine } = await sb.from("alerts").select("*").eq("user_id", userId);
@@ -80,25 +81,22 @@ export async function createAlert(userId, criteria = {}) {
     (a.operation_type || "") === (row.operation_type || "") &&
     (a.category || "") === (row.category || "") &&
     Number(a.max_price || 0) === Number(row.max_price || 0) &&
+    Number(a.min_price || 0) === Number(row.min_price || 0) &&
     Number(a.rooms || 0) === Number(row.rooms || 0));
   if (dup) return { data: dup, duplicate: true };
 
-  const result = await sb.from("alerts").insert(row).select().single();
+  let result = await sb.from("alerts").insert(row).select().single();
+  if (result.error && /column|schema cache/i.test(result.error.message || "")) {
+    // أعمدة فلاتر النجمة الإضافية قبل تنفيذ SQL الترحيل: احفظ الأساس
+    const { min_price, min_area, max_area, floor, facing, ownership_type, ...base } = row;
+    result = await sb.from("alerts").insert(base).select().single();
+  }
   if (!result.error) return result;
   if (/smart_alerts_disabled/.test(result.error.message || "")) {
     return { error: new Error("التنبيهات متوقفة حالياً من الإدارة") };
   }
   if (/smart_alerts_max_per_user/.test(result.error.message || "")) {
     return { error: new Error("بلغت الحد الأقصى للتنبيهات في حسابك") };
-  }
-  if (isMissingAlertsTable(result.error)) {
-    const legacy = await sb.from("saved_searches").insert({
-      user_id: userId, query: row.query || "", city: row.city,
-      district: row.district, type: row.operation_type,
-      category: row.category, max_price: row.max_price, notif: true,
-    }).select().single();
-    if (!legacy.error) return { data: legacy.data, legacy: true };
-    return legacy;
   }
   return result;
 }
@@ -108,22 +106,23 @@ export async function fetchMyAlerts(userId) {
   if (!sb || !userId) return [];
   const { data, error } = await sb.from("alerts").select("*")
     .eq("user_id", userId).order("created_at", { ascending: false });
-  if (!error) return data || [];
-  if (isMissingAlertsTable(error)) {
-    const legacy = await sb.from("saved_searches").select("*")
-      .eq("user_id", userId).order("created_at", { ascending: false });
-    return (legacy.data || []).map(s => ({
-      ...s, operation_type: s.type, status: s.notif ? "active" : "paused", legacy: true,
-    }));
-  }
-  return [];
+  return error ? [] : (data || []);
 }
 
 export async function setAlertStatus(alert, status) {
   const sb = getSupabase();
-  if (alert.legacy) return sb.from("saved_searches")
-    .update({ notif: status === "active" }).eq("id", alert.id);
   return sb.from("alerts").update({ status }).eq("id", alert.id);
+}
+
+// عرض التنبيه نجمةً محفوظة في شريط الفلاتر: نفس الصف، بلا نسخة ثانية.
+export function alertToSavedSearch(alert = {}) {
+  const expired = alert.expires_at && new Date(alert.expires_at) <= new Date();
+  return {
+    ...alert,
+    type: alert.operation_type || null,
+    query: alert.query || alertLabel(alert),
+    notif: alert.status === "active" && !expired,
+  };
 }
 
 export async function renewAlert(alert) {
@@ -136,8 +135,7 @@ export async function renewAlert(alert) {
 
 export async function deleteAlert(alert) {
   const sb = getSupabase();
-  return sb.from(alert.legacy ? "saved_searches" : "alerts")
-    .delete().eq("id", alert.id);
+  return sb.from("alerts").delete().eq("id", alert.id);
 }
 
 // حالة رقم الواتساب في حساب المستخدم الحالي: true يوجد،
