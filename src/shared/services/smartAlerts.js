@@ -137,3 +137,61 @@ export function buildAlertWhatsappMessage(alert, listing, links = {}) {
   }
   return lines.filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");
 }
+
+// سجل إرسال تنبيه واحد للإدارة: يدمج إشعارات الموقع (notifications،
+// data.alert_id) مع تسليمات الواتساب (alert_deliveries) باتحاد الإعلان
+// المطابق، فيغطي التاريخ قبل وجود سجل تسليم لمن بلا رقم أيضاً.
+// whatsapp_status: pending محجوز / sent أُرسل / skipped لم يُرسل مع
+// whatsapp_skip_reason (no_number/blocked/whatsapp_disabled) /
+// no_number لا رقم في الحساب / none لا رسالة بعد.
+export function buildAlertDeliveryLog(alert, notifications = [], deliveries = [], listingTitles = {}, hasNumber = false) {
+  const events = new Map();
+  const eventFor = listingId => {
+    const key = String(listingId ?? "");
+    if (!events.has(key)) events.set(key, { listing_id: listingId ?? null });
+    return events.get(key);
+  };
+  for (const n of notifications || []) {
+    let data = n?.data;
+    if (typeof data === "string") {
+      try { data = JSON.parse(data); } catch { data = null; }
+    }
+    if (!data || String(data.alert_id ?? "") !== String(alert?.id ?? "")) continue;
+    const e = eventFor(data.listing_id);
+    if (!e.site_at || new Date(n.created_at) > new Date(e.site_at)) {
+      e.site_at = n.created_at;
+      e.is_read = n.is_read === true;
+      e.text = n.text || "";
+    }
+  }
+  let latestDelivery = null;
+  for (const d of deliveries || []) {
+    if (String(d?.alert_id ?? "") !== String(alert?.id ?? "")) continue;
+    const e = eventFor(d.listing_id);
+    e.delivery = d;
+    if (!latestDelivery ||
+        new Date(d.created_at) > new Date(latestDelivery.created_at)) {
+      latestDelivery = d;
+    }
+  }
+  const list = [...events.values()].sort((a, b) =>
+    new Date(b.site_at || b.delivery?.created_at || 0) -
+    new Date(a.site_at || a.delivery?.created_at || 0));
+  const last = list[0] || null;
+  return {
+    count: list.length,
+    last_at: last ? (last.site_at || last.delivery?.created_at || null) : null,
+    last_listing_id: last?.listing_id ?? null,
+    last_listing_title: last
+      ? (listingTitles[String(last.listing_id)] || last.text || "")
+      : "",
+    last_read: last && last.site_at ? !!last.is_read : null,
+    whatsapp_status: latestDelivery
+      ? latestDelivery.status
+      : (hasNumber ? "none" : "no_number"),
+    whatsapp_at: latestDelivery
+      ? (latestDelivery.sent_at || latestDelivery.created_at || null)
+      : null,
+    whatsapp_skip_reason: latestDelivery?.skip_reason || null,
+  };
+}
